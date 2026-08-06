@@ -1,0 +1,70 @@
+{
+    "name": "datalogix/laravel-datatable",
+    "description": "",
+    "keywords": [
+        "laravel",
+        "data-table",
+        "datatable",
+        "table",
+        "grid",
+        "pagination",
+        "sorting",
+        "filtering",
+        "search"
+    ],
+    "homepage": "https://github.com/datalogix/laravel-datatable",
+    "license": "MIT",
+    "type": "library",
+    "authors": [
+        {
+            "name": "Ricardo Gobbo de Souza",
+            "email": "ricardogobbosouza@yahoo.com.br"
+        }
+    ],
+    "require": {
+        "php": "^8.2",
+        "illuminate/contracts": "^11.0|^12.0|^13.0",
+        "illuminate/database": "^11.0|^12.0|^13.0",
+        "illuminate/pagination": "^11.0|^12.0|^13.0",
+        "illuminate/support": "^11.0|^12.0|^13.0",
+        "illuminate/view": "^11.0|^12.0|^13.0"
+    },
+    "require-dev": {
+        "graham-campbell/testbench": "^6.3",
+        "laravel/pint": "^1.30",
+        "livewire/livewire": "^4.3"
+    },
+    "suggest": {
+        "datalogix/laravel-builder-macros": "Required to use the whereLike macro for LIKE-based search and filters; falls back to a manual LIKE query otherwise.",
+        "laravel/scout": "Required to use Model::search()-driven global search via DataTableBuilder::searchUsingScout()."
+    },
+    "autoload": {
+        "files": [
+            "src/helpers.php"
+        ],
+        "psr-4": {
+            "Datalogix\\DataTable\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Datalogix\\DataTable\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "lint": "vendor/bin/pint",
+        "test": "vendor/bin/phpunit"
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Datalogix\\DataTable\\DataTableServiceProvider"
+            ]
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}
