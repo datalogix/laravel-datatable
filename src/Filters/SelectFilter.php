@@ -4,16 +4,16 @@ namespace Datalogix\DataTable\Filters;
 
 class SelectFilter extends Filter
 {
-    protected mixed $options = [];
+    protected array $options = [];
 
-    public function options($options): static
+    public function options(array $options): static
     {
         $this->options = $options;
 
         return $this;
     }
 
-    public function getOptions(): mixed
+    public function getOptions(): array
     {
         return $this->options;
     }

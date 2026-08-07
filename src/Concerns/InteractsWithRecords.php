@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Concerns;
 
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 
 trait InteractsWithRecords

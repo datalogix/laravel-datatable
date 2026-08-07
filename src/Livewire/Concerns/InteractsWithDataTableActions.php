@@ -21,6 +21,10 @@ trait InteractsWithDataTableActions
             throw new LogicException("Data table record [{$recordKey}] was not found for table.");
         }
 
+        if (! $action->isVisible($record)) {
+            abort(403);
+        }
+
         return $action->invoke($this, $record);
     }
 }

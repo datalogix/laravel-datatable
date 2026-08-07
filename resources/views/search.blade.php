@@ -14,7 +14,7 @@
                 @if ($hasSearch)
                     @include('datatable::filters.input', [
                         'model' => $searchModel,
-                        'attributes' => new \Illuminate\View\ComponentAttributeBag(['name' => 'search', 'type' => 'search',]),
+                        'attributes' => new \Illuminate\View\ComponentAttributeBag(['name' => 'search', 'type' => 'search', 'aria-label' => __('Search')]),
                         'label' => null,
                         'value' => null,
                         'placeholder' => 'Search...'
@@ -40,7 +40,7 @@
                 @if ($hasPerPageOptions)
                     @include('datatable::filters.select', [
                         'model' => $perPageModel,
-                        'attributes' => new \Illuminate\View\ComponentAttributeBag(['class' => 'w-20', 'name' => 'perPage']),
+                        'attributes' => new \Illuminate\View\ComponentAttributeBag(['class' => 'w-20', 'name' => 'perPage', 'aria-label' => __('Items per page')]),
                         'label' => null,
                         'value' => null,
                         'placeholder' => false,

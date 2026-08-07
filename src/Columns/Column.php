@@ -105,7 +105,7 @@ abstract class Column
     protected function resolveSearchMode(null|bool|string|LikeMode|FullTextMode $mode, LikeMode|FullTextMode|null $default): LikeMode|FullTextMode|null
     {
         return match (true) {
-            $mode === null => $default,
+            $mode === null, $mode === true => $default,
             $mode === false => null,
             is_string($mode) => LikeMode::tryFrom($mode) ?? FullTextMode::tryFrom($mode),
             $mode instanceof LikeMode, $mode instanceof FullTextMode => $mode,

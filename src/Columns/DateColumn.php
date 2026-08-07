@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Columns;
 
 use Illuminate\Support\Carbon;
+use Throwable;
 
 class DateColumn extends Column
 {
@@ -24,7 +25,7 @@ class DateColumn extends Column
         if (! $value instanceof Carbon) {
             try {
                 $value = Carbon::parse($value);
-            } catch (\Throwable) {
+            } catch (Throwable) {
                 return e($value);
             }
         }

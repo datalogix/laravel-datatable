@@ -6,6 +6,7 @@ use Datalogix\DataTable\DataTableBuilder;
 use Livewire\Attributes\Computed;
 use LogicException;
 use ReflectionClass;
+use ReflectionException;
 
 trait InteractsWithDataTable
 {
@@ -20,19 +21,19 @@ trait InteractsWithDataTable
     protected function resolveDataTableBuilder(string $key): DataTableBuilder
     {
         try {
-            $reflection = new ReflectionClass($this);
-            $method = $reflection->getMethod($key);
-            $builder = $method->getAttributes(Computed::class) !== []
-                ? $this->{$key}
-                : $this->{$key}();
-
-            if ($builder instanceof DataTableBuilder) {
-                return $builder;
-            }
-        } catch (\Throwable $e) {
-            //
+            $method = (new ReflectionClass($this))->getMethod($key);
+        } catch (ReflectionException) {
+            throw new LogicException("Livewire data table [{$key}] is not defined on the component.");
         }
 
-        throw new LogicException("Livewire data table [{$key}] is not defined on the component.");
+        $builder = $method->getAttributes(Computed::class) !== []
+            ? $this->{$key}
+            : $this->{$key}();
+
+        if (! $builder instanceof DataTableBuilder) {
+            throw new LogicException("Livewire data table [{$key}] is not defined on the component.");
+        }
+
+        return $builder;
     }
 }

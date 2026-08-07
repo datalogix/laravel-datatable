@@ -41,7 +41,7 @@ class Action extends BaseAction
             return false;
         }
 
-        if (is_callable($this->route)) {
+        if ($this->route instanceof Closure) {
             return true;
         }
 
@@ -61,7 +61,7 @@ class Action extends BaseAction
             return null;
         }
 
-        if (is_callable($this->route)) {
+        if ($this->route instanceof Closure) {
             return (string) ($this->route)($row, $this);
         }
 

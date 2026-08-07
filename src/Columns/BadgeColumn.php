@@ -31,7 +31,7 @@ class BadgeColumn extends Column
 
         $key = enum_value($value);
 
-        if (is_array($this->colors) && array_key_exists($key, $this->colors)) {
+        if (is_array($this->colors) && is_scalar($key) && array_key_exists($key, $this->colors)) {
             return $this->colors[$key];
         }
 

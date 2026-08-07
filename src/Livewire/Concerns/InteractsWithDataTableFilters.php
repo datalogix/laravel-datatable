@@ -14,7 +14,7 @@ trait InteractsWithDataTableFilters
         $value = data_get($this->dataTableStates, $name ? "{$name}.filters" : 'filters', null);
 
         if (blank($value)) {
-            if (is_array($this->filters)) {
+            if ($name && is_array($this->filters)) {
                 data_forget($this->filters, $name);
             } else {
                 $this->filters = null;

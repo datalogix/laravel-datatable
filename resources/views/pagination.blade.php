@@ -17,6 +17,7 @@
                 <tk:input
                     wire:model.live="{{ $pageModel }}"
                     :label="false"
+                    aria-label="{{ __('Page') }}"
                     type="number"
                     min="1"
                     max="{{ $lastPage }}"
@@ -28,6 +29,7 @@
                     <tk:select
                         wire:model.live="{{ $perPageModel }}"
                         :label="false"
+                        aria-label="{{ __('Items per page') }}"
                         :placeholder="false"
                         :options="$builder->availablePerPageOptions()"
                         size="sm"
@@ -48,6 +50,7 @@
                 :aria-disabled="$onFirstPage"
                 :aria-hidden="$onFirstPage"
                 :disabled="$onFirstPage"
+                aria-label="{{ __('pagination.previous') }}"
                 rel="prev"
                 action="pageNamedDataTableBy({{ Js::from($builder->key) }}, {{ Js::from($currentPage - 1) }})"
                 icon="chevron-left"
@@ -57,6 +60,7 @@
                 :aria-disabled="!$hasMorePages"
                 :aria-hidden="!$hasMorePages"
                 :disabled="!$hasMorePages"
+                aria-label="{{ __('pagination.next') }}"
                 rel="next"
                 action="pageNamedDataTableBy({{ Js::from($builder->key) }}, {{ Js::from($currentPage + 1) }})"
                 icon="chevron-right"

@@ -17,6 +17,7 @@ use Datalogix\DataTable\Concerns\InteractsWithSearch;
 use Datalogix\DataTable\Concerns\InteractsWithSort;
 use Datalogix\DataTable\View\Components\DataTable;
 use Illuminate\Contracts\Support\Htmlable;
+use LogicException;
 use Stringable;
 
 class DataTableBuilder implements Htmlable, Stringable
@@ -37,9 +38,11 @@ class DataTableBuilder implements Htmlable, Stringable
 
     public readonly string $key;
 
-    private function __construct(public readonly ?string $name = null)
+    private function __construct(public readonly ?string $name = null, ?string $key = null)
     {
-        $this->key = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 3)[2]['function'] ?? $name;
+        $function = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 3)[2]['function'] ?? null;
+
+        $this->key = $key ?? $this->deriveKey($function, $name);
         $this->perPage((int) config('datatable.per_page', 15));
         $this->perPageOptions(array_values((array) config('datatable.per_page_options', [5, 10, 15, 20, 30, 50, 100])));
         $this->emptyMessage((string) config('datatable.empty_message', 'No records found.'));
@@ -47,9 +50,20 @@ class DataTableBuilder implements Htmlable, Stringable
         $this->setAttributes(config('datatable.table', []));
     }
 
-    public static function make(?string $name = null): static
+    public static function make(?string $name = null, ?string $key = null): static
     {
-        return new static($name);
+        return new static($name, $key);
+    }
+
+    protected function deriveKey(?string $function, ?string $name): string
+    {
+        if ($function === null || str_starts_with($function, '{closure')) {
+            return $name ?? throw new LogicException(
+                'Unable to automatically determine a unique key for this data table. Pass an explicit key via DataTableBuilder::make(key: ...).'
+            );
+        }
+
+        return $function;
     }
 
     public function toHtml(): string

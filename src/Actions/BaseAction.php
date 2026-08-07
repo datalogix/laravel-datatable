@@ -82,7 +82,7 @@ abstract class BaseAction
             return null;
         }
 
-        if (is_callable($this->confirm)) {
+        if ($this->confirm instanceof Closure) {
             return (string) ($this->confirm)($subject, $this);
         }
 
@@ -99,7 +99,7 @@ abstract class BaseAction
             return null;
         }
 
-        $arguments = is_callable($this->arguments)
+        $arguments = $this->arguments instanceof Closure
             ? ($this->arguments)($subject, $this, $component)
             : $this->arguments;
 

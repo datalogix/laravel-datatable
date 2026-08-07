@@ -108,17 +108,13 @@ abstract class Filter
     {
         $value = $this->value($state);
 
-        if ($value === null || $value === '') {
+        if ($value === null || $value === '' || ! is_scalar($value)) {
             return;
         }
 
         if ($this->query) {
             ($this->query)($query, $value, $this);
 
-            return;
-        }
-
-        if (! is_scalar($value)) {
             return;
         }
 

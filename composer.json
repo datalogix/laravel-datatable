@@ -1,6 +1,6 @@
 {
     "name": "datalogix/laravel-datatable",
-    "description": "",
+    "description": "A package to build dynamic tables with search, filters, sorting, pagination, and row actions for Laravel and Livewire.",
     "keywords": [
         "laravel",
         "data-table",
@@ -27,21 +27,18 @@
         "illuminate/database": "^11.0|^12.0|^13.0",
         "illuminate/pagination": "^11.0|^12.0|^13.0",
         "illuminate/support": "^11.0|^12.0|^13.0",
-        "illuminate/view": "^11.0|^12.0|^13.0"
+        "illuminate/view": "^11.0|^12.0|^13.0",
+        "livewire/livewire": "^3.4|^4.0"
     },
     "require-dev": {
         "graham-campbell/testbench": "^6.3",
-        "laravel/pint": "^1.30",
-        "livewire/livewire": "^4.3"
+        "laravel/pint": "^1.30"
     },
     "suggest": {
         "datalogix/laravel-builder-macros": "Required to use the whereLike macro for LIKE-based search and filters; falls back to a manual LIKE query otherwise.",
         "laravel/scout": "Required to use Model::search()-driven global search via DataTableBuilder::searchUsingScout()."
     },
     "autoload": {
-        "files": [
-            "src/helpers.php"
-        ],
         "psr-4": {
             "Datalogix\\DataTable\\": "src/"
         }
