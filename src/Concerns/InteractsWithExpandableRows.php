@@ -34,6 +34,6 @@ trait InteractsWithExpandableRows
             return $value->toHtml();
         }
 
-        return (string) $value;
+        return e((string) $value);
     }
 }

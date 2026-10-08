@@ -43,6 +43,7 @@ class DataTable extends Component
             'builder' => $builder,
             'rows' => $livewire->resolveDataTableRows($builder, $state),
             'state' => $state,
+            'livewire' => $livewire,
         ]);
     }
 }

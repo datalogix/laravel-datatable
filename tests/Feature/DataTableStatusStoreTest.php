@@ -1,0 +1,178 @@
+<?php
+
+namespace Datalogix\DataTable\Tests\Feature;
+
+use Datalogix\DataTable\Support\DataTableStatusStore;
+use Datalogix\DataTable\Tests\Fixtures\NonLockingCacheStore;
+use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+
+class DataTableStatusStoreTest extends TestCase
+{
+    public function test_claiming_a_finished_export_removes_it_so_a_second_claim_fails(): void
+    {
+        DataTableStatusStore::finish('export', 'export-1', ['path' => 'datatable-exports/export-1.csv']);
+
+        $first = DataTableStatusStore::claim('export', 'export-1');
+        $second = DataTableStatusStore::claim('export', 'export-1');
+
+        $this->assertNotNull($first);
+        $this->assertSame('datatable-exports/export-1.csv', $first['path']);
+        $this->assertNull($second);
+    }
+
+    public function test_claiming_a_status_that_is_not_finished_yet_returns_null(): void
+    {
+        DataTableStatusStore::start('export', 'export-2');
+
+        $this->assertNull(DataTableStatusStore::claim('export', 'export-2'));
+    }
+
+    public function test_start_puts_a_processing_status_with_no_extra_data(): void
+    {
+        DataTableStatusStore::start('export', 'id-start');
+
+        $this->assertSame(['status' => 'processing'], DataTableStatusStore::get('export', 'id-start'));
+    }
+
+    public function test_update_merges_extra_data_onto_a_processing_status(): void
+    {
+        DataTableStatusStore::start('import', 'id-update');
+        DataTableStatusStore::update('import', 'id-update', ['processed' => 5, 'created' => 5]);
+
+        $this->assertSame(
+            ['status' => 'processing', 'processed' => 5, 'created' => 5],
+            DataTableStatusStore::get('import', 'id-update'),
+        );
+    }
+
+    public function test_finish_puts_a_finished_status_with_the_given_data(): void
+    {
+        DataTableStatusStore::finish('export', 'id-finish', ['path' => 'foo.csv', 'disk' => 'local']);
+
+        $this->assertSame(
+            ['status' => 'finished', 'path' => 'foo.csv', 'disk' => 'local'],
+            DataTableStatusStore::get('export', 'id-finish'),
+        );
+    }
+
+    public function test_fail_puts_a_failed_status(): void
+    {
+        DataTableStatusStore::fail('import', 'id-fail');
+
+        $this->assertSame(['status' => 'failed'], DataTableStatusStore::get('import', 'id-fail'));
+    }
+
+    public function test_fail_can_keep_an_untranslated_message_for_the_page_to_show(): void
+    {
+        DataTableStatusStore::fail('import', 'id-fail-message', ['The file could not be read as a valid :format file.', ['format' => 'CSV']]);
+
+        $status = DataTableStatusStore::get('import', 'id-fail-message');
+
+        $this->assertSame('The file could not be read as a valid CSV file.', DataTableStatusStore::failureMessage($status, 'The import failed.'));
+
+        app()->setLocale('pt_BR');
+
+        $this->assertSame('Não foi possível ler o arquivo como um arquivo CSV válido.', DataTableStatusStore::failureMessage($status, 'The import failed.'));
+    }
+
+    public function test_a_failure_without_a_message_falls_back_to_the_default(): void
+    {
+        $this->assertSame('The import failed.', DataTableStatusStore::failureMessage(['status' => 'failed'], 'The import failed.'));
+        $this->assertSame('The import failed.', DataTableStatusStore::failureMessage(null, 'The import failed.'));
+    }
+
+    public function test_get_returns_null_for_an_id_that_was_never_stored(): void
+    {
+        $this->assertNull(DataTableStatusStore::get('export', 'id-never-stored'));
+    }
+
+    public function test_forget_removes_the_status(): void
+    {
+        DataTableStatusStore::start('export', 'id-forget');
+        DataTableStatusStore::forget('export', 'id-forget');
+
+        $this->assertNull(DataTableStatusStore::get('export', 'id-forget'));
+    }
+
+    public function test_claim_falls_back_to_a_plain_consume_when_the_cache_store_does_not_support_locks(): void
+    {
+        config(['cache.stores.non-locking' => ['driver' => 'non-locking']]);
+
+        Cache::extend('non-locking', fn () => Cache::repository(new NonLockingCacheStore));
+
+        config(['datatable.export.job_status.cache_store' => 'non-locking']);
+
+        DataTableStatusStore::finish('export', 'id-non-locking', ['path' => 'datatable-exports/id-non-locking.csv']);
+
+        $first = DataTableStatusStore::claim('export', 'id-non-locking');
+        $second = DataTableStatusStore::claim('export', 'id-non-locking');
+
+        $this->assertNotNull($first);
+        $this->assertSame('datatable-exports/id-non-locking.csv', $first['path']);
+        $this->assertNull($second);
+    }
+
+    public function test_export_and_import_use_independently_configured_cache_stores(): void
+    {
+        config(['cache.stores.export-scoped' => ['driver' => 'array']]);
+        config(['datatable.export.job_status.cache_store' => 'export-scoped']);
+        config(['datatable.import.job_status.cache_store' => null]);
+
+        DataTableStatusStore::start('export', 'id-scoped');
+
+        $this->assertNotNull(DataTableStatusStore::get('export', 'id-scoped'));
+        // The default store (what 'import' reads from here) never received this key: it really went
+        // to the export-only store, not to some shared default the two types happen to agree on.
+        $this->assertNull(Cache::store()->get('datatable-status:id-scoped'));
+    }
+
+    public function test_starting_a_job_warns_when_its_status_cannot_reach_the_page(): void
+    {
+        config([
+            'cache.stores.memory' => ['driver' => 'array'],
+            'datatable.export.job_status.cache_store' => 'memory',
+            'queue.default' => 'database',
+            'queue.connections.database' => ['driver' => 'database'],
+        ]);
+
+        Log::spy();
+
+        DataTableStatusStore::start('export', 'some-id');
+
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message) => str_contains($message, '[memory] cache store'));
+    }
+
+    public function test_starting_a_job_does_not_warn_when_the_queue_runs_it_in_the_same_process(): void
+    {
+        config([
+            'cache.stores.memory' => ['driver' => 'array'],
+            'datatable.import.job_status.cache_store' => 'memory',
+            'datatable.import.queue.connection' => 'sync',
+            'queue.connections.sync' => ['driver' => 'sync'],
+        ]);
+
+        Log::spy();
+
+        DataTableStatusStore::start('import', 'some-id');
+
+        Log::shouldNotHaveReceived('warning');
+    }
+
+    public function test_starting_a_job_does_not_warn_with_a_shared_cache(): void
+    {
+        config([
+            'cache.stores.shared' => ['driver' => 'file', 'path' => storage_path('framework/cache/data')],
+            'datatable.export.job_status.cache_store' => 'shared',
+            'queue.default' => 'database',
+            'queue.connections.database' => ['driver' => 'database'],
+        ]);
+
+        Log::spy();
+
+        DataTableStatusStore::start('export', 'some-id');
+
+        Log::shouldNotHaveReceived('warning');
+    }
+}

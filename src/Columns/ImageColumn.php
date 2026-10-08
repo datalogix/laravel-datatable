@@ -41,8 +41,13 @@ class ImageColumn extends Column
             return null;
         }
 
-        if (Str::startsWith($value, ['http://', 'https://', '//', 'data:'])) {
+        if (Str::startsWith($value, ['http://', 'https://', '//', 'data:image/'])) {
             return $value;
+        }
+
+        // Any other data: URL isn't an image: resolving it as a path on the disk would make no sense either.
+        if (Str::startsWith(strtolower($value), 'data:')) {
+            return null;
         }
 
         return Storage::disk($this->disk)->url($value);

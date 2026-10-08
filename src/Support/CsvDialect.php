@@ -1,0 +1,75 @@
+<?php
+
+namespace Datalogix\DataTable\Support;
+
+use NumberFormatter;
+
+/**
+ * What it takes for a CSV file to open right in Excel, and for one saved by Excel to be read right. Excel
+ * separates fields with the "list separator" of the system's locale, which is ";" wherever the decimal
+ * separator is a comma (pt_BR, de, fr...), and "CSV" saved by an older Excel on Windows is Windows-1252.
+ */
+class CsvDialect
+{
+    public const BOM = "\xEF\xBB\xBF";
+
+    protected const DELIMITERS = [',', ';', "\t", '|'];
+
+    /**
+     * The separators a user can pick when exporting: Excel splits a file on the one its system's locale uses.
+     */
+    public const EXPORT_DELIMITERS = [',', ';'];
+
+    /**
+     * $delimiter if it is one a user may pick, the default otherwise.
+     */
+    public static function exportDelimiter(?string $delimiter = null): string
+    {
+        if ($delimiter !== null && in_array($delimiter, self::EXPORT_DELIMITERS, true)) {
+            return $delimiter;
+        }
+
+        $delimiter = config('datatable.export.csv.delimiter');
+
+        if (is_string($delimiter) && $delimiter !== '') {
+            return $delimiter;
+        }
+
+        return self::localeUsesDecimalComma(app()->getLocale()) ? ';' : ',';
+    }
+
+    /**
+     * Without a BOM, Excel reads a UTF-8 file as the system's legacy encoding: "Título" shows as "TÃ­tulo".
+     */
+    public static function exportBom(): bool
+    {
+        return (bool) config('datatable.export.csv.bom', true);
+    }
+
+    /**
+     * The candidate found most often outside quotes in the header line, "," when there is none.
+     */
+    public static function detectDelimiter(string $headerLine): string
+    {
+        $unquoted = preg_replace('/"(?:[^"]|"")*"/', '', $headerLine) ?? $headerLine;
+        $best = ',';
+        $bestCount = 0;
+
+        foreach (self::DELIMITERS as $delimiter) {
+            if (($count = substr_count($unquoted, $delimiter)) > $bestCount) {
+                [$best, $bestCount] = [$delimiter, $count];
+            }
+        }
+
+        return $best;
+    }
+
+    protected static function localeUsesDecimalComma(string $locale): bool
+    {
+        if (! OptionalDependency::isAvailable(NumberFormatter::class)) {
+            return false;
+        }
+
+        return (new NumberFormatter($locale, NumberFormatter::DECIMAL))->getSymbol(NumberFormatter::DECIMAL_SEPARATOR_SYMBOL) === ',';
+    }
+}

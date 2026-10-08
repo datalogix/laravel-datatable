@@ -1,0 +1,11 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  tests:
+    uses: datalogix/workflows/.github/workflows/laravel-tests.yml@main
+    secrets: inherit

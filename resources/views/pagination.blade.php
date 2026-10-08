@@ -12,8 +12,9 @@
             $hasMorePages = method_exists($rows, 'hasMorePages') ? $rows->hasMorePages() : true;
         @endphp
         @if (method_exists($rows, 'total'))
+            {{-- "Page [2] of 3 · [15] per page · 40 results": the inputs are a page number and a page size, never a range of rows. --}}
             <div class="flex items-center gap-2">
-                <span>{!! __('Showing') !!}</span>
+                <span>{{ __('Page') }}</span>
                 <tk:input
                     wire:model.live="{{ $pageModel }}"
                     :label="false"
@@ -24,7 +25,8 @@
                     size="sm"
                     class="w-16"
                 />
-                <span>{!! __('to') !!}</span>
+                <span>{{ __('of') }} {{ $lastPage }}</span>
+                <span aria-hidden="true">·</span>
                 @if ($hasPerPageOptions)
                     <tk:select
                         wire:model.live="{{ $perPageModel }}"
@@ -38,8 +40,9 @@
                 @else
                     <span>{{ method_exists($rows, 'perPage') ? $rows->perPage() : $state->perPage }}</span>
                 @endif
+                <span>{{ __('per page') }}</span>
+                <span aria-hidden="true">·</span>
                 <span>
-                    {!! __('of') !!}
                     {{ $rows->total() }}
                     {!! trans_choice('pagination.results', $rows->total()) !!}
                 </span>
@@ -50,7 +53,6 @@
                 :aria-disabled="$onFirstPage"
                 :aria-hidden="$onFirstPage"
                 :disabled="$onFirstPage"
-                aria-label="{{ __('pagination.previous') }}"
                 rel="prev"
                 action="pageNamedDataTableBy({{ Js::from($builder->key) }}, {{ Js::from($currentPage - 1) }})"
                 icon="chevron-left"
@@ -60,7 +62,6 @@
                 :aria-disabled="!$hasMorePages"
                 :aria-hidden="!$hasMorePages"
                 :disabled="!$hasMorePages"
-                aria-label="{{ __('pagination.next') }}"
                 rel="next"
                 action="pageNamedDataTableBy({{ Js::from($builder->key) }}, {{ Js::from($currentPage + 1) }})"
                 icon="chevron-right"

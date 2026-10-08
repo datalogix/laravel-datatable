@@ -21,24 +21,38 @@ trait InteractsWithView
         return $this;
     }
 
+    /**
+     * Named after the package class this one is or extends ("datatable::columns.badge" for a BadgeColumn):
+     * a subclass of a built-in column or filter keeps its parent's view instead of looking for one named
+     * after itself. A class that only extends the abstract base has no view of its own to fall back to.
+     */
     protected function resolveView(): string
     {
-        $segments = explode('\\', get_class($this));
+        $segments = [];
 
-        if (count($segments) !== 4) {
+        for ($class = static::class; $class !== false; $class = get_parent_class($class)) {
+            // A class of the package itself: Datalogix\DataTable\{Group}\{Name}.
+            if (count($parts = explode('\\', $class)) === 4 && $parts[0] === 'Datalogix' && $parts[1] === 'DataTable') {
+                $segments = $parts;
+
+                break;
+            }
+        }
+
+        $name = $segments === [] ? '' : Str::replaceLast(Str::singular($segments[2]), '', $segments[3]);
+
+        if ($name === '') {
             throw new LogicException(sprintf(
                 'Unable to resolve a view for [%s] automatically; call $this->view() explicitly in configure() instead.',
                 static::class,
             ));
         }
 
-        [, $namespace, $group, $name] = $segments;
-
-        return Str::of($namespace)
+        return Str::of($segments[1])
             ->append('::')
-            ->append($group)
+            ->append($segments[2])
             ->append('.')
-            ->append(Str::kebab(Str::replaceLast(Str::singular($group), '', $name)))
+            ->append(Str::kebab($name))
             ->lower()
             ->toString();
     }

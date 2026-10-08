@@ -1,0 +1,116 @@
+<?php
+
+namespace Datalogix\DataTable\Tests\Unit;
+
+use Datalogix\DataTable\Support\AuthContext;
+use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Foundation\Auth\User;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
+use RuntimeException;
+
+class AuthContextTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Schema::create('users', function ($table) {
+            $table->id();
+            $table->string('name');
+            $table->timestamps();
+        });
+
+        config(['auth.guards.admin' => ['driver' => 'session', 'provider' => 'users']]);
+    }
+
+    protected function createUser(string $name): User
+    {
+        return User::forceCreate(['name' => $name]);
+    }
+
+    public function test_capture_returns_null_for_a_guest(): void
+    {
+        $this->assertNull(AuthContext::capture());
+    }
+
+    public function test_capture_returns_the_default_guard_and_the_user_id(): void
+    {
+        $user = $this->createUser('Ada');
+
+        $this->actingAs($user);
+
+        $this->assertSame(['guard' => 'web', 'id' => $user->id], AuthContext::capture());
+    }
+
+    public function test_capture_follows_the_guard_the_request_is_using(): void
+    {
+        $user = $this->createUser('Ada');
+
+        $this->actingAs($user, 'admin');
+
+        $this->assertSame(['guard' => 'admin', 'id' => $user->id], AuthContext::capture());
+    }
+
+    public function test_acting_as_without_a_context_just_runs_the_callback_as_a_guest(): void
+    {
+        $result = AuthContext::actingAs(null, fn () => [auth()->check(), 'done']);
+
+        $this->assertSame([false, 'done'], $result);
+    }
+
+    public function test_acting_as_logs_the_user_in_only_while_the_callback_runs(): void
+    {
+        $user = $this->createUser('Ada');
+
+        $seen = AuthContext::actingAs(['guard' => 'web', 'id' => $user->id], fn () => auth()->user()?->name);
+
+        $this->assertSame('Ada', $seen);
+        $this->assertFalse(Auth::guard('web')->hasUser());
+    }
+
+    public function test_acting_as_switches_to_the_captured_guard_and_back(): void
+    {
+        $user = $this->createUser('Ada');
+
+        $seen = AuthContext::actingAs(['guard' => 'admin', 'id' => $user->id], fn () => [Auth::getDefaultDriver(), auth()->user()?->name]);
+
+        $this->assertSame(['admin', 'Ada'], $seen);
+        $this->assertSame('web', Auth::getDefaultDriver());
+        $this->assertFalse(Auth::guard('admin')->hasUser());
+    }
+
+    public function test_acting_as_puts_back_a_user_who_was_already_logged_in(): void
+    {
+        $previous = $this->createUser('Grace');
+        $user = $this->createUser('Ada');
+
+        $this->actingAs($previous);
+
+        AuthContext::actingAs(['guard' => 'web', 'id' => $user->id], fn () => null);
+
+        $this->assertSame($previous->id, Auth::guard('web')->id());
+    }
+
+    public function test_acting_as_restores_the_guard_even_when_the_callback_throws(): void
+    {
+        $user = $this->createUser('Ada');
+
+        try {
+            AuthContext::actingAs(['guard' => 'web', 'id' => $user->id], fn () => throw new RuntimeException('boom'));
+            $this->fail('The exception should have been rethrown.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('boom', $exception->getMessage());
+        }
+
+        $this->assertFalse(Auth::guard('web')->hasUser());
+    }
+
+    public function test_acting_as_fails_when_the_user_no_longer_exists(): void
+    {
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The user who started this job no longer exists.');
+
+        AuthContext::actingAs(['guard' => 'web', 'id' => 999], fn () => null);
+    }
+}

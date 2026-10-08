@@ -12,9 +12,9 @@
 ## Requirements
 
 - PHP ^8.2
-- Laravel 11, 12 or 13
-- [Livewire](https://livewire.laravel.com/) ^3.4 or ^4.0
-- A `tk:` Blade component library registered in the host application (e.g. Tallkit), since the bundled views (`<tk:table.*>`, `<tk:input>`, `<tk:select>`, `<tk:button>`, `<tk:avatar.profile>`, `<tk:badge>`, ...) are not shipped with this package.
+- Laravel 12 or 13
+- [Livewire](https://livewire.laravel.com/) ^4.0
+- [Tallkit](https://github.com/datalogix/tallkit) ^0.2, which provides the `tk:` Blade components the bundled views are built with (`<tk:table.*>`, `<tk:input>`, `<tk:select>`, `<tk:button>`, `<tk:avatar.profile>`, `<tk:badge>`, ...). It is installed together with this package; the column drag and resize handles need the `handle` slot of `<tk:table.column>` that it added in 0.2.
 
 ## Installation
 
@@ -30,9 +30,15 @@ Optionally publish the config file:
 php artisan vendor:publish --tag=datatable-config
 ```
 
+To change how the table looks, publish the views to `resources/views/vendor/datatable` and edit them there:
+
+```bash
+php artisan vendor:publish --tag=datatable-views
+```
+
 ## Usage
 
-Add `InteractsWithDataTable` to a Livewire component and expose a method that builds and returns a `DataTableBuilder`. The method's name becomes the table's key, which the Blade views use to call back into the component (search, sort, pagination, actions, ...), so keep it defined as a regular named method rather than a closure:
+Add `InteractsWithDataTable` to a Livewire component and expose a method that builds and returns a `DataTableBuilder`. The method's name becomes the table's key, which the Blade views use to call back into the component (search, sort, pagination, actions, ...), so keep it defined as a regular named, public method rather than a closure, and declare its `DataTableBuilder` return type: the key arrives from the browser, so only a method declaring that type is ever called through it:
 
 ```php
 use App\Models\Post;
@@ -81,20 +87,146 @@ Render it in the component's view with the `<x-datatable>` component:
 <x-datatable :builder="$this->table()" />
 ```
 
-> `Action::visible()`/`->hidden()` only control whether an action is rendered — always re-check authorization inside the handler (`call()`/`handleUsing()`) itself, since `runAction()` also verifies `isVisible()` server-side but any custom Gate/Policy logic is still the developer's responsibility.
+The builder is built again each time it's needed: once to run an action (sort, page, a row action...) and once more to render. If building it does real work, like a query for a filter's options, make the method a `#[Computed]` property and read it as `$this->table`: it's built once per request, and the table reads it the same way.
+
+```php
+#[Computed]
+public function table(): DataTableBuilder { /* ... */ }
+```
+
+```blade
+<x-datatable :builder="$this->table" />
+```
+
+Action closures (`visible()`, `authorize()`, `route()`, `confirm()`) run once per row on every render, so keep them cheap: a policy that queries the database runs that query for every row. Load what they need with the rows (`modifyQueryUsing(fn ($query) => $query->with(...))`) instead.
+
+> `Action::visible()`/`->hidden()` control whether an action is rendered (`runAction()` also checks it server-side). For permissions, use `->authorize()`: it gets the row (`Action`) or the selected records (`BulkAction`), hides a row action it denies, and makes `runAction()`/`runBulkAction()` answer 403 — it can't be skipped by calling the Livewire method directly:
+>
+> ```php
+> Action::delete()->call('deletePost')->authorize(fn (Post $post) => auth()->user()->can('delete', $post));
+> BulkAction::delete()->call('deleteSelectedPosts')->authorize(fn ($posts) => $posts->every(fn ($post) => auth()->user()->can('delete', $post)));
+> ```
+>
+> A bulk action or a selected-rows export takes at most 1000 records at once (`'max_selection'` in the config, or `->maxSelection(...)` per table, `null` for no limit); a bigger selection is refused with a 422, never trimmed.
+>
+> Once every row of the page is selected and more rows match, the bulk bar offers to select all of them: the bulk action then gets every record the table lists with its current search and filters, across all pages — as long as they're within that limit. On an exportable table the bar also has an "Export selected" button: it opens the export modal (format, columns and separator as usual) for the selected rows, or with "select all" everything the table lists.
+
+#### Properties and methods added to your component
+
+`InteractsWithDataTable` adds these **public properties** to the component, so don't declare your own with the same names: `$dataTableStates`, `$sort`, `$page`, `$perPage`, `$search`, `$filters` (the last five are bound to the query string), `$dataTableExportId`, `$dataTableExportStatus`, `$dataTableExportColumns`, `$dataTableExportFormat`, `$dataTableImportFile`, `$dataTableImportHeader`, `$dataTableImportFields`, `$dataTableImportMapping`, `$dataTableImportId` and `$dataTableImportStatus`. It also adds public methods named `runAction`, `runBulkAction`, `sortNamedDataTableBy`, `pageNamedDataTableBy`, `resetNamedDataTableFilters`, and ones starting with `exportDataTable`/`...DataTableExport...`/`...DataTableImport...`. It also uses Livewire's `WithFileUploads` and `WithoutUrlPagination` traits.
 
 ### Columns
 
-Built-in column types: `TextColumn`, `NumberColumn`, `DateColumn`, `BooleanColumn`, `BadgeColumn`, `ImageColumn`, `UserColumn`. Every column supports:
+Built-in column types: `TextColumn`, `NumberColumn`, `DateColumn`, `BooleanColumn`, `BadgeColumn`, `ImageColumn`, `UserColumn`, `LinkColumn`, `IconColumn`, `ColorColumn`, `FileColumn`, `ProgressColumn`, `RatingColumn`, `RelationColumn`. Every column supports:
 
 ```php
 TextColumn::make('name', label: 'Full name')
     ->sortable()                 // or ->sortable('other_column')
-    ->searchable()                // or ->searchable(mode: LikeMode::Start)
+    ->searchable()                // or ->searchable(mode: LikeMode::StartsWith)
     ->filterable()                 // adds a matching filter input
     ->formatUsing(fn ($value, $row) => strtoupper($value))
+    ->copyable()                   // adds a copy-to-clipboard button next to the value
     ->hide();
 ```
+
+Clicking a sortable header sorts by that column alone: ascending, then descending, then back to the table's default (`->sort('created_at', 'desc')` on the builder). Shift-click adds the column to the sorts already there instead, and each sorted header then shows its place among them.
+
+`->copyable()` copies the column's plain export value (the same value `->exportUsing()` would transform, and what ends up in an exported file), not whatever markup the column renders — so it works the same way on a `BadgeColumn` or an `ImageColumn` as it does on plain text.
+
+A few of the built-in types take their own options:
+
+```php
+use Datalogix\DataTable\Columns\ColorColumn;
+use Datalogix\DataTable\Columns\FileColumn;
+use Datalogix\DataTable\Columns\IconColumn;
+use Datalogix\DataTable\Columns\LinkColumn;
+use Datalogix\DataTable\Columns\ProgressColumn;
+use Datalogix\DataTable\Columns\RatingColumn;
+use Datalogix\DataTable\Columns\RelationColumn;
+
+LinkColumn::make('website');                                    // links the value to itself
+LinkColumn::make('name')->url(fn ($value, $row) => route('users.show', $row))->target(); // ->target(null) removes it again
+
+IconColumn::make('status')
+    ->icons(['open' => 'lock-open', 'closed' => 'lock'])         // or a closure: fn ($value, $row)
+    ->colors(['open' => 'text-green-500', 'closed' => 'text-red-500']); // literal CSS classes, unlike BadgeColumn::colors()
+
+ColorColumn::make('color')->withText();                          // shows the raw value next to the swatch (drawn only for a plain color: hex, name, rgb()/hsl()/...)
+
+FileColumn::make('attachment')->disk('s3');                      // filename, human-readable size and an icon by extension
+
+ProgressColumn::make('completion')->max(200)->variant('accent'); // max defaults to 100
+
+RatingColumn::make('score')->max(10);                             // max defaults to 5 stars
+
+RelationColumn::make('tags')->attribute('name')->max(3);        // one badge per tag's name; collapses the rest into "+N"
+```
+
+Like `BadgeColumn::colors()`, `IconColumn`'s `icons()`/`colors()` also fall back to a backed enum's own `icon()`/`color()` method when the value is one and no map matches it.
+
+`DateColumn` shows dates in the app locale's short format (`02/01/2026` in pt_BR, `01/02/2026` in en), with the time when there is one; `->format('d/m/Y')` picks one for the column, and `date.format`/`date.datetime_format` in the config for every one. `->timezone('America/Sao_Paulo')` (or `date.timezone`) shows date-times in that timezone — a date without a time is never shifted, so it can't land on another day. Exports use the same date and timezone, as `Y-m-d`/`Y-m-d H:i:s`.
+
+`NumberColumn` formats for the app's locale through PHP's `intl` extension, like `DateColumn` does (`->decimals(2)`, `->currency('BRL')`, `->prefix()`/`->suffix()`): `1.234,5` in `pt_BR`, `1,234.5` in `en`. Set `number.decimal_separator`/`number.thousands_separator` in the config to use other separators whatever the locale. Without `intl` it still works, with plain `number_format()` (`.` and `,` unless the config says otherwise), and a currency shows as its code (`BRL 1.234,50`).
+
+A column can read through relations with a dotted name — `TextColumn::make('author.name')`, `'author.company.name'`, or `'tags.*.name'` for every tag. The relations are eager loaded with the rows (no query per row), `->searchable()` and `->filterable()` match through them (`whereHas`), and `->sortable()` orders by a subquery on the related value — as long as every relation on the way holds a single record (`belongsTo`, `hasOne`...); sorting through a to-many relation throws. A `RelationColumn` shows each related record's `->attribute()`.
+
+A subclass of a built-in column or filter (`class StatusColumn extends BadgeColumn`) keeps rendering with its parent's view; call `->view('your.view')` in its `configure()` to give it one of its own.
+
+A "Columns" submenu in the settings (cog) menu — next to the per-page select, alongside Import and Export — lets users show/hide columns (their choice is remembered in the browser; `->hide()` sets a column's initial state). Each column header also gets its own hide button, next to the pin/drag/resize controls, so a column can be hidden right from the table without opening the menu. Hiding a column also hides its filter (and clears it, so a filter can't keep narrowing the table without being visible); once no filter is left on screen, the filter row disappears too. It's off by default — turn it on globally with `'column_toggle' => true` in `config/datatable.php`, or per table:
+
+```php
+$builder->columnToggle();   // ->columnToggle(false) disables it again
+```
+
+Showing, hiding, reordering, resizing and pinning columns are done by the table of tallkit (`<tk:table>`); the data table decides which of them are on, what each column can do, and hands that to the table (see "Table columns" in the tallkit README for the props and the events).
+
+Columns can also be reordered by dragging: each column header gets a grip handle on its right, and only the handle starts a drag (clicking the title still sorts). While you drag, the cells of every row move along with the header and the whole column is highlighted (the slide is skipped for users who prefer reduced motion). The order is remembered in the browser (`localStorage`, one entry per table) and restored on the next visit. It's off by default — turn it on globally with `'column_draggable' => true` in `config/datatable.php`, or per table:
+
+```php
+$builder->columnDraggable();   // ->columnDraggable(false) disables it again
+```
+
+A column hidden through the "Columns" menu doesn't take part in the reordering: it keeps its slot, and when it is shown again it reappears where it was. The expand, select-all and actions columns always stay in place. Reordering relies on Livewire 4's bundled `x-sort` plugin.
+
+Columns can be resized too: drag the right edge of a column header to change its width, or double-click that edge to fit the column to its content. A column can't be made narrower than its widest content (the header and the rows on screen, never under 80px), so nothing gets cut off — except for long text: that minimum stops at 400px, so a column of long descriptions can still be narrowed (its text is cut off), while a double click still fits it to the whole text. The widths are remembered in the browser (`localStorage`, one entry per table) and restored on the next visit. It's off by default — turn it on globally with `'column_resizable' => true` in `config/datatable.php`, or per table:
+
+```php
+$builder->columnResizable();                      // ->columnResizable(false) disables it again
+$builder->columnResizable(maxMinWidth: 300);      // a different ceiling for the minimum; 0 removes it
+```
+
+The ceiling for the minimum (400px) is also set globally with `'column_max_min_width'` in `config/datatable.php` (`null` removes it).
+
+The table keeps filling its container: the last visible column takes whatever room the others leave, so widening a column takes room from that one first, and once it is down to its own minimum (or when you widen the last column itself) the table scrolls horizontally. Making the last column narrower has no visible effect while there is room left to fill. The minimum follows the rows on screen (it is measured again after every update): a column is never shown narrower than its content needs, and goes back to the width you gave it on rows that need less, so the saved width is never rewritten by what happens to be on the page. It works together with reordering and hiding: each width stays with its column.
+
+With column show/hide, reordering, resizing or pinning on, a "Reset columns" item in the settings menu puts the shown/hidden columns, the order, the widths and the pins back to what the code declares.
+
+The table's `columnDraggable()` and `columnResizable()` (and their config values) are only the default: each column can decide for itself, and its own setting wins whichever way the table is set.
+
+```php
+TextColumn::make('id')->draggable(false);      // no grip: it can't be dragged, and stays in its slot
+TextColumn::make('email')->resizable(false);   // no resize handle: it is as wide as its content
+TextColumn::make('name')->resizable();         // resizable even where the table isn't (->draggable() works the same way)
+```
+
+A column that can't be dragged is anchored to the slot it was declared in: it has no grip and it never moves. The other columns can't be dropped onto it, but they can be dragged past it: with `A`, a locked `B` and `C`, dragging `A` over `C` swaps them (`C`, `B`, `A`) and `B` stays where it is (an order saved in the browser before the column was locked can't move it either). Dragging needs at least two columns that can be dragged. A column that can't be resized has no handle and always takes the width of its content, whatever is done to the other columns.
+
+Any column can also be pinned, the way the actions column is: it stays in view, at the left edge, while the table scrolls horizontally. Mark a column as sticky to start it pinned, and let the user pin and unpin columns with a pin button on each header (it's off by default, like resizing):
+
+```php
+TextColumn::make('id')->sticky();               // starts pinned
+$builder->columnPinnable();                     // a pin button on every header; ->columnPinnable(false) removes it
+TextColumn::make('email')->pinnable(false);     // ...except this one (->pinnable() turns it on for a single column)
+```
+
+```php
+// config/datatable.php
+'column_pinnable' => true,
+```
+
+With several pinned columns, each one stops right after the pinned columns before it. A pinned column keeps the slot it has: the other columns can be dragged past it, and it can't be dragged itself until it is unpinned (a sticky column can be dragged as soon as the user can unpin it). The pins are remembered in the browser with the order and the widths, and "Reset columns" puts them back to the columns marked sticky.
+
+The actions column, when a table has one, stays pinned to the right edge while the table scrolls horizontally. It is not a data column: it takes no part in reordering, resizing or the show/hide menu.
 
 ### Filters
 
@@ -107,6 +239,8 @@ $builder->filter(
     SelectFilter::make('status')->options(['draft' => 'Draft', 'published' => 'Published'])
 );
 ```
+
+A `SelectFilter` only ever applies the values among its options: anything else the browser sends is dropped. An `InputFilter` ignores an array value, unless it has its own `->query()`, which receives the value as it came.
 
 For fully custom filtering logic, use `->query()`:
 
@@ -130,15 +264,120 @@ $builder->searchUsing(['title', 'body']);
 $builder->searchUsingScout(fn ($scoutBuilder) => $scoutBuilder->where('published', true));
 ```
 
+Matching ignores case on every database: without the whereLike macro (see below), it goes through Laravel's own `whereLike()`, which Postgres runs as `ILIKE` — a plain `LIKE` there would tell "Ada" from "ada". The search term is cut to 255 characters (`'max_search_length'`, `null` for no limit). Scout search asks the engine for up to 1000 hits (`'scout_limit'`), since engines otherwise return a single page of 20; call `->take()` in the callback to choose your own.
+
+Rows are always ordered by the primary key last, after any sort, so rows that tie on the sorted column keep a stable order between pages (grouped, distinct and union queries are left alone). Turn it off with `->stableSort(false)`.
+
+### State (URL & session)
+
+Sorts, page, per-page, search and filters are kept in the URL query string (bookmarkable, shareable, back/forward works). They're also kept in the session, so a fresh visit with no query string of its own — the user left the table, came back later, or opened the page from a plain link — picks up right where they left it instead of resetting. The URL always wins when it carries a value of its own; the session only fills the gaps. The session entry is per Livewire component, so two pages that each declare a `posts()` table don't restore each other's state. It's on by default — turn it off globally with `'persist_state' => false` in `config/datatable.php`, or per table:
+
+```php
+$builder->persistState(false);   // ->persistState() enables it again
+```
+
 ### Row expansion
 
 ```php
 $builder->expandable(fn (Post $post) => view('posts.expanded-row', ['post' => $post]));
 ```
 
+The expansion is only built for rows the user opened (so a heavy one doesn't slow down every page), and an open row stays open across searches, sorting and paging.
+
+### Export / Import
+
+Requires [`league/csv`](https://github.com/thephpleague/csv) 9.27+ and/or [`openspout/openspout`](https://github.com/openspout/openspout) 4+ (install at least one; XLSX import also needs `league/csv` for its error report).
+
+```php
+$builder
+    ->exportable(fn ($config) => $config->except(['actions']))   // all columns exportable by default
+    ->importable(fn ($config) => $config
+        ->field('title', fn ($field) => $field->required())      // customize a column-derived field
+        ->field('published_at', fn ($field) => $field->castUsing(fn ($value) => Carbon::parse($value)))
+        ->except(['secret_column'])                               // or ->only([...]) to restrict
+        ->upsert(uniqueBy: ['slug'])
+        ->fillUsing(fn (array $row) => [...$row, 'team_id' => auth()->user()->team_id]));
+```
+
+Instead of a closure, `exportable()` and `importable()` take a class of its own — handy once the setup grows, or to share it between tables. Give its name (it's made through the container, so the constructor can ask for dependencies) or an instance:
+
+```php
+use Datalogix\DataTable\Export\ExportConfiguration;
+use Datalogix\DataTable\Export\ExportDefinition;
+
+class PostsExport implements ExportDefinition
+{
+    public function __construct(protected ExportSettings $settings) {}
+
+    public function configure(ExportConfiguration $config): void
+    {
+        $config->except(['actions'])->async(5000);
+    }
+}
+```
+
+```php
+use Datalogix\DataTable\Import\ImportConfiguration;
+use Datalogix\DataTable\Import\ImportDefinition;
+
+class PostsImport implements ImportDefinition
+{
+    public function configure(ImportConfiguration $config): void
+    {
+        $config->field('title', fn ($field) => $field->required())->upsert(uniqueBy: ['slug']);
+    }
+}
+```
+
+```php
+$builder->exportable(PostsExport::class)->importable(PostsImport::class);
+```
+
+Every column declared with `->column()` becomes a mappable import field by default (same label, optional) — except the model's primary key, which is never offered — so users can match uploaded file columns against them without any extra setup. Use `->field()` to mark a field required, add validation `->rules()`, or cast the raw value; use `->only()`/`->except()` to restrict which columns are offered, or `->field()` to register a field that has no matching column at all. When mapping columns, the UI pre-fills each file header against a field with a matching name or label (case/spacing-insensitive), so the user usually only has to fix mismatches instead of mapping everything by hand.
+
+A column read through a relation (`author.name`, a `RelationColumn`), or with any other dotted name (a JSON `meta.color`, a joined `users.email`), is not offered on its own: saving a row only writes the model's own attributes by their plain name, so its value would be dropped or fail the save. To import one, declare it with `->field()` and turn it into attributes in `->fillUsing()`:
+
+```php
+->importable(fn ($config) => $config
+    ->field('author.name')
+    ->fillUsing(fn (array $row) => [
+        ...Arr::except($row, 'author.name'),
+        'author_id' => Author::firstOrCreate(['name' => $row['author.name']])->id,
+    ]))
+```
+
+Upserting by the primary key — `->upsert(uniqueBy: ['id'])` — makes the round trip work: export the table, edit the file in a spreadsheet, import it back, and each row updates the record it came from. The `id` column is then offered for mapping; a row with an empty `id` is a new record, and an `id` the table doesn't list is a row error, never a record created with that key. With `fast: true`, each chunk is written in a single `upsert` statement (falling back to one row at a time when the database refuses the batch, so a bad row still only fails itself).
+
+An upsert only ever updates records the table itself lists: matches are looked up through the builder's query (`for()`/`modifyQueryUsing()` included), and a row whose key matches a record outside of it is reported as a row error instead of overwriting it. New records are written through the model, though, so the table's query constraints don't carry over to them: use `->fillUsing()` to add scope attributes such as `team_id` to every row. Attributes it adds are set even when they aren't in the model's `$fillable`, since they come from your code, not from the uploaded file.
+
+CSV files are written the way Excel expects them: with a UTF-8 BOM (so accents show right) and separated by `;` where the app's locale uses a decimal comma, like `pt_BR` (`,` otherwise). Set `export.csv.delimiter`/`export.csv.bom` in the config to choose. The export modal also lets the user pick the separator for their own Excel (`,` or `;`), starting at that default: Excel follows the language of the user's system, which the app's locale may not match. Imported CSV files may use `,`, `;`, tab or `|` (detected from the header line), in UTF-8 or Windows-1252 — the "CSV" an older Excel saves. Date and time cells of an XLSX file come in as `Y-m-d`/`Y-m-d H:i:s` strings, the same as a CSV has.
+
+Export and import files may live on any disk (`'disk'` under `export`/`import` in the config), a remote one like S3 included: downloads are streamed from it and the file is deleted once sent. The queued jobs run on the connection, queue and timeout set under `export.queue`/`import.queue`. An import commits one chunk at a time (`chunk_size`, 200 rows by default), with every row in a savepoint of its own: a row that fails is reported and undone alone, the rest of its chunk still goes in. For all or nothing instead, make it atomic — if any row fails, nothing is imported, and the error report still lists every failing row:
+
+```php
+->importable(fn ($config) => $config->atomic())
+```
+
+Since rows are written inside a transaction, anything a model observer or event sends out (a job, a mail...) should wait for the commit — `ShouldQueueAfterCommit`, `afterCommit()` — or it may go out for a row that is then rolled back.
+
+What runs in the background needs what the page and the queue worker can both reach:
+
+- **A shared cache** for the job status (`export.job_status.cache_store`/`import.job_status.cache_store`, the app's default cache otherwise). With the `array` driver the worker writes the status into its own memory and the page waits forever; a warning is logged when that setup is seen.
+- **A shared disk** (`export.disk`/`import.disk`) when the app runs on more than one server: on the `local` disk, an export file stays on the server whose worker made it, and an uploaded import file on the one that received it.
+
+Files nobody downloaded are deleted by `php artisan datatable:prune-files`, once they're older than the `job_status.ttl` of their export/import. It runs hourly through the app's scheduler on its own; set `prune_files.schedule` to `false` in the config to schedule it yourself.
+
+Exported rows come out in the order the table shows them, its current sort included, the selected rows of "Export selected" too. The export modal starts with the columns the user sees ticked, in the order they dragged them to; columns they hid are listed unticked, after those.
+
+An import is queued by default. `$config->async($thresholdRows)` on an import imports a file with fewer rows than that right away, in the request, so the modal shows the result at once; a bigger file still goes to the queue.
+
+Async exports (`$config->async($thresholdRows)`) and imports run in a queued job as the user who started them, so `->authorize()` and a query scoped to `auth()->user()` behave the same in the worker as in the request. When one fails because the file can't be read or the user lost the permission, the modal says so; any other failure shows a generic message (the exception goes to the log).
+
+Before an import is queued, the column mapping is checked: at least one file column has to be matched, and no field to two of them — the error shows under the select.
+
 ### Multiple / named tables
 
-Pass a name to `make()` to render more than one independent table in the same Livewire component — each keeps its own search/sort/filter/pagination state:
+Each table method of a component is its own table — its own search/sort/filter/pagination state, kept under its name, which defaults to the method's name. Pass a name to `make()` to choose another one (it shows in the URL: `?search[posts]=...`); it can't contain a dot:
 
 ```php
 public function postsTable(): DataTableBuilder
@@ -154,4 +393,4 @@ public function commentsTable(): DataTableBuilder
 
 ### whereLike macro
 
-Text search/filters use a `like`-based match by default. Install [`datalogix/laravel-builder-macros`](https://github.com/datalogix/laravel-builder-macros) to get the `whereLike` query builder macro (accent/case-insensitive matching where supported); without it, the package falls back to a plain `LIKE` query.
+Text search/filters use a `like`-based match by default. Install [`datalogix/laravel-builder-macros`](https://github.com/datalogix/laravel-builder-macros) to get the `whereLike` query builder macro (accent-insensitive matching too, where supported); without it, the package uses Laravel's own `whereLike()`, which ignores case on every database (`ILIKE` on Postgres).

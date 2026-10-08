@@ -4,6 +4,7 @@ namespace Datalogix\DataTable\Concerns;
 
 use Closure;
 use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Support\RelationPath;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
@@ -50,12 +51,29 @@ trait InteractsWithQuery
 
     public function apply(DataTableState $state): Builder
     {
-        $query = $this->query();
+        $query = $this->withColumnRelations($this->query());
 
         $this->applySearch($query, $state);
         $this->applyFilters($query, $state);
         $this->applySort($query, $state);
 
         return $query;
+    }
+
+    /**
+     * Loads the relations the columns read ("author" for "author.name", "tags" for a RelationColumn on
+     * tags) along with the rows, instead of one query per row and column.
+     */
+    public function withColumnRelations(Builder $query): Builder
+    {
+        $relations = [];
+
+        foreach ($this->columns() as $column) {
+            if (($relation = RelationPath::relationPrefix($query->getModel(), $column->name())) !== null) {
+                $relations[$relation] = $relation;
+            }
+        }
+
+        return $relations === [] ? $query : $query->with(array_values($relations));
     }
 }

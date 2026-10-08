@@ -8,12 +8,15 @@ use Datalogix\DataTable\Concerns\InteractsWithBulkActions;
 use Datalogix\DataTable\Concerns\InteractsWithColumns;
 use Datalogix\DataTable\Concerns\InteractsWithEmptyMessage;
 use Datalogix\DataTable\Concerns\InteractsWithExpandableRows;
+use Datalogix\DataTable\Concerns\InteractsWithExport;
 use Datalogix\DataTable\Concerns\InteractsWithFilters;
+use Datalogix\DataTable\Concerns\InteractsWithImport;
 use Datalogix\DataTable\Concerns\InteractsWithLoading;
 use Datalogix\DataTable\Concerns\InteractsWithPagination;
 use Datalogix\DataTable\Concerns\InteractsWithQuery;
 use Datalogix\DataTable\Concerns\InteractsWithRecords;
 use Datalogix\DataTable\Concerns\InteractsWithSearch;
+use Datalogix\DataTable\Concerns\InteractsWithSessionPersistence;
 use Datalogix\DataTable\Concerns\InteractsWithSort;
 use Datalogix\DataTable\View\Components\DataTable;
 use Illuminate\Contracts\Support\Htmlable;
@@ -28,31 +31,68 @@ class DataTableBuilder implements Htmlable, Stringable
     use InteractsWithColumns;
     use InteractsWithEmptyMessage;
     use InteractsWithExpandableRows;
+    use InteractsWithExport;
     use InteractsWithFilters;
+    use InteractsWithImport;
     use InteractsWithLoading;
     use InteractsWithPagination;
     use InteractsWithQuery;
     use InteractsWithRecords;
     use InteractsWithSearch;
+    use InteractsWithSessionPersistence;
     use InteractsWithSort;
 
     public readonly string $key;
 
-    private function __construct(public readonly ?string $name = null, ?string $key = null)
+    public readonly string $name;
+
+    private function __construct(?string $name = null, ?string $key = null)
     {
-        $function = debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 3)[2]['function'] ?? null;
+        $function = $this->resolveCallingFunction();
 
         $this->key = $key ?? $this->deriveKey($function, $name);
+        $this->name = $name ?? $this->key;
+
+        // The name is a path in the component's state (dataTableStates.<name>.search) and in the URL: a dot
+        // would nest it one level deeper, where nothing that syncs the state looks for it.
+        if (str_contains($this->name, '.')) {
+            throw new LogicException("The data table name [{$this->name}] can't contain a dot: name it like [".str_replace('.', '_', $this->name).'] instead.');
+        }
+
         $this->perPage((int) config('datatable.per_page', 15));
         $this->perPageOptions(array_values((array) config('datatable.per_page_options', [5, 10, 15, 20, 30, 50, 100])));
         $this->emptyMessage((string) config('datatable.empty_message', 'No records found.'));
         $this->loading(config('datatable.loading', true));
+        $this->columnToggle((bool) config('datatable.column_toggle', false));
+        $this->columnDraggable((bool) config('datatable.column_draggable', false));
+        $this->columnResizable((bool) config('datatable.column_resizable', false));
+        $this->columnPinnable((bool) config('datatable.column_pinnable', false));
+        $this->persistState((bool) config('datatable.persist_state', true));
+
+        $maxSelection = config('datatable.max_selection', 1000);
+        $this->maxSelection($maxSelection === null ? null : (int) $maxSelection);
+
+        $maxMinWidth = config('datatable.column_max_min_width', 400);
+        $this->columnMaxMinWidth($maxMinWidth === null ? null : (int) $maxMinWidth);
         $this->setAttributes(config('datatable.table', []));
     }
 
     public static function make(?string $name = null, ?string $key = null): static
     {
         return new static($name, $key);
+    }
+
+    protected function resolveCallingFunction(): ?string
+    {
+        foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
+            if (($frame['class'] ?? null) === self::class && in_array($frame['function'], ['__construct', 'make', 'resolveCallingFunction'], true)) {
+                continue;
+            }
+
+            return $frame['function'] ?? null;
+        }
+
+        return null;
     }
 
     protected function deriveKey(?string $function, ?string $name): string
@@ -64,6 +104,28 @@ class DataTableBuilder implements Htmlable, Stringable
         }
 
         return $function;
+    }
+
+    /**
+     * Whether the resolved state (sorts, page, per-page, search, filters) differs from what this builder
+     * declares as the default, so the "Clear filters" action has something to offer.
+     */
+    public function hasNonDefaultState(DataTableState $state): bool
+    {
+        if ($state->page !== 1
+            || $state->perPage !== $this->getPerPage()
+            || $state->search !== ''
+            || $state->sorts !== $this->sorts()) {
+            return true;
+        }
+
+        foreach ([...$this->filters(), ...array_map(fn ($column) => $column->filter(), $this->resolvedFilterableColumns())] as $filter) {
+            if ($filter->differsFromDefault($state)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function toHtml(): string

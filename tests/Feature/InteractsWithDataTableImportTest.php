@@ -1,0 +1,400 @@
+<?php
+
+namespace Datalogix\DataTable\Tests\Feature;
+
+use Datalogix\DataTable\Columns\TextColumn;
+use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\Jobs\ImportDataTableJob;
+use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
+use Datalogix\DataTable\Support\DataTableStatusStore;
+use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\Fixtures\PostsTable;
+use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Http\Testing\File;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Component;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
+use Livewire\Features\SupportTesting\Testable;
+use Livewire\Livewire;
+use LogicException;
+
+class InteractsWithDataTableImportTest extends TestCase
+{
+    public function test_when_a_header_could_match_multiple_fields_the_field_processed_first_wins(): void
+    {
+        Lang::addLines(['*.slug' => 'Common Header'], 'en');
+        app()->setLocale('en');
+
+        Livewire::test(ImportPriorityPostsTable::class)
+            ->set('dataTableImportFile', File::createWithContent('posts.csv', "Common Header\nvalue\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->assertSet('dataTableImportMapping', ['title']);
+    }
+
+    public function test_normalizing_text_ignores_separators_and_extra_whitespace(): void
+    {
+        Livewire::test(ImportNormalizationPostsTable::class)
+            ->set('dataTableImportFile', File::createWithContent(
+                'posts.csv',
+                "Is_Admin,is-admin,is.admin,  IS   ADMIN  \n1,1,1,1\n"
+            ))
+            ->call('prepareDataTableImport', 'posts')
+            ->assertSet('dataTableImportMapping', ['is_admin', 'is_admin', 'is_admin', 'is_admin']);
+    }
+
+    public function test_the_import_header_is_unfiltered_when_the_table_has_no_primary_key_resolver(): void
+    {
+        Livewire::test(ImportNoPrimaryKeyPostsTable::class)
+            ->set('dataTableImportFile', File::createWithContent('posts.csv', "Id,Title\n1,Hello\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->assertSet('dataTableImportHeader', ['Id', 'Title']);
+    }
+
+    public function test_a_malformed_csv_file_is_reported_as_a_friendly_logic_exception(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The uploaded file could not be read as a valid [csv] file.');
+
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', File::createWithContent('broken.csv', ''))
+            ->call('prepareDataTableImport', 'posts');
+    }
+
+    public function test_downloading_import_errors_without_a_report_throws_a_logic_exception(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('No import error report is available for this data table.');
+
+        Livewire::test(PostsTable::class)
+            ->call('downloadDataTableImportErrors');
+    }
+
+    public function test_downloading_import_errors_returns_the_report_when_one_is_available(): void
+    {
+        Storage::fake('local');
+        Storage::disk('local')->put('datatable-imports/errors.csv', "row,errors\n1,failed\n");
+
+        [$test, $importId] = $this->startImport();
+
+        DataTableStatusStore::finish('import', $importId, [
+            'processed' => 2,
+            'errorCount' => 1,
+            'errorReportPath' => 'datatable-imports/errors.csv',
+            'errorReportDisk' => 'local',
+        ]);
+
+        $test->call('refreshDataTableImportStatus')
+            ->call('downloadDataTableImportErrors')
+            ->assertFileDownloaded('import-errors.csv', "row,errors\n1,failed\n");
+    }
+
+    public function test_the_import_error_report_is_handed_out_once_and_then_deleted(): void
+    {
+        Storage::fake('local');
+        Storage::disk('local')->put('datatable-imports/errors.csv', "row,errors\n1,failed\n");
+
+        [$test, $importId] = $this->startImport();
+
+        DataTableStatusStore::finish('import', $importId, [
+            'processed' => 2,
+            'errorCount' => 1,
+            'errorReportPath' => 'datatable-imports/errors.csv',
+            'errorReportDisk' => 'local',
+        ]);
+
+        $test->call('refreshDataTableImportStatus')
+            ->call('downloadDataTableImportErrors');
+
+        Storage::disk('local')->assertMissing('datatable-imports/errors.csv');
+
+        // The result summary stays; only the report's path goes, which also hides the download button.
+        $expected = ['status' => 'finished', 'processed' => 2, 'errorCount' => 1];
+        $test->assertSet('dataTableImportStatus', $expected);
+        $this->assertSame($expected, DataTableStatusStore::get('import', $importId));
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('No import error report is available for this data table.');
+
+        $test->call('downloadDataTableImportErrors');
+    }
+
+    public function test_preparing_the_import_is_forbidden_server_side_when_not_authorized(): void
+    {
+        Livewire::test(ImportUnauthorizedPostsTable::class)
+            ->call('prepareDataTableImport', 'posts')
+            ->assertForbidden();
+    }
+
+    public function test_running_the_import_is_forbidden_server_side_when_not_authorized(): void
+    {
+        Livewire::test(ImportUnauthorizedPostsTable::class)
+            ->call('runDataTableImport', 'posts')
+            ->assertForbidden();
+    }
+
+    public function test_preparing_the_import_for_a_table_that_was_never_made_importable_throws_a_logic_exception(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Data table [posts] is not importable.');
+
+        Livewire::test(NonImportablePostsTable::class)
+            ->call('prepareDataTableImport', 'posts');
+    }
+
+    public function test_resetting_the_import_clears_every_transient_property(): void
+    {
+        [$test] = $this->startImport();
+
+        $test->set('dataTableImportHeader', ['Title'])
+            ->set('dataTableImportFields', [['name' => 'title', 'label' => 'Title']])
+            ->set('dataTableImportMapping', ['Title' => 'title'])
+            ->call('refreshDataTableImportStatus')
+            ->assertSet('dataTableImportStatus', ['status' => 'processing'])
+            ->call('resetDataTableImport')
+            ->assertSet('dataTableImportFile', null)
+            ->assertSet('dataTableImportHeader', [])
+            ->assertSet('dataTableImportFields', [])
+            ->assertSet('dataTableImportMapping', [])
+            ->assertSet('dataTableImportId', null)
+            ->assertSet('dataTableImportStatus', null);
+    }
+
+    public function test_a_header_with_a_dot_is_mapped_by_its_position_and_reaches_the_import_by_its_name(): void
+    {
+        Bus::fake();
+
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', File::createWithContent('posts.csv', "Título,Obs.,Qtd.\nOlá,x,1\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->assertSet('dataTableImportMapping', ['title', '', ''])
+            // The select of the second column, as the browser sends it.
+            ->set('dataTableImportMapping.1', 'slug')
+            ->assertSet('dataTableImportMapping', ['title', 'slug', ''])
+            ->call('runDataTableImport', 'posts');
+
+        Bus::assertDispatched(ImportDataTableJob::class, fn (ImportDataTableJob $job) => $job->columnMapping === ['Título' => 'title', 'Obs.' => 'slug', 'Qtd.' => '']);
+    }
+
+    public function test_the_mapping_selects_are_bound_by_position(): void
+    {
+        $html = Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', File::createWithContent('posts.csv', "Título,Obs.\nOlá,x\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->html();
+
+        $this->assertStringContainsString('wire:model.live="dataTableImportMapping.1"', $html);
+        $this->assertStringNotContainsString('dataTableImportMapping.Obs.', $html);
+    }
+
+    public function test_the_client_cannot_point_the_import_id_at_another_import(): void
+    {
+        $this->expectException(CannotUpdateLockedPropertyException::class);
+
+        Livewire::test(PostsTable::class)->set('dataTableImportId', 'someone-elses-import');
+    }
+
+    public function test_the_client_cannot_overwrite_the_import_status(): void
+    {
+        $this->expectException(CannotUpdateLockedPropertyException::class);
+
+        Livewire::test(PostsTable::class)->set('dataTableImportStatus', ['status' => 'finished']);
+    }
+
+    public function test_running_an_import_with_no_column_matched_is_refused_before_anything_is_queued(): void
+    {
+        Bus::fake();
+
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->set('dataTableImportMapping', [''])
+            ->call('runDataTableImport', 'posts')
+            ->assertHasErrors(['dataTableImportMapping'])
+            ->assertSet('dataTableImportId', null);
+
+        Bus::assertNotDispatched(ImportDataTableJob::class);
+    }
+
+    public function test_a_file_with_two_columns_by_one_name_is_refused_when_it_is_sent(): void
+    {
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title,slug,title\nA,a,B\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->assertHasErrors(['dataTableImportFile'])
+            ->assertSet('dataTableImportHeader', [])
+            ->assertSet('dataTableImportTable', null);
+    }
+
+    public function test_a_field_matched_twice_is_flagged_as_soon_as_the_select_changes(): void
+    {
+        $test = Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title,name,slug\nHello,Hi,hello\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->set('dataTableImportMapping.1', 'title')
+            ->assertHasErrors(['dataTableImportMapping.0', 'dataTableImportMapping.1'])
+            ->assertHasNoErrors(['dataTableImportMapping.2']);
+
+        $test->set('dataTableImportMapping.1', '')
+            ->assertHasNoErrors(['dataTableImportMapping.0', 'dataTableImportMapping.1']);
+    }
+
+    public function test_changing_a_select_before_any_file_was_prepared_checks_nothing(): void
+    {
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportMapping', ['title', 'title'])
+            ->assertHasNoErrors();
+    }
+
+    public function test_running_an_import_with_a_field_matched_twice_flags_both_selects(): void
+    {
+        Bus::fake();
+
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title,name,slug\nHello,Hi,hello\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->set('dataTableImportMapping', ['title', 'title', 'slug'])
+            ->call('runDataTableImport', 'posts')
+            ->assertHasErrors(['dataTableImportMapping.0', 'dataTableImportMapping.1'])
+            ->assertHasNoErrors(['dataTableImportMapping.2'])
+            ->assertSet('dataTableImportId', null);
+
+        Bus::assertNotDispatched(ImportDataTableJob::class);
+    }
+
+    public function test_a_rolled_back_import_says_nothing_was_imported(): void
+    {
+        [$test, $importId] = $this->startImport();
+
+        DataTableStatusStore::finish('import', $importId, ['processed' => 3, 'created' => 0, 'updated' => 0, 'errorCount' => 2, 'rolledBack' => true]);
+
+        $test->call('refreshDataTableImportStatus')
+            ->assertSee('Nothing was imported')
+            ->assertDontSee(':created created');
+    }
+
+    public function test_a_committed_import_shows_its_counts(): void
+    {
+        [$test, $importId] = $this->startImport();
+
+        DataTableStatusStore::finish('import', $importId, ['processed' => 3, 'created' => 3, 'updated' => 0, 'errorCount' => 0, 'rolledBack' => false]);
+
+        $test->call('refreshDataTableImportStatus')
+            ->assertSee(':created created')
+            ->assertDontSee('Nothing was imported');
+    }
+
+    /**
+     * The import id is locked, so it can only come from the server: running an import sets it.
+     *
+     * @return array{0: Testable, 1: string}
+     */
+    protected function startImport(): array
+    {
+        Bus::fake();
+
+        $test = Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
+            ->set('dataTableImportMapping', ['title' => 'title'])
+            ->call('runDataTableImport', 'posts');
+
+        return [$test, $test->get('dataTableImportId')];
+    }
+}
+
+class ImportPriorityPostsTable extends Component
+{
+    use InteractsWithDataTable;
+
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title'))
+            ->column(TextColumn::make('slug'))
+            ->importable(fn ($config) => $config->field('title', fn ($field) => $field->label('Common Header')));
+    }
+
+    public function render()
+    {
+        return view('fixtures::posts-table');
+    }
+}
+
+class ImportNormalizationPostsTable extends Component
+{
+    use InteractsWithDataTable;
+
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title'))
+            ->column(TextColumn::make('is_admin'))
+            ->importable();
+    }
+
+    public function render()
+    {
+        return view('fixtures::posts-table');
+    }
+}
+
+class ImportNoPrimaryKeyPostsTable extends Component
+{
+    use InteractsWithDataTable;
+
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->column(TextColumn::make('id'))
+            ->column(TextColumn::make('title'))
+            ->importable();
+    }
+
+    public function render()
+    {
+        // Deliberately does not render <x-datatable>: this builder never calls
+        // ->for(), so it has no query source and cannot paginate rows. It only
+        // exists to exercise prepareDataTableImport()'s header filtering when
+        // no primary key resolver is available.
+        return '<div></div>';
+    }
+}
+
+class ImportUnauthorizedPostsTable extends Component
+{
+    use InteractsWithDataTable;
+
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title'))
+            ->importable(fn ($config) => $config->authorize(fn () => false));
+    }
+
+    public function render()
+    {
+        return view('fixtures::posts-table');
+    }
+}
+
+class NonImportablePostsTable extends Component
+{
+    use InteractsWithDataTable;
+
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title'));
+    }
+
+    public function render()
+    {
+        return view('fixtures::posts-table');
+    }
+}

@@ -1,0 +1,141 @@
+<?php
+
+namespace Datalogix\DataTable\Tests\Unit\Concerns;
+
+use Datalogix\DataTable\Columns\TextColumn;
+use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\TestCase;
+
+class InteractsWithRecordsTest extends TestCase
+{
+    public function test_record_key_defaults_to_the_models_primary_key(): void
+    {
+        $post = Post::create(['title' => 'Hello']);
+
+        $builder = DataTableBuilder::make(key: 'records-default-key')->for(Post::class);
+
+        $this->assertSame($post->getKey(), $builder->recordKey($post));
+    }
+
+    public function test_record_key_uses_a_custom_key_name_for_a_model(): void
+    {
+        $post = Post::create(['title' => 'Hello', 'slug' => 'hello']);
+
+        $builder = DataTableBuilder::make(key: 'records-custom-key-model')
+            ->for(Post::class)
+            ->recordKeyName('slug');
+
+        $this->assertSame('hello', $builder->recordKey($post));
+    }
+
+    public function test_record_key_defaults_to_id_for_a_non_model_row(): void
+    {
+        $builder = DataTableBuilder::make(key: 'records-default-key-non-model')->for(Post::class);
+
+        $this->assertSame(42, $builder->recordKey((object) ['id' => 42]));
+    }
+
+    public function test_record_key_uses_a_custom_key_name_for_a_non_model_row(): void
+    {
+        $builder = DataTableBuilder::make(key: 'records-custom-key-non-model')
+            ->for(Post::class)
+            ->recordKeyName('slug');
+
+        $this->assertSame('hello', $builder->recordKey((object) ['slug' => 'hello']));
+    }
+
+    public function test_resolve_record_finds_a_record_by_its_primary_key(): void
+    {
+        $post = Post::create(['title' => 'Hello']);
+
+        $builder = DataTableBuilder::make(key: 'records-resolve-default')->for(Post::class);
+
+        $resolved = $builder->resolveRecord($post->getKey());
+
+        $this->assertNotNull($resolved);
+        $this->assertSame($post->getKey(), $resolved->getKey());
+    }
+
+    public function test_resolve_record_returns_null_for_an_unknown_key(): void
+    {
+        $builder = DataTableBuilder::make(key: 'records-resolve-missing')->for(Post::class);
+
+        $this->assertNull($builder->resolveRecord(999));
+    }
+
+    public function test_resolve_record_uses_a_custom_key_name(): void
+    {
+        Post::create(['title' => 'Hello', 'slug' => 'hello']);
+
+        $builder = DataTableBuilder::make(key: 'records-resolve-custom-key')
+            ->for(Post::class)
+            ->recordKeyName('slug');
+
+        $resolved = $builder->resolveRecord('hello');
+
+        $this->assertNotNull($resolved);
+        $this->assertSame('hello', $resolved->slug);
+    }
+
+    public function test_resolve_selected_records_returns_an_empty_collection_for_no_keys(): void
+    {
+        $builder = DataTableBuilder::make(key: 'records-selected-empty')->for(Post::class);
+
+        $this->assertTrue($builder->resolveSelectedRecords([])->isEmpty());
+    }
+
+    public function test_resolve_selected_records_returns_only_the_records_that_exist(): void
+    {
+        $first = Post::create(['title' => 'First']);
+        $second = Post::create(['title' => 'Second']);
+
+        $builder = DataTableBuilder::make(key: 'records-selected-mixed')->for(Post::class);
+
+        $records = $builder->resolveSelectedRecords([$first->getKey(), $second->getKey(), 999]);
+
+        $this->assertCount(2, $records);
+        $this->assertSame(
+            [$first->getKey(), $second->getKey()],
+            $records->pluck('id')->all(),
+        );
+    }
+
+    public function test_selected_records_query_finds_nothing_for_no_keys(): void
+    {
+        Post::create(['title' => 'Post']);
+
+        $builder = DataTableBuilder::make(key: 'records-selected-empty')->for(Post::class)->column(TextColumn::make('title'));
+
+        $this->assertSame([], $builder->selectedRecordsQuery([], DataTableState::fromArray([]))->pluck('title')->all());
+    }
+
+    public function test_selected_records_query_sorts_the_selection_the_way_the_table_does(): void
+    {
+        $ids = [];
+
+        foreach (['Banana', 'Apple', 'Cherry', 'Date'] as $title) {
+            $ids[] = Post::create(['title' => $title])->getKey();
+        }
+
+        $builder = DataTableBuilder::make(key: 'records-selected-sorted')->for(Post::class)->column(TextColumn::make('title')->sortable());
+
+        $this->assertSame(
+            ['Cherry', 'Banana', 'Apple'],
+            $builder->selectedRecordsQuery(array_slice($ids, 0, 3), DataTableState::fromArray(['sorts' => ['title' => 'desc']]))->pluck('title')->all(),
+        );
+    }
+
+    public function test_normalize_record_keys_drops_null_and_empty_string_values(): void
+    {
+        $first = Post::create(['title' => 'First']);
+
+        $builder = DataTableBuilder::make(key: 'records-normalize')->for(Post::class);
+
+        $records = $builder->resolveSelectedRecords([$first->getKey(), null, '', 0]);
+
+        // 0 is a "falsy" but valid key (not null/''), it just won't match any record.
+        $this->assertCount(1, $records);
+    }
+}

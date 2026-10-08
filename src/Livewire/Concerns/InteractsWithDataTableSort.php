@@ -9,26 +9,35 @@ trait InteractsWithDataTableSort
     #[Url(as: 'sort', history: true)]
     public null|array|string $sort = null;
 
-    public function sortNamedDataTableBy(string $key, string $column): void
+    /**
+     * A click sorts by $column alone (asc, then desc, then back to the table's default); with $multiple (a
+     * shift-click) it is added after the sorts already there, or flipped in its place among them.
+     */
+    public function sortNamedDataTableBy(string $key, string $column, bool $multiple = false): void
     {
         $builder = $this->resolveDataTableBuilder($key);
         $name = $builder->name;
 
-        $sorts = $this->parseSortQuery($name);
+        // What the table shows now, a sort restored from the session included: the URL only has what was clicked.
+        $current = $this->normalizeSorts((array) data_get($this->dataTableStates, $name ? "{$name}.sorts" : 'sorts', []));
 
-        if ($sorts === []) {
-            $sorts = $builder->sorts();
+        if ($current === []) {
+            $current = $this->parseSortQuery($name) ?: $builder->sorts();
         }
 
-        if (array_key_exists($column, $sorts)) {
-            if ($sorts[$column] === 'asc') {
-                unset($sorts[$column]);
-                $sorts = [$column => 'desc'] + $sorts;
-            } else {
-                unset($sorts[$column]);
-            }
-        } else {
-            $sorts = [$column => 'asc'] + $sorts;
+        $sorts = $multiple ? $current : array_intersect_key($current, [$column => true]);
+
+        $sorts = match ($sorts[$column] ?? null) {
+            'asc' => array_replace($sorts, [$column => 'desc']),
+            'desc' => array_diff_key($sorts, [$column => true]),
+            default => $sorts + [$column => 'asc'],
+        };
+
+        // No sort at all means the builder's default, so taking the last one off the default itself would
+        // bring it straight back: a default "title desc" could never become "title asc". The column flips
+        // instead; taken off any other sort, the table goes back to its default.
+        if ($sorts === [] && $current === $builder->sorts() && $current !== []) {
+            $sorts = [$column => $current[$column] === 'asc' ? 'desc' : 'asc'];
         }
 
         data_set($this->dataTableStates, $name ? "{$name}.sorts" : 'sorts', $sorts);
@@ -90,22 +99,17 @@ trait InteractsWithDataTableSort
                 continue;
             }
 
-            $lastSeparatorPosition = strrpos($segment, '~');
+            $column = $segment;
+            $direction = 'asc';
 
-            if ($lastSeparatorPosition === false) {
-                $lastSeparatorPosition = strrpos($segment, ':');
-            }
-
-            if ($lastSeparatorPosition === false) {
-                $lastSeparatorPosition = strrpos($segment, '.');
-            }
-
-            if ($lastSeparatorPosition === false) {
-                $column = $segment;
-                $direction = 'asc';
-            } else {
-                $column = trim(substr($segment, 0, $lastSeparatorPosition));
-                $direction = strtolower(trim(substr($segment, $lastSeparatorPosition + 1)));
+            // "~" is what syncSortFromState() writes. ":" and "." are older spellings, only taken as a
+            // separator when a direction follows: otherwise "users.name" is a column, not "users" + "name".
+            if (($position = strrpos($segment, '~')) !== false) {
+                $column = trim(substr($segment, 0, $position));
+                $direction = strtolower(trim(substr($segment, $position + 1)));
+            } elseif (preg_match('/^(.*)[:.](asc|desc)$/i', $segment, $matches) === 1) {
+                $column = trim($matches[1]);
+                $direction = strtolower($matches[2]);
             }
 
             if ($column === '') {

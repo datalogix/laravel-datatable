@@ -1,0 +1,273 @@
+<?php
+
+namespace Datalogix\DataTable\Tests\Feature;
+
+use Datalogix\DataTable\Events\DataTableImportFinished;
+use Datalogix\DataTable\Exceptions\DataTableJobException;
+use Datalogix\DataTable\Jobs\ImportDataTableJob;
+use Datalogix\DataTable\Support\DataTableStatusStore;
+use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\Fixtures\PostsTable;
+use Datalogix\DataTable\Tests\Fixtures\PostsTableImportUnauthorized;
+use Datalogix\DataTable\Tests\Fixtures\PostsTableWithoutImport;
+use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Livewire\Livewire;
+use LogicException;
+use RuntimeException;
+
+class ImportDataTableJobTest extends TestCase
+{
+    public function test_handling_the_job_imports_rows_from_the_local_disk_and_marks_the_status_finished(): void
+    {
+        Storage::fake('local');
+        Event::fake();
+
+        $componentName = Livewire::test(PostsTable::class)->instance()->getName();
+        $importId = (string) Str::uuid();
+        $path = "datatable-imports/{$importId}.csv";
+
+        Storage::disk('local')->put($path, "Title,Slug\nHello world,hello-world\nSecond post,second-post\n");
+        DataTableStatusStore::start('import', $importId);
+
+        $job = new ImportDataTableJob(
+            componentName: $componentName,
+            dataTableKey: 'posts',
+            mountState: [],
+            disk: 'local',
+            path: $path,
+            format: 'csv',
+            columnMapping: ['Title' => 'title', 'Slug' => 'slug'],
+            importId: $importId,
+        );
+
+        $job->handle();
+
+        $this->assertSame(2, Post::count());
+        $this->assertSame('Hello world', Post::where('slug', 'hello-world')->sole()->title);
+
+        // The source file is deleted straight from the local disk in the
+        // `finally` block, with no separate temp-file dance for a local disk.
+        Storage::disk('local')->assertMissing($path);
+
+        $status = DataTableStatusStore::get('import', $importId);
+
+        $this->assertSame('finished', $status['status']);
+        $this->assertSame(2, $status['processed']);
+        $this->assertSame(2, $status['created']);
+        $this->assertSame(0, $status['updated']);
+        $this->assertSame(0, $status['errorCount']);
+        $this->assertFalse($status['rolledBack']);
+        $this->assertNull($status['errorReportPath']);
+        $this->assertNull($status['errorReportDisk']);
+
+        Event::assertDispatched(DataTableImportFinished::class, function (DataTableImportFinished $event) use ($importId) {
+            return $event->importId === $importId
+                && $event->dataTableKey === 'posts'
+                && $event->result->processed === 2
+                && $event->result->created === 2
+                && $event->result->errorCount === 0
+                && $event->errorReportPath === null;
+        });
+    }
+
+    public function test_handling_the_job_throws_a_logic_exception_instead_of_fataling_when_the_data_table_is_not_importable(): void
+    {
+        Storage::fake('local');
+
+        $componentName = Livewire::test(PostsTableWithoutImport::class)->instance()->getName();
+        $importId = (string) Str::uuid();
+        $path = "datatable-imports/{$importId}.csv";
+
+        Storage::disk('local')->put($path, "Title\nHello\n");
+
+        $job = new ImportDataTableJob(
+            componentName: $componentName,
+            dataTableKey: 'posts',
+            mountState: [],
+            disk: 'local',
+            path: $path,
+            format: 'csv',
+            columnMapping: ['Title' => 'title'],
+            importId: $importId,
+        );
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Data table [posts] is not importable.');
+
+        $job->handle();
+    }
+
+    public function test_handling_the_job_throws_a_runtime_exception_when_the_import_is_no_longer_authorized(): void
+    {
+        Storage::fake('local');
+
+        $componentName = Livewire::test(PostsTableImportUnauthorized::class)->instance()->getName();
+        $importId = (string) Str::uuid();
+        $path = "datatable-imports/{$importId}.csv";
+
+        Storage::disk('local')->put($path, "Title\nHello\n");
+
+        $job = new ImportDataTableJob(
+            componentName: $componentName,
+            dataTableKey: 'posts',
+            mountState: [],
+            disk: 'local',
+            path: $path,
+            format: 'csv',
+            columnMapping: ['Title' => 'title'],
+            importId: $importId,
+        );
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Data table [posts] import is no longer authorized.');
+
+        $job->handle();
+    }
+
+    public function test_failed_deletes_the_uploaded_source_file_and_marks_the_status_failed(): void
+    {
+        Storage::fake('local');
+
+        $importId = (string) Str::uuid();
+        $path = "datatable-imports/{$importId}.csv";
+
+        Storage::disk('local')->put($path, "Title\nHello\n");
+        DataTableStatusStore::start('import', $importId);
+
+        $job = new ImportDataTableJob(
+            componentName: 'irrelevant',
+            dataTableKey: 'posts',
+            mountState: [],
+            disk: 'local',
+            path: $path,
+            format: 'csv',
+            columnMapping: ['Title' => 'title'],
+            importId: $importId,
+        );
+
+        $job->failed(new \Exception('boom'));
+
+        Storage::disk('local')->assertMissing($path);
+        $this->assertSame(['status' => 'failed'], DataTableStatusStore::get('import', $importId));
+    }
+
+    public function test_failed_keeps_the_user_message_of_a_job_exception_for_the_modal(): void
+    {
+        $importId = (string) Str::uuid();
+
+        $job = new ImportDataTableJob(
+            componentName: 'irrelevant',
+            dataTableKey: 'posts',
+            mountState: [],
+            disk: 'local',
+            path: 'datatable-imports/missing.csv',
+            format: 'csv',
+            columnMapping: ['Title' => 'title'],
+            importId: $importId,
+        );
+
+        $job->failed(new DataTableJobException('log text', 'The file could not be read as a valid :format file.', ['format' => 'CSV']));
+
+        $this->assertSame(
+            ['status' => 'failed', 'message' => ['The file could not be read as a valid :format file.', ['format' => 'CSV']]],
+            DataTableStatusStore::get('import', $importId),
+        );
+    }
+
+    public function test_handling_the_job_materializes_a_remote_source_file_imports_it_and_persists_the_error_report_remotely(): void
+    {
+        Storage::fake('remote');
+        config(['filesystems.disks.remote.driver' => 's3']);
+
+        $componentName = Livewire::test(PostsTable::class)->instance()->getName();
+        $importId = (string) Str::uuid();
+        $path = "datatable-imports/{$importId}.csv";
+
+        // Second row has a blank Title, which is required, so it will fail
+        // validation and be recorded as a row error.
+        Storage::disk('remote')->put($path, "Title,Slug\nHello world,hello-world\n,blank-title\n");
+
+        $job = new ImportDataTableJob(
+            componentName: $componentName,
+            dataTableKey: 'posts',
+            mountState: [],
+            disk: 'remote',
+            path: $path,
+            format: 'csv',
+            columnMapping: ['Title' => 'title', 'Slug' => 'slug'],
+            importId: $importId,
+        );
+
+        $job->handle();
+
+        $this->assertSame(1, Post::count());
+
+        Storage::disk('remote')->assertMissing($path);
+
+        $errorReportPath = "datatable-imports/{$importId}-errors.csv";
+        Storage::disk('remote')->assertExists($errorReportPath);
+        $this->assertStringContainsString('blank-title', Storage::disk('remote')->get($errorReportPath));
+
+        $status = DataTableStatusStore::get('import', $importId);
+
+        $this->assertSame('finished', $status['status']);
+        $this->assertSame(2, $status['processed']);
+        $this->assertSame(1, $status['created']);
+        $this->assertSame(1, $status['errorCount']);
+        $this->assertSame($errorReportPath, $status['errorReportPath']);
+        $this->assertSame('remote', $status['errorReportDisk']);
+    }
+
+    public function test_handling_the_job_converts_a_low_level_csv_parser_exception_into_a_job_exception_the_user_can_be_shown(): void
+    {
+        Storage::fake('local');
+
+        $componentName = Livewire::test(PostsTable::class)->instance()->getName();
+        $importId = (string) Str::uuid();
+        $path = "datatable-imports/{$importId}.csv";
+
+        // An entirely empty "CSV" file makes league/csv throw a SyntaxError
+        // while reading the header row, which the job must translate into a
+        // DataTableJobException rather than letting the low-level exception bubble.
+        Storage::disk('local')->put($path, '');
+
+        $job = new ImportDataTableJob(
+            componentName: $componentName,
+            dataTableKey: 'posts',
+            mountState: [],
+            disk: 'local',
+            path: $path,
+            format: 'csv',
+            columnMapping: ['Title' => 'title'],
+            importId: $importId,
+        );
+
+        $this->expectException(DataTableJobException::class);
+        $this->expectExceptionMessage('The uploaded file could not be read as a valid [csv] file.');
+
+        $job->handle();
+    }
+
+    public function test_the_queue_connection_name_and_timeout_come_from_the_config(): void
+    {
+        config(['datatable.import.queue' => ['connection' => 'redis', 'name' => 'imports', 'timeout' => 300]]);
+
+        $job = new ImportDataTableJob('component', 'posts', [], 'local', 'file.csv', 'csv', [], 'id');
+
+        $this->assertSame('redis', $job->connection);
+        $this->assertSame('imports', $job->queue);
+        $this->assertSame(300, $job->timeout);
+    }
+
+    public function test_the_job_uses_the_default_queue_when_nothing_is_configured(): void
+    {
+        $job = new ImportDataTableJob('component', 'posts', [], 'local', 'file.csv', 'csv', [], 'id');
+
+        $this->assertNull($job->connection);
+        $this->assertNull($job->queue);
+        $this->assertSame(900, $job->timeout);
+    }
+}

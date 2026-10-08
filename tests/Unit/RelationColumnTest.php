@@ -1,0 +1,112 @@
+<?php
+
+namespace Datalogix\DataTable\Tests\Unit;
+
+use Datalogix\DataTable\Columns\RelationColumn;
+use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
+use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Support\Collection;
+use ReflectionProperty;
+use Stringable;
+
+class RelationColumnTest extends TestCase
+{
+    use RendersTallKitStubs;
+
+    public function test_configure_sets_the_relation_view(): void
+    {
+        $column = RelationColumn::make('tags');
+
+        $property = new ReflectionProperty($column, 'view');
+
+        $this->assertSame('datatable::columns.relation', $property->getValue($column));
+    }
+
+    public function test_items_wraps_a_plain_array_and_stringifies_each_entry(): void
+    {
+        $column = RelationColumn::make('tags');
+
+        $this->assertSame(['a', 'b'], $column->items(['a', 'b'])->all());
+    }
+
+    public function test_items_accepts_a_collection(): void
+    {
+        $column = RelationColumn::make('tags');
+
+        $this->assertSame(['a', 'b'], $column->items(new Collection(['a', 'b']))->all());
+    }
+
+    public function test_items_stringifies_stringable_objects(): void
+    {
+        $column = RelationColumn::make('tags');
+
+        $tag = new class implements Stringable
+        {
+            public function __toString(): string
+            {
+                return 'php';
+            }
+        };
+
+        $this->assertSame(['php'], $column->items([$tag])->all());
+    }
+
+    public function test_items_wraps_a_single_scalar(): void
+    {
+        $column = RelationColumn::make('tags');
+
+        $this->assertSame(['solo'], $column->items('solo')->all());
+    }
+
+    public function test_visible_items_shows_everything_by_default(): void
+    {
+        $column = RelationColumn::make('tags');
+
+        $this->assertSame(['a', 'b', 'c'], $column->visibleItems(['a', 'b', 'c'])->all());
+        $this->assertSame(0, $column->remaining(['a', 'b', 'c']));
+    }
+
+    public function test_max_truncates_the_visible_items_and_counts_the_remainder(): void
+    {
+        $column = RelationColumn::make('tags')->max(2);
+
+        $this->assertSame(['a', 'b'], $column->visibleItems(['a', 'b', 'c', 'd'])->all());
+        $this->assertSame(2, $column->remaining(['a', 'b', 'c', 'd']));
+    }
+
+    public function test_remaining_is_zero_when_max_is_not_exceeded(): void
+    {
+        $column = RelationColumn::make('tags')->max(5);
+
+        $this->assertSame(0, $column->remaining(['a', 'b']));
+    }
+
+    public function test_build_renders_a_badge_per_item(): void
+    {
+        $column = RelationColumn::make('tags');
+
+        $html = $column->build(['tags' => ['a', 'b']]);
+
+        $this->assertSame(2, substr_count($html, 'tk:badge'));
+        $this->assertStringContainsString('label="a"', $html);
+        $this->assertStringContainsString('label="b"', $html);
+    }
+
+    public function test_build_adds_a_remainder_badge_when_max_is_exceeded(): void
+    {
+        $column = RelationColumn::make('tags')->max(1);
+
+        $html = $column->build(['tags' => ['a', 'b', 'c']]);
+
+        $this->assertSame(2, substr_count($html, 'tk:badge'));
+        $this->assertStringContainsString('label="a"', $html);
+        $this->assertStringContainsString('label="+2"', $html);
+    }
+
+    public function test_build_renders_nothing_for_an_empty_list(): void
+    {
+        $column = RelationColumn::make('tags');
+
+        $this->assertSame('', trim($column->build(['tags' => []])));
+    }
+}

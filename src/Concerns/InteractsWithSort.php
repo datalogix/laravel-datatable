@@ -3,15 +3,29 @@
 namespace Datalogix\DataTable\Concerns;
 
 use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Support\RelationPath;
 use Illuminate\Database\Eloquent\Builder;
+use LogicException;
 
 trait InteractsWithSort
 {
     protected array $sorts = [];
 
+    protected bool $stableSort = true;
+
     public function sort(string $column, string $direction = 'asc'): static
     {
         $this->sorts[$column] = $direction === 'desc' ? 'desc' : 'asc';
+
+        return $this;
+    }
+
+    /**
+     * Whether the primary key is appended as the last ORDER BY (on by default), see applyStableSort().
+     */
+    public function stableSort(bool $stableSort = true): static
+    {
+        $this->stableSort = $stableSort;
 
         return $this;
     }
@@ -34,18 +48,90 @@ trait InteractsWithSort
 
     protected function applySort(Builder $query, DataTableState $state): void
     {
-        $sorts = $state->sorts;
+        $this->assertDefaultSortsAreSortable();
 
-        if ($sorts === []) {
-            $sorts = $this->sorts();
-        }
+        $sorts = $state->sorts !== [] ? $state->sorts : $this->sorts();
 
         foreach ($sorts as $sortColumn => $sortDirection) {
             if (! $this->canSortBy($sortColumn)) {
                 continue;
             }
 
-            $query->orderBy($sortColumn, $sortDirection === 'desc' ? 'desc' : 'asc');
+            $relationPath = RelationPath::resolve($query->getModel(), $sortColumn);
+
+            $query->orderBy(
+                $relationPath ? $this->relationSortQuery($query, $relationPath, $sortColumn) : $sortColumn,
+                $sortDirection === 'desc' ? 'desc' : 'asc',
+            );
+        }
+
+        if ($this->stableSort) {
+            $this->applyStableSort($query);
+        }
+    }
+
+    /**
+     * Sorting by "author.name" orders by a subquery reading the author's name for each row, one relation
+     * level per nested subquery: no join, so the rows and their columns stay the model's own. Only a path
+     * of single-record relations has one value per row to sort by.
+     */
+    protected function relationSortQuery(Builder $query, RelationPath $path, string $sortColumn): Builder
+    {
+        if (! $path->isSingle()) {
+            throw new LogicException("The data table can't sort by [{$sortColumn}]: [{$path->relation}] doesn't hold a single record per row.");
+        }
+
+        $subquery = null;
+
+        for ($level = count($path->relations) - 1; $level >= 0; $level--) {
+            $relation = $path->relations[$level];
+            $parentQuery = $level === 0 ? $query : $path->relations[$level - 1]->getRelated()->newQuery();
+
+            // With the relation's own constraints, the way whereHas() adds them: a hasOne(...)->where('primary', true)
+            // sorts by the primary record, not by any of them.
+            $subquery = $relation->getRelationExistenceQuery(
+                $relation->getRelated()->newQueryWithoutRelationships(),
+                $parentQuery,
+                $subquery === null ? [$path->column] : ['datatable_sort' => $subquery],
+            )->mergeConstraintsFrom($relation->getQuery())->limit(1);
+        }
+
+        return $subquery;
+    }
+
+    /**
+     * Rows that tie on every sort (or a table with no sort at all) come back in whatever order the database
+     * picks, which can change between two page requests: a row then shows up on two pages, or on none.
+     * Grouped, distinct and union queries are left alone, since the key may not be valid in their ORDER BY.
+     */
+    protected function applyStableSort(Builder $query): void
+    {
+        $base = $query->getQuery();
+
+        if ($base->groups || $base->distinct || $base->unions) {
+            return;
+        }
+
+        $model = $query->getModel();
+        $keys = [$model->getKeyName(), $model->getQualifiedKeyName()];
+
+        foreach ($base->orders ?? [] as $order) {
+            if (in_array($order['column'] ?? null, $keys, true)) {
+                return;
+            }
+        }
+
+        $query->orderBy($model->getQualifiedKeyName());
+    }
+
+    protected function assertDefaultSortsAreSortable(): void
+    {
+        foreach ($this->sorts() as $sortColumn => $direction) {
+            if (! $this->canSortBy($sortColumn)) {
+                throw new LogicException(
+                    "The default sort column [{$sortColumn}] is not registered as sortable on any column. Mark it with ->sortable() on the matching Column, or remove it from ->sort()."
+                );
+            }
         }
     }
 }

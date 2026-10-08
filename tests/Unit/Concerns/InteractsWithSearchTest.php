@@ -1,0 +1,290 @@
+<?php
+
+namespace Datalogix\DataTable\Tests\Unit\Concerns;
+
+use Datalogix\DataTable\Columns\TextColumn;
+use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Filters\LikeMode;
+use Datalogix\DataTable\Tests\Fixtures\FakeScoutBuilder;
+use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\Fixtures\PostWithFakeScout;
+use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Database\Query\Grammars\PostgresGrammar;
+use InvalidArgumentException;
+use RuntimeException;
+
+class InteractsWithSearchTest extends TestCase
+{
+    public function test_has_search_is_false_when_nothing_is_configured(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-none')
+            ->for(Post::class)
+            ->column(TextColumn::make('title'));
+
+        $this->assertFalse($builder->hasSearch());
+    }
+
+    public function test_has_search_is_true_when_search_using_is_configured(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-using')
+            ->for(Post::class)
+            ->searchUsing(['title']);
+
+        $this->assertTrue($builder->hasSearch());
+    }
+
+    public function test_has_search_is_true_when_a_column_is_searchable(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-column')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->searchable());
+
+        $this->assertTrue($builder->hasSearch());
+    }
+
+    public function test_has_search_is_true_when_scout_search_is_configured(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-scout')
+            ->for(Post::class)
+            ->searchUsingScout();
+
+        $this->assertTrue($builder->hasSearch());
+    }
+
+    public function test_an_empty_search_string_is_a_no_op(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-empty')
+            ->for(Post::class)
+            ->searchUsing(['title']);
+
+        $query = $builder->apply(DataTableState::fromArray(['search' => '']));
+
+        $this->assertStringNotContainsString('where', strtolower($query->toSql()));
+    }
+
+    public function test_int_keyed_search_using_columns_default_to_like_any(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-int-keyed')
+            ->for(Post::class)
+            ->searchUsing(['title']);
+
+        $query = $builder->apply(DataTableState::fromArray(['search' => 'hello']));
+
+        $this->assertStringContainsString('like', strtolower($query->toSql()));
+        $this->assertContains('%hello%', $query->getBindings());
+    }
+
+    public function test_string_keyed_search_using_columns_respect_the_given_like_mode(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-starts-with')
+            ->for(Post::class)
+            ->searchUsing(['title' => LikeMode::StartsWith->value]);
+
+        $query = $builder->apply(DataTableState::fromArray(['search' => 'hello']));
+
+        $this->assertStringContainsString('like', strtolower($query->toSql()));
+        $this->assertContains('hello%', $query->getBindings());
+    }
+
+    public function test_a_string_keyed_column_mapped_to_a_like_mode_instance_is_respected(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-ends-with')
+            ->for(Post::class)
+            ->searchUsing(['title' => LikeMode::EndsWith]);
+
+        $query = $builder->apply(DataTableState::fromArray(['search' => 'hello']));
+
+        $this->assertStringContainsString('like', strtolower($query->toSql()));
+        $this->assertContains('%hello', $query->getBindings());
+    }
+
+    public function test_a_null_mode_performs_an_exact_match(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-null-mode')
+            ->for(Post::class)
+            ->searchUsing(['title' => null]);
+
+        $query = $builder->apply(DataTableState::fromArray(['search' => 'hello']));
+
+        $this->assertStringNotContainsString('like', strtolower($query->toSql()));
+        $this->assertContains('hello', $query->getBindings());
+    }
+
+    public function test_searchable_columns_are_used_when_search_using_is_not_configured(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-searchable-column')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->searchable());
+
+        $query = $builder->apply(DataTableState::fromArray(['search' => 'hello']));
+
+        $this->assertStringContainsString('like', strtolower($query->toSql()));
+        $this->assertContains('%hello%', $query->getBindings());
+    }
+
+    public function test_search_using_takes_priority_over_searchable_columns(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-priority')
+            ->for(Post::class)
+            ->column(TextColumn::make('slug')->searchable())
+            ->searchUsing(['title']);
+
+        $query = $builder->apply(DataTableState::fromArray(['search' => 'hello']));
+
+        $this->assertStringContainsString('"title"', $query->toSql());
+        $this->assertStringNotContainsString('"slug"', $query->toSql());
+    }
+
+    public function test_a_full_text_mode_builds_a_fulltext_where_clause(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-fulltext')
+            ->for(Post::class)
+            ->searchUsing(['title' => 'natural']);
+
+        $query = $builder->apply(DataTableState::fromArray(['search' => 'hello']));
+
+        // SQLite (used in these tests) does not support fulltext search, so
+        // compiling the query to SQL surfaces the underlying database
+        // engine's own RuntimeException. Reaching that exception proves the
+        // FullTextMode branch inside applySearch() was exercised.
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('This database engine does not support fulltext search operations.');
+
+        $query->toSql();
+    }
+
+    public function test_scout_search_throws_when_the_model_does_not_support_scout(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-scout-missing')
+            ->for(Post::class)
+            ->searchUsingScout();
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(sprintf(
+            '[%s] must use the [Laravel\Scout\Searchable] trait to use Scout search.',
+            Post::class,
+        ));
+
+        $builder->apply(DataTableState::fromArray(['search' => 'hello']));
+    }
+
+    public function test_scout_search_filters_by_the_keys_returned_from_the_scout_builder(): void
+    {
+        $matching = PostWithFakeScout::create(['title' => 'Matches']);
+        PostWithFakeScout::create(['title' => 'Does not match']);
+
+        PostWithFakeScout::$keys = [$matching->id];
+
+        $builder = DataTableBuilder::make(key: 'search-scout-success')
+            ->for(PostWithFakeScout::class)
+            ->searchUsingScout();
+
+        $rows = $builder->apply(DataTableState::fromArray(['search' => 'hello']))->get();
+
+        $this->assertSame('hello', PostWithFakeScout::$lastSearchTerm);
+        $this->assertCount(1, $rows);
+        $this->assertSame($matching->id, $rows->first()->id);
+    }
+
+    public function test_scout_search_invokes_the_configured_callback_with_the_scout_builder(): void
+    {
+        PostWithFakeScout::$keys = [];
+
+        $received = null;
+
+        $builder = DataTableBuilder::make(key: 'search-scout-callback')
+            ->for(PostWithFakeScout::class)
+            ->searchUsingScout(function ($scoutBuilder) use (&$received): void {
+                $received = $scoutBuilder;
+                $scoutBuilder->markCallbackReceived();
+            });
+
+        $builder->apply(DataTableState::fromArray(['search' => 'hello']))->get();
+
+        $this->assertNotNull($received);
+        $this->assertTrue($received->callbackReceived);
+    }
+
+    public function test_scout_search_asks_for_up_to_the_configured_number_of_hits(): void
+    {
+        $received = $this->runScoutSearch();
+
+        $this->assertSame(1000, $received->limit);
+    }
+
+    public function test_scout_search_keeps_a_limit_set_by_the_callback(): void
+    {
+        $received = $this->runScoutSearch(fn ($scoutBuilder) => $scoutBuilder->take(50));
+
+        $this->assertSame(50, $received->limit);
+    }
+
+    public function test_scout_search_sets_no_limit_when_it_is_turned_off(): void
+    {
+        config(['datatable.scout_limit' => null]);
+
+        $received = $this->runScoutSearch();
+
+        $this->assertNull($received->limit);
+    }
+
+    protected function runScoutSearch(?\Closure $callback = null): FakeScoutBuilder
+    {
+        PostWithFakeScout::$keys = [];
+        $received = null;
+
+        DataTableBuilder::make(key: 'search-scout-limit')
+            ->for(PostWithFakeScout::class)
+            ->searchUsingScout(function ($scoutBuilder) use (&$received, $callback): void {
+                $received = $scoutBuilder;
+                $callback && $callback($scoutBuilder);
+            })
+            ->apply(DataTableState::fromArray(['search' => 'hello']));
+
+        return $received;
+    }
+
+    public function test_search_runs_without_regard_to_case_on_postgres(): void
+    {
+        $this->withQueryGrammar(PostgresGrammar::class, function () {
+            $builder = DataTableBuilder::make(key: 'search-postgres')
+                ->for(Post::class)
+                ->column(TextColumn::make('title')->searchable());
+
+            $sql = $builder->apply(DataTableState::fromArray(['search' => 'Ada']))->toSql();
+
+            $this->assertStringContainsString('"title"::text ilike ?', $sql);
+        });
+    }
+
+    public function test_a_literal_percent_or_underscore_in_the_search_is_matched_as_itself(): void
+    {
+        foreach (['100%', '1000', 'a_b', 'axb'] as $title) {
+            Post::create(['title' => $title]);
+        }
+
+        $builder = DataTableBuilder::make(key: 'search-escape')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->searchable());
+
+        // Without an explicit ESCAPE, SQLite looked for the backslash itself and found neither.
+        $this->assertSame(['100%'], $builder->apply(DataTableState::fromArray(['search' => '100%']))->pluck('title')->all());
+        $this->assertSame(['a_b'], $builder->apply(DataTableState::fromArray(['search' => 'a_b']))->pluck('title')->all());
+    }
+
+    public function test_search_using_refuses_a_string_that_names_no_mode(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The search mode [contains] for [title] is not a valid LikeMode or FullTextMode value.');
+
+        DataTableBuilder::make(key: 'search-bad-mode')->searchUsing(['title' => 'contains']);
+    }
+
+    public function test_search_using_keeps_null_as_an_exact_match(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-exact')->for(Post::class)->searchUsing(['title' => null, 'slug' => 'startsWith']);
+
+        $this->assertSame(['title' => null, 'slug' => LikeMode::StartsWith], (fn () => $this->resolvedSearchColumns())->call($builder));
+    }
+}

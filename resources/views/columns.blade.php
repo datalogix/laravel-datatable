@@ -1,4 +1,11 @@
-<tr>
+@php
+
+$draggable = $builder->hasColumnDraggable();
+$resizable = $builder->hasColumnResizable();
+$pinnable = $builder->hasColumnPinnable();
+
+@endphp
+<tk:table.columns.row>
     @if ($builder->hasRowExpansion())
         <tk:table.column.expanded />
     @endif
@@ -7,18 +14,28 @@
         <tk:table.column.select-all />
     @endif
 
+    @php
+        // With more than one sort, each sorted header shows its place in them.
+        $sortPriorities = count($state->sorts) > 1 ? array_flip(array_keys($state->sorts)) : [];
+    @endphp
+
     @foreach ($builder->columns() as $column)
+        {{-- What each column can do is its own call: the table's setting is only the default. The table takes it from here (grip, resize handle, pinning, visibility). --}}
         <tk:table.column
-            data-column-key="{{ $column->name() }}"
-            data-hidden="{{ $column->isHidden() ? 'true' : 'false' }}"
             :name="$column->name()"
             :label="$column->label()"
             :sortable="$column->isSortable() ? $state->sorts[$column->sortColumn()] ?? true : false"
             :sortableAction="$column->sortAction($builder)"
+            :container:suffix="isset($sortPriorities[$column->sortColumn()]) ? (string) ($sortPriorities[$column->sortColumn()] + 1) : null"
+            :draggable="$draggable && $builder->isColumnDraggable($column)"
+            :resizable="$resizable && $builder->isColumnResizable($column)"
+            :pinnable="$pinnable && $builder->isColumnPinnable($column)"
+            :sticky="$column->isSticky() ? 'left' : null"
+            :hidden="$column->isHidden()"
         />
     @endforeach
 
     @if ($builder->hasActions())
-        <tk:table.column label="Actions" class="w-0" />
+        <tk:table.column label="Actions" class="w-0" sticky />
     @endif
-</tr>
+</tk:table.columns.row>

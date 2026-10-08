@@ -6,9 +6,13 @@ use Closure;
 use Datalogix\DataTable\Concerns\InteractsWithAttributes;
 use Datalogix\DataTable\Concerns\InteractsWithView;
 use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Support\Label;
+use Datalogix\DataTable\Support\RelationPath;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 abstract class Filter
 {
@@ -32,7 +36,7 @@ abstract class Filter
     ): static {
         $filter = new static(
             name: $name,
-            label: $label ?? Str::headline(str_replace('_', ' ', $name)),
+            label: $label ?? Label::fromName($name),
             placeholder: $placeholder,
         );
 
@@ -62,7 +66,8 @@ abstract class Filter
     {
         $this->likeMode = match (true) {
             $mode === null => null,
-            is_string($mode) => LikeMode::tryFrom($mode),
+            // Like Column::searchable(): a typo is an error, not a silent exact match.
+            is_string($mode) => LikeMode::tryFrom($mode) ?? throw new InvalidArgumentException("The like mode [{$mode}] is not a valid LikeMode value."),
             default => $mode,
         };
 
@@ -75,7 +80,7 @@ abstract class Filter
     {
         $this->fullTextMode = match (true) {
             $mode === null => null,
-            is_string($mode) => FullTextMode::tryFrom($mode),
+            is_string($mode) => FullTextMode::tryFrom($mode) ?? throw new InvalidArgumentException("The full text mode [{$mode}] is not a valid FullTextMode value."),
             default => $mode,
         };
 
@@ -99,16 +104,31 @@ abstract class Filter
         return $this->placeholder;
     }
 
+    /**
+     * Livewire nests a dotted model path, so the filter of "author.name" arrives as ['author' => ['name' => ...]];
+     * Arr::get() reads it either way, flat or nested.
+     */
     public function value(DataTableState $state): mixed
     {
-        return $state->filters[$this->name()] ?? $this->defaultValue;
+        return Arr::get($state->filters, $this->name()) ?? $this->defaultValue;
+    }
+
+    /**
+     * Whether $state sets this filter to something else than its default. A filter the user emptied ('' or
+     * [], never null, so that its default doesn't come back) is only a change when there is a default.
+     */
+    public function differsFromDefault(DataTableState $state): bool
+    {
+        $normalize = static fn (mixed $value): mixed => $value === '' || $value === [] ? null : $value;
+
+        return $normalize($this->value($state)) != $normalize($this->defaultValue);
     }
 
     public function apply(Builder $query, DataTableState $state): void
     {
-        $value = $this->value($state);
+        $value = $this->acceptedValue($this->value($state));
 
-        if ($value === null || $value === '' || ! is_scalar($value)) {
+        if ($value === null || $value === '' || $value === []) {
             return;
         }
 
@@ -118,32 +138,73 @@ abstract class Filter
             return;
         }
 
+        // An array only gets here through acceptedValue(), already down to its scalar items.
+        if (! is_array($value) && ! is_scalar($value)) {
+            return;
+        }
+
+        // A filter on "author.name" keeps the rows whose author matches.
+        $relationPath = RelationPath::resolve($query->getModel(), $this->name());
+
+        if ($relationPath) {
+            $query->whereHas($relationPath->relation, fn (Builder $relationQuery) => $this->whereMatches($relationQuery, $relationPath->column, $value));
+
+            return;
+        }
+
+        $this->whereMatches($query, $this->name(), $value);
+    }
+
+    /**
+     * @param  string|int|float|bool|array<int, string|int|float|bool>  $value
+     */
+    protected function whereMatches(Builder $query, string $column, string|int|float|bool|array $value): void
+    {
+        if (is_array($value)) {
+            $query->whereIn($column, $value);
+
+            return;
+        }
+
         if ($this->fullTextMode) {
-            $query->whereFullText($this->name(), (string) $value, $this->fullTextMode->options());
+            $query->whereFullText($column, (string) $value, $this->fullTextMode->options());
 
             return;
         }
 
         if ($this->likeMode) {
-            if (LikeMode::whereLikeMacroAvailable()) {
-                [$start, $end] = $this->likeMode->wildcards();
-
-                $query->whereLike($this->name(), LikeMode::escape((string) $value), $start, $end);
-            } else {
-                $query->where($this->name(), 'like', $this->likeMode->pattern((string) $value));
-            }
+            $this->likeMode->apply($query, $column, (string) $value);
 
             return;
         }
 
-        $query->where($this->name(), $value);
+        $query->where($column, $value);
+    }
+
+    /**
+     * Filter values come from the client, which can send any shape. Without a query() callback of its own
+     * to make sense of one, an array is refused: only a multi-value filter (SelectFilter) turns it into a
+     * whereIn. A query() callback gets the value as it came, since it may expect an array (a date range...).
+     */
+    protected function acceptedValue(mixed $value): mixed
+    {
+        return is_array($value) && $this->query === null ? null : $value;
+    }
+
+    public function model(?string $builderName): string
+    {
+        return $builderName ? "dataTableStates.{$builderName}.filters.{$this->name()}" : "dataTableStates.filters.{$this->name()}";
     }
 
     public function render(DataTableState $state, ?string $builderName): View
     {
+        $model = $this->model($builderName);
+
         return $this->makeView([
             'filter' => $this,
-            'model' => $builderName ? "dataTableStates.{$builderName}.filters.{$this->name()}" : "dataTableStates.filters.{$this->name()}",
+            'model' => $model,
+            // A filter added next to existing ones is reported as an update to the whole filters bag.
+            'loadingTarget' => $model.','.Str::beforeLast($model, '.'),
             'value' => $this->value($state),
             'label' => $this->label(),
             'placeholder' => $this->placeholder(),

@@ -95,7 +95,7 @@ class Action extends BaseAction
         }
 
         if ($this->route !== null && ! $this->isRoute()) {
-            return 'Route not found. Are you sure you want to proceed?';
+            return __('Route not found. Are you sure you want to proceed?');
         }
 
         return $this->resolveConfirmMessage($row);

@@ -1,0 +1,74 @@
+<?php
+
+namespace Datalogix\DataTable\Tests;
+
+use Datalogix\DataTable\DataTableServiceProvider;
+use Datalogix\DataTable\Tests\Support\TallKitFacadeStub;
+use GrahamCampbell\TestBench\AbstractPackageTestCase;
+use Illuminate\Database\Query\Grammars\Grammar;
+use Illuminate\Support\Facades\Schema;
+use Livewire\LivewireServiceProvider;
+
+abstract class TestCase extends AbstractPackageTestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Schema::create('posts', function ($table) {
+            $table->id();
+            $table->string('title');
+            $table->string('slug')->nullable();
+            $table->boolean('is_admin')->default(false);
+            $table->timestamps();
+        });
+    }
+
+    /**
+     * The session key a Livewire component's table persists its state under.
+     */
+    protected function dataTableSessionKey(string $component, string $key = 'posts'): string
+    {
+        return 'datatable.'.app('livewire.finder')->normalizeName($component).".{$key}.state";
+    }
+
+    /**
+     * Runs $callback with the connection compiling SQL for another database (Postgres, MySQL...), to check the
+     * SQL written for it without that database. Every query started inside uses it, nested ones included.
+     *
+     * @param  class-string<Grammar>  $grammar
+     */
+    protected function withQueryGrammar(string $grammar, \Closure $callback): void
+    {
+        $connection = $this->app['db']->connection();
+        $connection->setQueryGrammar(new $grammar($connection));
+
+        try {
+            $callback();
+        } finally {
+            $connection->useDefaultQueryGrammar();
+        }
+    }
+
+    protected function getPackageProviders($app): array
+    {
+        return [
+            DataTableServiceProvider::class,
+            LivewireServiceProvider::class,
+        ];
+    }
+
+    protected function getEnvironmentSetUp($app): void
+    {
+        parent::getEnvironmentSetUp($app);
+
+        $app['config']->set('app.key', 'base64:'.base64_encode(random_bytes(32)));
+
+        $app['view']->addNamespace('fixtures', __DIR__.'/Fixtures');
+
+        // The views call tallkit's TALLKit facade, and tallkit isn't installed in the package's own vendor/.
+        if (! class_exists('TALLKit')) {
+            class_alias(TallKitFacadeStub::class, 'TALLKit');
+        }
+    }
+}

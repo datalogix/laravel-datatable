@@ -6,6 +6,7 @@ use Closure;
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Filters\FullTextMode;
 use Datalogix\DataTable\Filters\LikeMode;
+use Datalogix\DataTable\Support\RelationPath;
 use Illuminate\Database\Eloquent\Builder;
 use InvalidArgumentException;
 
@@ -28,7 +29,12 @@ trait InteractsWithSearch
                 continue;
             }
 
-            $this->searchColumns[$key] = is_string($value) ? (LikeMode::tryFrom($value) ?? FullTextMode::tryFrom($value)) : $value;
+            // null is an exact match on purpose; a string has to name a mode, like Column::searchable() requires.
+            $this->searchColumns[$key] = is_string($value)
+                ? LikeMode::tryFrom($value) ?? FullTextMode::tryFrom($value) ?? throw new InvalidArgumentException(
+                    "The search mode [{$value}] for [{$key}] is not a valid LikeMode or FullTextMode value."
+                )
+                : $value;
         }
 
         return $this;
@@ -84,29 +90,25 @@ trait InteractsWithSearch
 
         $query->where(function (Builder $nestedQuery) use ($columns, $state): void {
             foreach ($columns as $column => $mode) {
-                if ($mode === null) {
-                    $nestedQuery->orWhere($column, $state->search);
+                // "author.name" searches the author's name: a row matches when its author does.
+                $relationPath = RelationPath::resolve($nestedQuery->getModel(), $column);
 
-                    continue;
+                if ($relationPath) {
+                    $nestedQuery->orWhereHas($relationPath->relation, fn (Builder $q) => $this->whereSearchMatches($q, $relationPath->column, $mode, $state->search));
+                } else {
+                    $nestedQuery->orWhere(fn (Builder $q) => $this->whereSearchMatches($q, $column, $mode, $state->search));
                 }
-
-                if ($mode instanceof FullTextMode) {
-                    $nestedQuery->orWhereFullText($column, $state->search, $mode->options());
-
-                    continue;
-                }
-
-                if (LikeMode::whereLikeMacroAvailable()) {
-                    [$start, $end] = $mode->wildcards();
-
-                    $nestedQuery->orWhere(fn (Builder $q) => $q->whereLike($column, LikeMode::escape($state->search), $start, $end));
-
-                    continue;
-                }
-
-                $nestedQuery->orWhere($column, 'like', $mode->pattern($state->search));
             }
         });
+    }
+
+    protected function whereSearchMatches(Builder $query, string $column, LikeMode|FullTextMode|null $mode, string $search): void
+    {
+        match (true) {
+            $mode === null => $query->where($column, $search),
+            $mode instanceof FullTextMode => $query->whereFullText($column, $search, $mode->options()),
+            default => $mode->apply($query, $column, $search),
+        };
     }
 
     protected function applyScoutSearch(Builder $query, DataTableState $state): void
@@ -124,6 +126,14 @@ trait InteractsWithSearch
 
         if ($this->scoutSearchCallback) {
             ($this->scoutSearchCallback)($scoutBuilder);
+        }
+
+        // Scout engines return one page of hits unless told otherwise (20 on Algolia and Meilisearch),
+        // which would silently cap every search at that; an explicit take() in the callback wins.
+        $limit = config('datatable.scout_limit', 1000);
+
+        if ($scoutBuilder->limit === null && $limit !== null) {
+            $scoutBuilder->take((int) $limit);
         }
 
         $query->whereIn($model->getKeyName(), $scoutBuilder->keys());

@@ -1,0 +1,161 @@
+<?php
+
+namespace Datalogix\DataTable\Tests\Unit\Concerns;
+
+use Datalogix\DataTable\Columns\TextColumn;
+use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\TestCase;
+use LogicException;
+
+class InteractsWithSortTest extends TestCase
+{
+    public function test_a_default_sort_on_a_non_sortable_column_throws(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-invalid')
+            ->for(Post::class)
+            ->column(TextColumn::make('title'))
+            ->sort('title');
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The default sort column [title] is not registered as sortable on any column.');
+
+        $builder->apply(DataTableState::fromArray([]));
+    }
+
+    public function test_a_default_sort_on_a_sortable_column_is_applied(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-valid')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->sortable())
+            ->sort('title');
+
+        $query = $builder->apply(DataTableState::fromArray([]));
+
+        $this->assertStringContainsString('order by "title" asc', strtolower($query->toSql()));
+    }
+
+    public function test_an_invalid_direction_defaults_to_ascending(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-invalid-direction')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->sortable())
+            ->sort('title', 'not-a-real-direction');
+
+        $query = $builder->apply(DataTableState::fromArray([]));
+
+        $this->assertStringContainsString('order by "title" asc', strtolower($query->toSql()));
+    }
+
+    public function test_descending_direction_is_respected(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-desc')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->sortable())
+            ->sort('title', 'desc');
+
+        $query = $builder->apply(DataTableState::fromArray([]));
+
+        $this->assertStringContainsString('order by "title" desc', strtolower($query->toSql()));
+    }
+
+    public function test_state_sorts_override_the_builders_default_sort(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-state-override')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->sortable())
+            ->column(TextColumn::make('slug')->sortable())
+            ->sort('title', 'asc');
+
+        $query = $builder->apply(DataTableState::fromArray(['sorts' => ['slug' => 'desc']]));
+
+        $sql = strtolower($query->toSql());
+
+        $this->assertStringContainsString('order by "slug" desc', $sql);
+        $this->assertStringNotContainsString('"title"', $sql);
+    }
+
+    public function test_state_sorts_for_a_column_that_is_not_sortable_are_ignored(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-state-not-sortable')
+            ->for(Post::class)
+            ->column(TextColumn::make('title'))
+            ->column(TextColumn::make('slug')->sortable());
+
+        $query = $builder->apply(DataTableState::fromArray(['sorts' => ['title' => 'desc']]));
+
+        // Only the stable-sort tiebreaker is left.
+        $this->assertStringEndsWith('order by "posts"."id" asc', strtolower($query->toSql()));
+    }
+
+    public function test_sorts_returns_the_configured_default_sorts(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-getter')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->sortable())
+            ->sort('title', 'desc');
+
+        $this->assertSame(['title' => 'desc'], $builder->sorts());
+    }
+
+    public function test_the_primary_key_breaks_ties_after_the_requested_sorts(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-stable')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->sortable());
+
+        $query = $builder->apply(DataTableState::fromArray(['sorts' => ['title' => 'desc']]));
+
+        $this->assertStringEndsWith('order by "title" desc, "posts"."id" asc', strtolower($query->toSql()));
+    }
+
+    public function test_no_tiebreaker_is_added_when_the_table_already_sorts_by_the_primary_key(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-stable-by-key')
+            ->for(Post::class)
+            ->column(TextColumn::make('id')->sortable());
+
+        $query = $builder->apply(DataTableState::fromArray(['sorts' => ['id' => 'desc']]));
+
+        $this->assertStringEndsWith('order by "id" desc', strtolower($query->toSql()));
+    }
+
+    public function test_no_tiebreaker_is_added_when_the_base_query_already_orders_by_the_qualified_key(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-stable-base-key')
+            ->for(Post::query()->orderByDesc('posts.id'))
+            ->column(TextColumn::make('title'));
+
+        $query = $builder->apply(DataTableState::fromArray([]));
+
+        $this->assertStringEndsWith('order by "posts"."id" desc', strtolower($query->toSql()));
+    }
+
+    public function test_the_tiebreaker_can_be_turned_off(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-stable-off')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->sortable())
+            ->stableSort(false);
+
+        $query = $builder->apply(DataTableState::fromArray(['sorts' => ['title' => 'asc']]));
+
+        $this->assertStringEndsWith('order by "title" asc', strtolower($query->toSql()));
+    }
+
+    public function test_grouped_distinct_and_union_queries_get_no_tiebreaker(): void
+    {
+        foreach ([
+            Post::query()->select('title')->groupBy('title'),
+            Post::query()->select('title')->distinct(),
+            Post::query()->select('title')->union(Post::query()->select('title')),
+        ] as $base) {
+            $builder = DataTableBuilder::make(key: 'sort-stable-skipped')
+                ->for($base)
+                ->column(TextColumn::make('title'));
+
+            $this->assertStringNotContainsString('order by', strtolower($builder->apply(DataTableState::fromArray([]))->toSql()));
+        }
+    }
+}

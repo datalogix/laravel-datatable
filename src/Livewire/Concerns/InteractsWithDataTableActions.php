@@ -17,11 +17,13 @@ trait InteractsWithDataTableActions
 
         $record = $builder->resolveRecord($recordKey);
 
+        // Gone since the page was rendered (deleted by someone else, say), or left the table's scope:
+        // a not found, like the 403 below, rather than an error to report.
         if (! $record) {
-            throw new LogicException("Data table record [{$recordKey}] was not found for table.");
+            abort(404);
         }
 
-        if (! $action->isVisible($record)) {
+        if (! $action->isVisible($record) || ! $action->isAuthorized($record)) {
             abort(403);
         }
 

@@ -4,11 +4,13 @@ namespace Datalogix\DataTable\Actions;
 
 use Closure;
 use Datalogix\DataTable\Concerns\InteractsWithAttributes;
-use Illuminate\Support\Str;
+use Datalogix\DataTable\Support\Label;
 
 abstract class BaseAction
 {
     use InteractsWithAttributes;
+
+    protected ?Closure $authorizeUsing = null;
 
     public function __construct(
         protected string $name,
@@ -27,7 +29,7 @@ abstract class BaseAction
     ): static {
         return new static(
             name: $name,
-            label: $label ?? Str::headline(str_replace('_', ' ', $name)),
+            label: $label ?? Label::fromName($name),
             icon: $icon,
         );
     }
@@ -59,6 +61,22 @@ abstract class BaseAction
         $this->confirm = $message;
 
         return $this;
+    }
+
+    /**
+     * Checked on the server before the action runs, with the row (Action) or the selected records
+     * (BulkAction): unlike visible(), it can't be skipped by calling the Livewire method directly.
+     */
+    public function authorize(Closure $callback): static
+    {
+        $this->authorizeUsing = $callback;
+
+        return $this;
+    }
+
+    public function isAuthorized(mixed $subject): bool
+    {
+        return $this->authorizeUsing === null || (bool) ($this->authorizeUsing)($subject, $this);
     }
 
     public function name(): string

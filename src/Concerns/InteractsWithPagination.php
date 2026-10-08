@@ -73,7 +73,7 @@ trait InteractsWithPagination
             return $this->apply($state)->get();
         }
 
-        $perPage = $this->normalizePerPage($state->perPage);
+        $perPage = $this->allowedPerPage($state->perPage);
 
         $query = $this->apply($state);
 
@@ -92,20 +92,15 @@ trait InteractsWithPagination
         );
     }
 
-    protected function normalizePerPage(int $perPage): int
+    /**
+     * $perPage if the table offers it, else its default page size: a URL can carry any number.
+     */
+    public function allowedPerPage(int $perPage): int
     {
         if ($perPage === $this->perPage) {
             return $perPage;
         }
 
-        $availablePerPageOptions = $this->availablePerPageOptions();
-
-        if ($availablePerPageOptions === []) {
-            return $this->perPage;
-        }
-
-        return in_array($perPage, $availablePerPageOptions, true)
-            ? $perPage
-            : $availablePerPageOptions[0];
+        return in_array($perPage, $this->availablePerPageOptions(), true) ? $perPage : $this->perPage;
     }
 }

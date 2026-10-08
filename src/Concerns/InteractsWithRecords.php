@@ -2,12 +2,31 @@
 
 namespace Datalogix\DataTable\Concerns;
 
+use Datalogix\DataTable\DataTableState;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 
 trait InteractsWithRecords
 {
     protected ?string $recordKeyName = null;
+
+    protected ?int $maxSelection = null;
+
+    /**
+     * How many records a bulk action or a selected-rows export takes at once (null for no limit).
+     */
+    public function maxSelection(?int $maxSelection): static
+    {
+        $this->maxSelection = $maxSelection === null ? null : max(1, $maxSelection);
+
+        return $this;
+    }
+
+    public function getMaxSelection(): ?int
+    {
+        return $this->maxSelection;
+    }
 
     public function recordKeyName(string $keyName): static
     {
@@ -34,7 +53,7 @@ trait InteractsWithRecords
         $query = $this->query();
 
         if ($this->recordKeyName !== null) {
-            return $query->where($this->recordKeyName, $recordKey)->first();
+            return $query->where($this->recordKeyColumn($query), $recordKey)->first();
         }
 
         return $query->whereKey($recordKey)->first();
@@ -42,18 +61,92 @@ trait InteractsWithRecords
 
     public function resolveSelectedRecords(array $recordKeys): Collection
     {
-        $recordKeys = array_values(array_filter(
-            $recordKeys,
-            static fn (mixed $key): bool => $key !== null && $key !== '',
-        ));
+        $recordKeys = $this->normalizeRecordKeys($recordKeys);
 
         if ($recordKeys === []) {
             return collect();
         }
 
         $query = $this->query();
-        $column = $this->recordKeyName ?? $query->getModel()->getKeyName();
 
-        return $query->whereIn($column, $recordKeys)->get();
+        return $query->whereIn($this->recordKeyColumn($query), $recordKeys)->get();
+    }
+
+    /**
+     * Every record the table lists with $state, across all its pages: a bulk action's "select all". Refused
+     * past maxSelection() like a selection of keys is, rather than acting on part of them.
+     */
+    public function matchingRecords(DataTableState $state): Collection
+    {
+        $query = $this->apply($state);
+
+        if ($this->maxSelection !== null && $query->toBase()->getCountForPagination() > $this->maxSelection) {
+            $this->refuseSelectionOverLimit();
+        }
+
+        return $query->get();
+    }
+
+    /**
+     * Whether any of the keys matches a record, without loading them.
+     */
+    public function hasSelectedRecords(array $recordKeys): bool
+    {
+        $recordKeys = $this->normalizeRecordKeys($recordKeys);
+
+        if ($recordKeys === []) {
+            return false;
+        }
+
+        $query = $this->query();
+
+        return $query->whereIn($this->recordKeyColumn($query), $recordKeys)->exists();
+    }
+
+    /**
+     * The selected records, with the relations the columns read and in the order the table sorts them
+     * by in $state: an export of the selection comes out the way it is seen on screen.
+     */
+    public function selectedRecordsQuery(array $recordKeys, DataTableState $state): Builder
+    {
+        $query = $this->withColumnRelations($this->query());
+
+        $query->whereIn($this->recordKeyColumn($query), $this->normalizeRecordKeys($recordKeys));
+
+        $this->applySort($query, $state);
+
+        return $query;
+    }
+
+    /**
+     * The record key with its table ("posts.id"): a table built on a join has an "id" in more than one table.
+     * A key name that already has a table is kept as it is.
+     */
+    public function recordKeyColumn(Builder $query): string
+    {
+        return $query->qualifyColumn($this->recordKeyName ?? $query->getModel()->getKeyName());
+    }
+
+    /**
+     * The keys come straight from the client: anything that isn't a plain key is dropped, and more than
+     * maxSelection() of them is refused rather than trimmed, so an action never runs on a partial selection.
+     */
+    public function normalizeRecordKeys(array $recordKeys): array
+    {
+        $recordKeys = array_values(array_unique(array_filter(
+            $recordKeys,
+            static fn (mixed $key): bool => (is_int($key) || is_string($key)) && $key !== '',
+        )));
+
+        if ($this->maxSelection !== null && count($recordKeys) > $this->maxSelection) {
+            $this->refuseSelectionOverLimit();
+        }
+
+        return $recordKeys;
+    }
+
+    protected function refuseSelectionOverLimit(): never
+    {
+        abort(422, __('You can select at most :max records at once.', ['max' => $this->maxSelection]));
     }
 }

@@ -1,0 +1,111 @@
+<?php
+
+namespace Datalogix\DataTable\Tests\Feature;
+
+use Datalogix\DataTable\Support\DataTableStatusStore;
+use Datalogix\DataTable\Support\DiskDownload;
+use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\Fixtures\PostsExportAsyncTable;
+use Datalogix\DataTable\Tests\Fixtures\PostsTable;
+use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Storage;
+use Livewire\Livewire;
+use LogicException;
+
+/**
+ * On a remote disk (S3...), path() is only the object key, not a file this server can open. These use a
+ * disk that behaves that way, so a download that goes through path() fails here the way it would there.
+ */
+class RemoteDiskDownloadTest extends TestCase
+{
+    protected FilesystemAdapter $remote;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $fake = Storage::fake('remote');
+
+        $this->remote = new class($fake->getDriver(), $fake->getAdapter(), $fake->getConfig()) extends FilesystemAdapter
+        {
+            public function path($path)
+            {
+                return $path;
+            }
+        };
+
+        Storage::set('remote', $this->remote);
+        Bus::fake();
+    }
+
+    public function test_a_finished_export_on_a_remote_disk_is_streamed_and_then_deleted(): void
+    {
+        $this->remote->put('datatable-exports/abc.csv', "title\nHello\n");
+
+        Post::create(['title' => 'Hello']);
+
+        $test = Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'posts', 'csv');
+        $exportId = $test->get('dataTableExportId');
+
+        DataTableStatusStore::finish('export', $exportId, [
+            'disk' => 'remote',
+            'path' => 'datatable-exports/abc.csv',
+            'filename' => 'posts.csv',
+        ]);
+
+        $test->call('downloadDataTableExport')
+            ->assertFileDownloaded('posts.csv', "title\nHello\n", 'text/csv; charset=UTF-8');
+
+        $this->remote->assertMissing('datatable-exports/abc.csv');
+    }
+
+    public function test_an_import_error_report_on_a_remote_disk_is_streamed_and_then_deleted(): void
+    {
+        $this->remote->put('datatable-imports/errors.csv', "row,errors\n1,failed\n");
+
+        $test = Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
+            ->set('dataTableImportMapping', ['title' => 'title'])
+            ->call('runDataTableImport', 'posts');
+
+        DataTableStatusStore::finish('import', $test->get('dataTableImportId'), [
+            'errorCount' => 1,
+            'errorReportPath' => 'datatable-imports/errors.csv',
+            'errorReportDisk' => 'remote',
+        ]);
+
+        $test->call('downloadDataTableImportErrors')
+            ->assertFileDownloaded('import-errors.csv', "row,errors\n1,failed\n", 'text/csv; charset=UTF-8');
+
+        $this->remote->assertMissing('datatable-imports/errors.csv');
+    }
+
+    public function test_an_xlsx_file_gets_its_spreadsheet_content_type(): void
+    {
+        $this->remote->put('report.xlsx', 'binary');
+
+        $response = DiskDownload::once('remote', 'report.xlsx', 'report.xlsx');
+
+        $this->assertSame('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', $response->headers->get('Content-Type'));
+    }
+
+    public function test_an_unknown_extension_is_sent_as_a_generic_binary(): void
+    {
+        $this->remote->put('report.bin', 'binary');
+
+        $response = DiskDownload::once('remote', 'report.bin', 'report.bin');
+
+        $this->assertSame('application/octet-stream', $response->headers->get('Content-Type'));
+    }
+
+    public function test_a_file_that_is_already_gone_is_reported_instead_of_sending_an_empty_download(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The file [missing.csv] is no longer available on the [remote] disk.');
+
+        DiskDownload::once('remote', 'missing.csv', 'missing.csv');
+    }
+}

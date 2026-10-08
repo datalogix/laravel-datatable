@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Concerns;
 
 use Datalogix\DataTable\Actions\BulkAction;
+use LogicException;
 
 trait InteractsWithBulkActions
 {
@@ -10,6 +11,10 @@ trait InteractsWithBulkActions
 
     public function bulkAction(BulkAction $bulkAction): static
     {
+        if ($this->findBulkAction($bulkAction->name())) {
+            throw new LogicException("The data table already has a bulk action named [{$bulkAction->name()}]. Give each bulk action its own name.");
+        }
+
         $this->bulkActions[] = $bulkAction;
 
         return $this;

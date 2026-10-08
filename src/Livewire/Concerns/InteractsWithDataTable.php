@@ -3,37 +3,33 @@
 namespace Datalogix\DataTable\Livewire\Concerns;
 
 use Datalogix\DataTable\DataTableBuilder;
-use Livewire\Attributes\Computed;
-use LogicException;
-use ReflectionClass;
-use ReflectionException;
+use Datalogix\DataTable\Support\DataTableBuilderResolver;
 
 trait InteractsWithDataTable
 {
     use InteractsWithDataTableActions;
     use InteractsWithDataTableBulkActions;
+    use InteractsWithDataTableExport;
     use InteractsWithDataTableFilters;
+    use InteractsWithDataTableImport;
     use InteractsWithDataTablePagination;
+    use InteractsWithDataTableRowExpansion;
     use InteractsWithDataTableSearch;
     use InteractsWithDataTableSort;
     use InteractsWithDataTableState;
 
+    /**
+     * The name a table's modal (confirm, export, import) is opened by. Modals listen for it on the whole
+     * document, so it carries the component's id: two components on one page, each with a table() of its
+     * own, would otherwise open each other's.
+     */
+    public function dataTableModalName(string $modal, DataTableBuilder $builder): string
+    {
+        return "datatable-{$modal}-{$this->getId()}-{$builder->key}";
+    }
+
     protected function resolveDataTableBuilder(string $key): DataTableBuilder
     {
-        try {
-            $method = (new ReflectionClass($this))->getMethod($key);
-        } catch (ReflectionException) {
-            throw new LogicException("Livewire data table [{$key}] is not defined on the component.");
-        }
-
-        $builder = $method->getAttributes(Computed::class) !== []
-            ? $this->{$key}
-            : $this->{$key}();
-
-        if (! $builder instanceof DataTableBuilder) {
-            throw new LogicException("Livewire data table [{$key}] is not defined on the component.");
-        }
-
-        return $builder;
+        return DataTableBuilderResolver::resolve($this, $key);
     }
 }
