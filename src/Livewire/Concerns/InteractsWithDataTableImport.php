@@ -239,6 +239,8 @@ trait InteractsWithDataTableImport
             $fieldsByNormalizedName[self::normalizeDataTableImportText($field->name())] ??= $field->name();
             $fieldsByNormalizedName[self::normalizeDataTableImportText(__($field->name()))] ??= $field->name();
             $fieldsByNormalizedName[self::normalizeDataTableImportText($field->getLabel())] ??= $field->name();
+            // As the export writes its header: translated.
+            $fieldsByNormalizedName[self::normalizeDataTableImportText(__($field->getLabel()))] ??= $field->name();
         }
 
         $mapping = [];
@@ -553,9 +555,27 @@ trait InteractsWithDataTableImport
             ['dataTableImportFile' => [
                 'required',
                 'file',
-                'mimes:'.implode(',', $this->availableDataTableImportFormats()),
+                // By name and by content: what mimes: guesses from the content alone calls a CSV with ";", a BOM or
+                // a single column plain text, the CSV this package itself exports for a decimal-comma locale.
+                'extensions:'.implode(',', $this->availableDataTableImportFormats()),
+                'mimetypes:'.implode(',', $this->dataTableImportMimeTypes()),
                 'max:'.(int) config('datatable.import.max_file_size', 10240),
             ]],
         )->validate();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function dataTableImportMimeTypes(): array
+    {
+        return collect($this->availableDataTableImportFormats())
+            ->flatMap(static fn (string $format): array => match ($format) {
+                'csv' => ['text/*', 'application/csv', 'application/vnd.ms-excel'],
+                // A zip is what an older libmagic calls an XLSX file.
+                'xlsx' => ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/zip'],
+                default => [],
+            })
+            ->all();
     }
 }

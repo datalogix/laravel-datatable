@@ -12,7 +12,7 @@
                 @php($andClose = fn (string $method) => "\$wire.{$method}({$exportKey}).then(() => \$dispatch('modal-close', { name: " . Js::from($livewire->dataTableModalName('export', $builder)) . ' }))')
 
                 {{-- Polls only while the job runs: a finished or failed export has nothing more to report. --}}
-                <div @if ($status === 'processing') wire:poll.2s="refreshDataTableExportStatus({{ $exportKey }})" @endif>
+                <div @if ($status === 'processing') wire:poll.2s.visible="refreshDataTableExportStatus({{ $exportKey }})" @endif>
                     @if ($status === 'processing')
                         <tk:alert
                             type="info"

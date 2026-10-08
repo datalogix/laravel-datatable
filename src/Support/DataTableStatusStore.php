@@ -75,9 +75,10 @@ class DataTableStatusStore
 
     /**
      * Whether a job still marked as processing was left by a worker that died, asked when the queue hands the job
-     * out again, retry_after after it handed it out. A run can't outlive its $timeout: with retry_after above it
-     * (as warnIfTheWorkerCantShareIt() asks), the first run is over by then, whatever its last heartbeat. Otherwise
-     * it may still be at work, and only one that hasn't said it was alive for retry_after is taken for dead.
+     * out again, retry_after after it handed it out. A run can't outlive its $timeout, which the worker enforces
+     * with pcntl: with retry_after above it (as warnIfTheWorkerCantShareIt() asks), the first run is over by then,
+     * whatever its last heartbeat. Otherwise it may still be at work, and only one that hasn't said it was alive
+     * for retry_after is taken for dead.
      */
     public static function looksAbandoned(string $type, string $id, ?string $connection, ?int $timeout = null): bool
     {
@@ -87,7 +88,7 @@ class DataTableStatusStore
 
         $retryAfter = (int) (config('queue.connections.'.($connection ?? config('queue.default')).'.retry_after') ?? 90);
 
-        if ($timeout !== null && $timeout > 0 && $retryAfter > $timeout) {
+        if ($timeout !== null && $timeout > 0 && $retryAfter > $timeout && extension_loaded('pcntl')) {
             return true;
         }
 
@@ -193,12 +194,13 @@ class DataTableStatusStore
 
     /**
      * Read and written under the lock cancel() takes too: otherwise a cancel landing between the job's own
-     * check and its write would be overwritten. A lock that can't be had in time doesn't hold the job up.
+     * check and its write would be overwritten. A lock that can't be had in time doesn't hold the job up. Nor
+     * is a failed job's status overwritten: a run taken for dead (see looksAbandoned()) that still goes on stops.
      */
     protected static function putUnlessCancelled(string $type, string $id, array $data, ?int $ttl = null): bool
     {
         $written = self::exclusively($type, $id, static function () use ($type, $id, $data, $ttl): bool {
-            if (self::isCancelled($type, $id)) {
+            if (self::isStopped($type, $id)) {
                 return false;
             }
 
@@ -209,7 +211,7 @@ class DataTableStatusStore
 
         // Not had in time: written all the same rather than holding the job up, but never over a cancel.
         if ($written === null) {
-            if (self::isCancelled($type, $id)) {
+            if (self::isStopped($type, $id)) {
                 return false;
             }
 
@@ -224,6 +226,11 @@ class DataTableStatusStore
     /**
      * The failure message of a status, in the current locale, or $default when it has none.
      */
+    protected static function isStopped(string $type, string $id): bool
+    {
+        return in_array(self::get($type, $id)['status'] ?? null, ['cancelled', 'failed'], true);
+    }
+
     public static function failureMessage(?array $status, string $default): string
     {
         [$message, $replace] = $status['message'] ?? [$default, []];

@@ -35,7 +35,23 @@ class ImageColumn extends Column
         return $this->size;
     }
 
-    public function resolveUrl(mixed $value): ?string
+    /**
+     * The images of a value: one path or URL, or a list of them (an array cast), like a FileColumn's files.
+     *
+     * @return array<int, string>
+     */
+    public function images(mixed $value): array
+    {
+        return array_values(array_filter(
+            is_array($value) ? $value : [$value],
+            static fn (mixed $image): bool => is_string($image) && ! blank($image),
+        ));
+    }
+
+    /**
+     * The URL of one image. $row is the row it is on, for a subclass whose URL depends on it.
+     */
+    public function resolveUrl(mixed $value, mixed $row = null): ?string
     {
         if (! is_string($value) || blank($value)) {
             return null;

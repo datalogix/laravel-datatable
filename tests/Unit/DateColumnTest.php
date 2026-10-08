@@ -89,6 +89,22 @@ class DateColumnTest extends TestCase
         $this->assertSame('02/01/2024 03:04:05', $column->build(['created_at' => $value]));
     }
 
+    public function test_mysqls_zero_date_shows_as_nothing(): void
+    {
+        $column = DateColumn::make('created_at');
+
+        $this->assertSame('', $column->build(['created_at' => '0000-00-00 00:00:00']));
+        $this->assertSame('', $column->build(['created_at' => '0000-00-00']));
+    }
+
+    public function test_a_unix_timestamp_is_a_date_time_as_a_number_or_as_digits(): void
+    {
+        $column = DateColumn::make('created_at')->format('Y-m-d H:i');
+
+        $this->assertSame('2023-11-14 22:13', $column->build(['created_at' => 1700000000]));
+        $this->assertSame('2023-11-14 22:13', $column->build(['created_at' => '1700000000']));
+    }
+
     public function test_an_unparseable_scalar_value_falls_back_to_the_escaped_raw_value(): void
     {
         $column = DateColumn::make('created_at');

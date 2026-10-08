@@ -23,7 +23,8 @@ class RelationColumn extends Column
      */
     public function max(?int $max): static
     {
-        $this->max = $max;
+        // take(0) or take(-1) would list nothing, or every record but the last, and count them all as more.
+        $this->max = $max === null ? null : max(1, $max);
 
         return $this;
     }

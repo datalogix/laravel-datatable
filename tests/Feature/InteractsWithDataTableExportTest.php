@@ -13,6 +13,7 @@ use Datalogix\DataTable\Tests\Fixtures\PostsExportAsyncTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Foundation\Auth\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
@@ -152,7 +153,7 @@ class InteractsWithDataTableExportTest extends TestCase
     {
         [$test] = $this->startAsyncExport();
 
-        $this->assertStringContainsString("wire:poll.2s=\"refreshDataTableExportStatus('posts')\"", $test->html());
+        $this->assertStringContainsString("wire:poll.2s.visible=\"refreshDataTableExportStatus('posts')\"", $test->html());
     }
 
     public function test_the_export_modal_stops_polling_once_the_export_finished_or_failed(): void
@@ -544,5 +545,18 @@ class ExportThrowingPostsTable extends Component
     public function render()
     {
         return view('fixtures::posts-table');
+    }
+
+    public function test_the_download_url_keeps_the_base_path_of_an_app_served_from_a_subdirectory(): void
+    {
+        $server = ['SCRIPT_FILENAME' => '/var/www/public/index.php', 'SCRIPT_NAME' => '/app/index.php'];
+        $request = Request::create('http://localhost/app/livewire/update', 'POST', server: $server);
+        $this->app->instance('request', $request);
+        URL::setRequest($request);
+
+        $url = DataTableDownloadController::url('export', 'abc');
+
+        $this->assertStringStartsWith('/app/datatable/download/export/abc?', $url);
+        $this->assertTrue(URL::hasValidSignature(Request::create('http://localhost'.$url, server: $server), absolute: false));
     }
 }

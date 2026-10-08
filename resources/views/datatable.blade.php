@@ -55,8 +55,9 @@
                 this.$dispatch('modal-show', { name: {{ Js::from($livewire->dataTableModalName('confirm', $builder)) }} })
             },
         }"
-        x-on:table-ready="ready = true"
-        x-on:table-column-visibility="columnVisibilityChanged($event.detail)"
+        {{-- .stop: a data table nested in an expanded row announces its own table to itself only. --}}
+        x-on:table-ready.stop="ready = true"
+        x-on:table-column-visibility.stop="columnVisibilityChanged($event.detail)"
     >
         @include('datatable::loading', ['builder' => $builder])
         @include('datatable::header', ['builder' => $builder])
@@ -66,7 +67,7 @@
         <tk:table
             :attributes="TALLKit::attributesMerge([
                 'container:x-init' => $builder->hasBulkActions()
-                    ? str_replace('__STATE_WATCH_PATH__', $builder->name ? 'dataTableStates.' . $builder->name : 'dataTableStates', '$watch(\'$wire.__STATE_WATCH_PATH__\', () => resetSelection())')
+                    ? '$watch(() => $wire.dataTableStates' . ($builder->name ? '[' . Js::from($builder->name) . ']' : '') . ', () => resetSelection())'
                     : null,
                 'x-on:ready' => '$dispatch(\'table-ready\')',
                 'x-on:column-toggled' => '$dispatch(\'table-column-visibility\', $event.detail)',

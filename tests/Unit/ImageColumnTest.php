@@ -90,4 +90,28 @@ class ImageColumnTest extends TestCase
 
         $this->assertSame('', trim($column->build(['avatar' => null])));
     }
+
+    public function test_a_list_of_images_shows_each_one(): void
+    {
+        $html = ImageColumn::make('photos')->build(['photos' => ['http://example.com/a.png', '', 'http://example.com/b.png']]);
+
+        $this->assertStringContainsString('src="http://example.com/a.png"', $html);
+        $this->assertStringContainsString('src="http://example.com/b.png"', $html);
+        $this->assertSame(2, substr_count($html, '<img'));
+    }
+
+    public function test_a_subclass_can_build_the_url_from_the_row(): void
+    {
+        $column = TenantImageColumn::make('avatar');
+
+        $this->assertStringContainsString('src="https://cdn.example.com/acme/a.png"', $column->build(['avatar' => 'a.png', 'tenant' => 'acme']));
+    }
+}
+
+class TenantImageColumn extends ImageColumn
+{
+    public function resolveUrl(mixed $value, mixed $row = null): ?string
+    {
+        return "https://cdn.example.com/{$row['tenant']}/{$value}";
+    }
 }

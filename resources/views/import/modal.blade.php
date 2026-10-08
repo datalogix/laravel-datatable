@@ -22,7 +22,7 @@
                 @php($status = $importStatus['status'] ?? 'processing')
 
                 @if ($status === 'processing')
-                    <div wire:poll.2s="refreshDataTableImportStatus({{ $importKey }})">
+                    <div wire:poll.2s.visible="refreshDataTableImportStatus({{ $importKey }})">
                         <tk:alert
                             type="info"
                             :message="__(':processed rows processed so far...', ['processed' => $importStatus['processed'] ?? 0])"

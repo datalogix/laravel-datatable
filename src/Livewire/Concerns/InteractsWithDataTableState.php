@@ -2,14 +2,23 @@
 
 namespace Datalogix\DataTable\Livewire\Concerns;
 
+use Datalogix\DataTable\Columns\Column;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Filters\Filter;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 
 trait InteractsWithDataTableState
 {
     public array $dataTableStates = [];
+
+    /**
+     * @var array<string, array<int, string>>
+     */
+    #[Locked]
+    public array $dataTableFilterDefaults = [];
 
     public function updatedDataTableStates(mixed $value, ?string $key = null): void
     {
@@ -25,15 +34,23 @@ trait InteractsWithDataTableState
             };
 
             foreach ($states as $name => $state) {
-                foreach (is_array($state) ? array_keys($state) : [] as $field) {
-                    $this->syncDataTableStateField($name === '' ? null : (string) $name, (string) $field);
+                $stateFields = is_array($state) ? array_map('strval', array_keys($state)) : [];
+                // A page that comes along is the page: it is taken last, after the fields that would reset it.
+                $bringsPage = in_array('page', $stateFields, true);
+
+                foreach (array_diff($stateFields, ['page']) as $field) {
+                    $this->syncDataTableStateField($name === '' ? null : (string) $name, $field, ! $bringsPage);
+                }
+
+                if ($bringsPage) {
+                    $this->syncDataTableStateField($name === '' ? null : (string) $name, 'page');
                 }
             }
 
             return;
         }
 
-        if (Str::doesntContain($key, '.') || Str::startsWith($key, 'filters.')) {
+        if (Str::doesntContain($key, '.') || Str::startsWith($key, ['filters.', 'sorts.'])) {
             $this->syncDataTableStateField(null, $key);
 
             return;
@@ -44,11 +61,14 @@ trait InteractsWithDataTableState
         $this->syncDataTableStateField($name, $field);
     }
 
-    protected function syncDataTableStateField(?string $name, string $field): void
+    protected function syncDataTableStateField(?string $name, string $field, bool $resetPage = true): void
     {
+        if ($field === 'sorts' || Str::startsWith($field, 'sorts.')) {
+            $this->syncSortFromState($name);
+        }
+
         if ($field === 'perPage') {
             $this->syncPerPageFromState($name);
-            $this->resetNamedDataTablePage($name);
         }
 
         if ($field === 'page') {
@@ -57,11 +77,13 @@ trait InteractsWithDataTableState
 
         if ($field === 'search') {
             $this->syncSearchFromState($name);
-            $this->resetNamedDataTablePage($name);
         }
 
         if ($field === 'filters' || Str::startsWith($field, 'filters.')) {
             $this->syncFiltersFromState($name);
+        }
+
+        if ($resetPage && ($field === 'perPage' || $field === 'search' || $field === 'filters' || Str::startsWith($field, 'filters.'))) {
             $this->resetNamedDataTablePage($name);
         }
     }
@@ -109,7 +131,11 @@ trait InteractsWithDataTableState
         // in memory yet to have already won over the session. Once it has run once, $state keeps whatever
         // this tab did (an explicit clear included) for the rest of the tab's life, session or not.
         $isFreshState = $state === [];
-        $sessionState = $builder->hasPersistState() && $isFreshState ? (array) session($this->dataTableSessionKey($builder), []) : [];
+        // Only for a visit that brings nothing of this table in the URL: a link that does (a shared one) shows
+        // what it says, not that mixed with what the session remembers.
+        $urlBringsState = $this->parseSortQuery($name) !== [] || $this->parsePageQuery($name) !== null
+            || $this->parsePerPageQuery($name) !== null || $this->parseSearchQuery($name) !== null || $this->parseFiltersQuery($name) !== null;
+        $sessionState = $builder->hasPersistState() && $isFreshState && ! $urlBringsState ? (array) session($this->dataTableSessionKey($builder), []) : [];
 
         // What the URL doesn't carry comes from the session on a fresh state, from this tab's own state after that.
         $previous = $isFreshState ? $sessionState : $state;
@@ -173,9 +199,36 @@ trait InteractsWithDataTableState
             $this->syncPerPageFromState($name);
         }
 
+        $this->rememberDataTableFilterDefaults($builder);
         $this->persistDataTableState($builder);
 
         return DataTableState::fromArray($state);
+    }
+
+    /**
+     * The filters with a default value, by table: emptied, they stay in the URL as '' (see syncFiltersFromState()).
+     */
+    protected function rememberDataTableFilterDefaults(DataTableBuilder $builder): void
+    {
+        $filters = [...$builder->filters(), ...array_map(
+            static fn (Column $column): ?Filter => $column->isFilterable() ? $column->filter() : null,
+            $builder->columns(),
+        )];
+
+        $names = [];
+
+        foreach (array_filter($filters) as $filter) {
+            // Emptied ('') is only a change against a default.
+            if ($filter->differsFromDefault(DataTableState::fromArray(['filters' => [$filter->name() => '']]))) {
+                $names[] = $filter->name();
+            }
+        }
+
+        if ($names === []) {
+            unset($this->dataTableFilterDefaults[$builder->name ?: '']);
+        } else {
+            $this->dataTableFilterDefaults[$builder->name ?: ''] = $names;
+        }
     }
 
     protected function persistDataTableState(DataTableBuilder $builder): void

@@ -99,7 +99,7 @@ class DataTableColumnVisibilityTest extends TestCase
     {
         Livewire::test(PostsTableWithFilterableColumn::class)
             ->assertSeeHtml('columnFilterModels: '.Js::from(['slug' => 'dataTableStates.posts.filters.slug']))
-            ->assertSeeHtml('x-on:table-column-visibility="columnVisibilityChanged($event.detail)"')
+            ->assertSeeHtml('x-on:table-column-visibility.stop="columnVisibilityChanged($event.detail)"')
             ->assertSeeHtml('if (! change.visible && model) this.clearColumnFilter(model)');
     }
 
@@ -150,6 +150,6 @@ class DataTableColumnVisibilityTest extends TestCase
     public function test_the_data_table_waits_for_the_table_before_showing_it(): void
     {
         Livewire::test(PostsTable::class)
-            ->assertSeeHtml('x-on:table-ready="ready = true"');
+            ->assertSeeHtml('x-on:table-ready.stop="ready = true"');
     }
 }

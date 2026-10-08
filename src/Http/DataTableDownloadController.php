@@ -18,11 +18,14 @@ class DataTableDownloadController
     /**
      * The signed URL of an export ("export") or of an import's error report ("import"), valid for `download.ttl`.
      * Relative, so that a scheme or host forced for generated URLs (URL::forceScheme('https') behind a proxy)
-     * can't make it differ from the URL the request arrives at.
+     * can't make it differ from the URL the request arrives at. The app's base path (an app served from /app)
+     * goes in front: a relative route leaves it out, and the signature is checked without it.
      */
     public static function url(string $type, string $id): string
     {
-        return URL::temporarySignedRoute('datatable.download', now()->addSeconds((int) config('datatable.download.ttl', 300)), ['type' => $type, 'id' => $id], absolute: false);
+        $path = URL::temporarySignedRoute('datatable.download', now()->addSeconds((int) config('datatable.download.ttl', 300)), ['type' => $type, 'id' => $id], absolute: false);
+
+        return request()->getBaseUrl().$path;
     }
 
     public function __invoke(string $type, string $id): StreamedResponse

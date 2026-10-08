@@ -2,9 +2,12 @@
 
 namespace Datalogix\DataTable\Tests\Unit;
 
+use Datalogix\DataTable\Columns\DateColumn;
+use Datalogix\DataTable\Columns\NumberColumn;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\Import\ImportConfiguration;
 use Datalogix\DataTable\Import\UpsertStrategy;
+use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 
 class ImportConfigurationTest extends TestCase
@@ -203,5 +206,37 @@ class ImportConfigurationTest extends TestCase
         $config = new ImportConfiguration;
 
         $this->assertNull($config->findField('unknown'));
+    }
+
+    public function test_a_date_time_exported_in_the_display_timezone_imports_back_to_the_stored_one(): void
+    {
+        config(['app.timezone' => 'UTC']);
+
+        $column = DateColumn::make('published_at')->timezone('America/Sao_Paulo');
+        $config = new ImportConfiguration([$column, DateColumn::make('born_on')->timezone('America/Sao_Paulo')->date()]);
+        $exported = $column->exportValue(new Post(['title' => 'x'])->forceFill(['published_at' => '2026-01-01 12:00:00']));
+
+        $this->assertSame('2026-01-01 09:00:00', $exported);
+        $this->assertSame('2026-01-01 12:00:00', $config->findField('published_at')->cast($exported));
+        $this->assertSame('2026-01-01', $config->findField('published_at')->cast('2026-01-01'));
+        $this->assertSame('2026-01-01 09:00:00', $config->findField('born_on')->cast('2026-01-01 09:00:00'));
+        $this->assertSame('not a date', $config->findField('published_at')->cast('not a date'));
+    }
+
+    public function test_a_number_with_a_decimal_comma_imports_with_a_point(): void
+    {
+        $field = (new ImportConfiguration([NumberColumn::make('price'), TextColumn::make('code')]))->findField('price');
+        $code = (new ImportConfiguration([TextColumn::make('code')]))->findField('code');
+
+        app()->setLocale('en');
+
+        $this->assertSame('-1234.5', $field->cast('-1234,5'));
+        $this->assertSame('1,500', $field->cast('1,500'));
+        $this->assertSame('1234.5', $field->cast('1234.5'));
+        $this->assertSame('1,5', $code->cast('1,5'));
+
+        app()->setLocale('pt_BR');
+
+        $this->assertSame('1.500', $field->cast('1,500'));
     }
 }

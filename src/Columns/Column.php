@@ -111,6 +111,11 @@ abstract class Column
             return $this;
         }
 
+        // An enum class given first is the options, like an array of them: filterable(Status::class).
+        if (is_string($filterable) && enum_exists($filterable)) {
+            [$options, $filterable] = [$options ?? $filterable, true];
+        }
+
         $name = is_string($filterable) ? $filterable : $this->name();
         $options ??= is_array($filterable) || $filterable instanceof Collection ? $filterable : null;
 
@@ -247,7 +252,51 @@ abstract class Column
             return '';
         }
 
-        return $function === 'count' ? e(self::formatCount((int) $value)) : $this->render($value);
+        return match (true) {
+            $function === 'count' => e(self::formatCount((int) $value)),
+            in_array($function, ['sum', 'avg'], true) => $this->renderSummary($value),
+            default => $this->render($value),
+        };
+    }
+
+    /**
+     * A sum or an average, which a column showing something else than numbers (a boolean's average, a rating's)
+     * can't render as one of its values: a number with up to 2 decimals, in the app's locale.
+     */
+    protected function renderSummary(mixed $value): string
+    {
+        return is_numeric($value) ? e(self::formatDecimal((float) $value, 2)) : $this->render($value);
+    }
+
+    /**
+     * $value with up to $decimals decimals, separated like a NumberColumn's (the `number.*_separator` config, or
+     * else the app locale's when the intl extension is there).
+     */
+    protected static function formatDecimal(float $value, int $decimals): string
+    {
+        // round() keeps the sign of a tiny negative number: -0.001 would show as "-0".
+        $value = round($value, $decimals) == 0 ? 0.0 : $value;
+        $decimalSeparator = config('datatable.number.decimal_separator');
+        $thousandsSeparator = config('datatable.number.thousands_separator');
+
+        if (OptionalDependency::isAvailable(NumberFormatter::class)) {
+            $formatter = new NumberFormatter(app()->getLocale(), NumberFormatter::DECIMAL);
+            $formatter->setAttribute(NumberFormatter::MAX_FRACTION_DIGITS, $decimals);
+
+            if ($decimalSeparator !== null) {
+                $formatter->setSymbol(NumberFormatter::DECIMAL_SEPARATOR_SYMBOL, (string) $decimalSeparator);
+            }
+
+            if ($thousandsSeparator !== null) {
+                $formatter->setSymbol(NumberFormatter::GROUPING_SEPARATOR_SYMBOL, (string) $thousandsSeparator);
+            }
+
+            return (string) $formatter->format($value);
+        }
+
+        $fraction = rtrim(explode('.', number_format(abs($value), $decimals, '.', ''))[1] ?? '', '0');
+
+        return number_format($value, strlen($fraction), (string) ($decimalSeparator ?? '.'), (string) ($thousandsSeparator ?? ','));
     }
 
     /**

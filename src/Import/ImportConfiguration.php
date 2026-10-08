@@ -4,6 +4,9 @@ namespace Datalogix\DataTable\Import;
 
 use Closure;
 use Datalogix\DataTable\Columns\Column;
+use Datalogix\DataTable\Columns\DateColumn;
+use Datalogix\DataTable\Columns\NumberColumn;
+use Datalogix\DataTable\Support\CsvDialect;
 use Datalogix\DataTable\Support\RelationPath;
 
 class ImportConfiguration
@@ -232,6 +235,8 @@ class ImportConfiguration
                 $field->label($column->getLabel());
             }
 
+            $field->castFromColumn(self::columnCaster($column));
+
             $fields[$name] = $field;
         }
 
@@ -242,6 +247,19 @@ class ImportConfiguration
         }
 
         return $fields;
+    }
+
+    /**
+     * How a value of the column's own export is read back: a date-time in the display timezone goes back to the
+     * app's, a decimal comma (a CSV for Excel in pt_BR) becomes a point.
+     */
+    protected static function columnCaster(Column $column): ?Closure
+    {
+        return match (true) {
+            $column instanceof DateColumn => $column->importValue(...),
+            $column instanceof NumberColumn => CsvDialect::decimalPoint(...),
+            default => null,
+        };
     }
 
     public function strategy(): UpsertStrategy

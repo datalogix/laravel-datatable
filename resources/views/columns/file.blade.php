@@ -1,7 +1,7 @@
 @if ($files = $column->files($value))
     <div class="flex flex-col gap-1">
         @foreach ($files as $file)
-            @if (($url = $column->resolveUrl($file)) !== null)
+            @if (($url = $column->resolveUrl($file, $row)) !== null)
                 <tk:link
                     :href="$url"
                     target="_blank"

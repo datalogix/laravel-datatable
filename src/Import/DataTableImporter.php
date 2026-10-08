@@ -35,6 +35,11 @@ class DataTableImporter
      */
     protected array $uniqueIndexes = [];
 
+    /**
+     * Whether the table has a unique index on an expression (lower(email)): its values can't be compared here.
+     */
+    protected bool $hasExpressionUniqueIndex = false;
+
     public function run(
         DataTableBuilder $builder,
         ImportConfiguration $config,
@@ -47,6 +52,7 @@ class DataTableImporter
         $this->saveFailureReported = false;
         $this->fields = [];
         $this->uniqueIndexes = [];
+        $this->hasExpressionUniqueIndex = false;
 
         if ($mapping->mappedFields() === []) {
             throw new LogicException('No file columns are mapped to an importable field.');
@@ -194,15 +200,13 @@ class DataTableImporter
     }
 
     /**
-     * What fillUsing() set rather than the file: the attributes it added, and those it gave another value.
+     * What fillUsing() added to the row: it comes from the code, not the file. A value it changes for one of the
+     * file's fields is filled like the file's own: a fillUsing() that trims every value must not open the model's
+     * guarded attributes to the file. A value to force whatever the file says is left out of the fields (except()).
      */
     protected function forced(array $row, array $castRow): array
     {
-        return array_filter(
-            $row,
-            static fn (mixed $value, string|int $key): bool => ! array_key_exists($key, $castRow) || $castRow[$key] !== $value,
-            ARRAY_FILTER_USE_BOTH,
-        );
+        return array_diff_key($row, $castRow);
     }
 
     /**
@@ -255,16 +259,22 @@ class DataTableImporter
             $row = $item['row'];
 
             if ($byPrimaryKey && blank($row[$primaryKey] ?? null)) {
-                unset($row[$primaryKey]);
+                unset($row[$primaryKey], $item['forced'][$primaryKey]);
                 $inserts[] = ['item' => $item, 'row' => $row];
 
                 continue;
             }
 
-            $unique = array_intersect_key($row, array_flip($upsertKeys));
-
-            if (count($unique) !== count($upsertKeys)) {
+            if (count(array_intersect_key($row, array_flip($upsertKeys))) !== count($upsertKeys)) {
                 return $items;
+            }
+
+            try {
+                $unique = $this->storedKeys($model, $row, $item['forced'], $upsertKeys);
+            } catch (Throwable $exception) {
+                $errors[] = $this->saveError($item['line'], $item['raw'], $exception);
+
+                continue;
             }
 
             if ($this->hasBlankKey($unique)) {
@@ -273,7 +283,7 @@ class DataTableImporter
                 continue;
             }
 
-            $candidates[] = ['item' => $item, 'row' => $row, 'tuple' => $this->tuple($unique, $upsertKeys)];
+            $candidates[] = ['item' => $item, 'row' => $row, 'unique' => $unique, 'tuple' => $this->tuple($unique, $upsertKeys)];
         }
 
         $tuples = array_column($candidates, 'tuple');
@@ -407,7 +417,7 @@ class DataTableImporter
 
         $query->where(function (Builder $query) use ($candidates, $columns, $keys): void {
             foreach ($candidates as $candidate) {
-                $query->orWhere(array_combine($columns, array_map(fn (string $key) => $candidate['row'][$key], $keys)));
+                $query->orWhere(array_combine($columns, array_map(fn (string $key) => $candidate['unique'][$key], $keys)));
             }
         });
 
@@ -424,13 +434,24 @@ class DataTableImporter
     /**
      * The tuples of the $upserts that share another unique index's value with a record of another key. Values
      * are compared case and space insensitively, as a collation may; a record the database matched in some
-     * other way (accents...) can't be told apart, so every row checked on that index is left to save().
+     * other way (accents...) can't be told apart, so every row checked on that index is left to save(). Only
+     * MySQL needs it: ON CONFLICT (Postgres, SQLite) targets the upsert keys, and a row colliding on another
+     * index fails the statement instead. An index on an expression can't be compared at all: every row is left
+     * to save() then.
      *
      * @param  array<int, array{row: array, tuple: string}>  $upserts
      * @return array<string, true>
      */
     protected function otherUniqueConflicts(Model $model, array $upserts, array $upsertKeys): array
     {
+        if ($upserts === [] || ! in_array($model->getConnection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+            return [];
+        }
+
+        if ($this->hasExpressionUniqueIndex) {
+            return array_fill_keys(array_column($upserts, 'tuple'), true);
+        }
+
         $conflicting = [];
         $normalizedKeys = $this->normalizedColumns($upsertKeys);
 
@@ -496,8 +517,8 @@ class DataTableImporter
 
     /**
      * What a fast upsert writes for $row: what the model would save, filled (only its fillable attributes, but
-     * all of what fillUsing() forced) and through its casts and mutators, with the upsert keys as the file has
-     * them. A record updated gets none of the model's default attributes: they are no value of the file's.
+     * all of what fillUsing() forced) and through its casts and mutators, the upsert keys included. A record
+     * updated gets none of the model's default attributes: they are no value of the file's.
      */
     protected function fastAttributes(Model $model, array $row, array $forced, array $upsertKeys, bool $forInsert): array
     {
@@ -509,7 +530,24 @@ class DataTableImporter
 
         $record->fill(array_diff_key($row, $forced))->forceFill($forced);
 
-        return [...$record->getAttributes(), ...array_intersect_key($row, array_flip($upsertKeys))];
+        return [...$record->getAttributes(), ...$this->storedKeys($model, $row, $forced, $upsertKeys)];
+    }
+
+    /**
+     * The upsert keys of $row as the model stores them (a mutator lowercasing an email...), so a record is looked
+     * up by the value it was saved with. A key the model won't fill (the primary key, say) is taken as it is.
+     */
+    protected function storedKeys(Model $model, array $row, array $forced, array $upsertKeys): array
+    {
+        $keys = array_flip($upsertKeys);
+        $record = $model->newInstance()->setRawAttributes([]);
+
+        $record->fill(array_intersect_key(array_diff_key($row, $forced), $keys))->forceFill(array_intersect_key($forced, $keys));
+
+        $stored = array_intersect_key($record->getAttributes(), $keys);
+
+        // In the order of $upsertKeys, as tuple() and the lookups expect.
+        return array_merge(array_intersect_key($keys, $row), array_intersect_key($row, $keys), $stored);
     }
 
     protected function sameColumns(array $rows): bool
@@ -526,11 +564,35 @@ class DataTableImporter
      */
     protected function uniqueIndexes(Model $model): array
     {
-        return collect($model->getConnection()->getSchemaBuilder()->getIndexes($model->getTable()))
-            ->filter(fn (array $index): bool => ($index['unique'] || $index['primary']) && ! $this->isPartialIndex($model, $index['name']))
-            ->map(fn (array $index): array => $index['columns'])
-            ->values()
-            ->all();
+        $indexes = collect($model->getConnection()->getSchemaBuilder()->getIndexes($model->getTable()))
+            ->filter(fn (array $index): bool => ($index['unique'] || $index['primary']) && ! $this->isPartialIndex($model, $index['name']));
+
+        [$expressions, $indexes] = $indexes->partition(fn (array $index): bool => $index['columns'] === [] || $this->isExpressionIndex($model, $index['name']));
+
+        $this->hasExpressionUniqueIndex = $expressions->isNotEmpty();
+
+        return $indexes->map(fn (array $index): array => $index['columns'])->values()->all();
+    }
+
+    /**
+     * Whether an index covers an expression (lower(email)), which getIndexes() leaves out of its columns.
+     */
+    protected function isExpressionIndex(Model $model, string $index): bool
+    {
+        $connection = $model->getConnection();
+        $table = $connection->getTablePrefix().Str::afterLast($model->getTable(), '.');
+
+        try {
+            return (bool) match ($connection->getDriverName()) {
+                'pgsql' => $connection->scalar('select i.indexprs is not null from pg_index i join pg_class ic on ic.oid = i.indexrelid join pg_class tc on tc.oid = i.indrelid where lower(ic.relname) = lower(?) and tc.relname = ?', [$index, $table]),
+                'sqlite' => $connection->scalar('select count(*) from pragma_index_xinfo(?) where cid = -2', [$index]),
+                'mysql' => $connection->scalar('select count(*) from information_schema.statistics where table_schema = database() and table_name = ? and index_name = ? and expression is not null', [$table, $index]),
+                default => false,
+            };
+        } catch (Throwable) {
+            // MariaDB has no functional indexes (nor that column).
+            return false;
+        }
     }
 
     protected function isPartialIndex(Model $model, string $index): bool
@@ -617,11 +679,11 @@ class DataTableImporter
             return false;
         }
 
-        $unique = array_intersect_key($row, array_flip($upsertKeys));
-
-        if (count($unique) !== count($upsertKeys)) {
+        if (count(array_intersect_key($row, array_flip($upsertKeys))) !== count($upsertKeys)) {
             throw new LogicException('The configured upsert key(s) ['.implode(', ', $upsertKeys).'] were not present in this row after column mapping.');
         }
+
+        $unique = $this->storedKeys($model, $row, $forced, $upsertKeys);
 
         if ($this->hasBlankKey($unique)) {
             $this->create($model, $config, $row, $forced, $upsertKeys);

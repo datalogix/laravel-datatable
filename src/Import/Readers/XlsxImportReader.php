@@ -76,15 +76,17 @@ class XlsxImportReader implements ImportReader
     }
 
     /**
-     * A date or time cell comes back as an object; turned into the same kind of string a CSV has, so
-     * validation rules, castUsing() and the error report see one shape whatever the file type.
+     * Every cell as the string a CSV has for it (a number, a boolean, a date or time cell), so validation rules,
+     * castUsing() and the error report see one shape whatever the file type: a "string" rule passes for 7 in both.
      */
-    protected function plainValue(mixed $value): mixed
+    protected function plainValue(mixed $value): ?string
     {
         return match (true) {
+            $value === null => null,
             $value instanceof DateTimeInterface => $value->format($value->format('H:i:s') === '00:00:00' ? 'Y-m-d' : 'Y-m-d H:i:s'),
             $value instanceof DateInterval => $value->format('%H:%I:%S'),
-            default => $value,
+            is_bool($value) => $value ? '1' : '0',
+            default => (string) $value,
         };
     }
 

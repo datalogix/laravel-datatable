@@ -3,9 +3,12 @@
 namespace Datalogix\DataTable\Tests\Unit\Actions;
 
 use Datalogix\DataTable\Actions\Action;
+use Datalogix\DataTable\Tests\Fixtures\Author;
+use Datalogix\DataTable\Tests\Fixtures\Company;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 use LogicException;
 
 class ActionTest extends TestCase
@@ -277,6 +280,25 @@ class ActionTest extends TestCase
         $this->assertSame(route('authors.show', 5), $action->generateRoute($post));
         $this->assertNull($action->generateRoute((new Post)->setRelation('author', null)));
         $this->assertSame(route('authors.show', 3), $action->generateRoute(new \ArrayObject(['author' => ['id' => 3]])));
+    }
+
+    public function test_a_dotted_route_parameter_loads_a_relation_that_isnt_loaded_yet(): void
+    {
+        $this->registerNamedRoute('/companies/{company}', 'companies.show');
+
+        Schema::create('companies', fn ($table) => $table->id());
+        Schema::create('authors', function ($table) {
+            $table->id();
+            $table->foreignId('company_id')->nullable();
+        });
+
+        $company = Company::create();
+        $author = Author::create(['company_id' => $company->id]);
+
+        $action = Action::make('company')->route('companies.show', ['company' => 'company.id']);
+
+        $this->assertSame(route('companies.show', $company->id), $action->generateRoute($author->fresh()));
+        $this->assertNull($action->generateRoute(Author::create()->fresh()));
     }
 
     public function test_an_icon_can_be_taken_off(): void

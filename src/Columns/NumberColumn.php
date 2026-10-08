@@ -62,7 +62,53 @@ class NumberColumn extends Column
             return is_scalar($value) ? e($value) : '';
         }
 
+        // A number longer than a float holds (an 18-digit id, a NUMERIC(30, 10)) is shown from its own digits.
+        if (is_string($value) && preg_match('/^[+-]?\d+(\.\d*)?$/', trim($value)) && strlen(trim(str_replace(['+', '-', '.'], '', trim($value)), '0')) > 15) {
+            return e($this->prefix.$this->formatDigits(trim($value)).$this->suffix);
+        }
+
         return e($this->prefix.$this->formatNumber((float) $value).$this->suffix);
+    }
+
+    protected function renderSummary(mixed $value): string
+    {
+        return $this->render($value);
+    }
+
+    /**
+     * A number written in digits, separated like formatNumber() would without losing any of them: its decimals
+     * cut to decimals() when set.
+     */
+    protected function formatDigits(string $value): string
+    {
+        preg_match('/^([+-]?)(\d+)(?:\.(\d*))?$/', $value, $matches);
+
+        [$decimalSeparator, $thousandsSeparator] = $this->separators();
+        $fraction = $this->decimals === null
+            ? rtrim($matches[3] ?? '', '0')
+            : substr(str_pad($matches[3] ?? '', $this->decimals, '0'), 0, $this->decimals);
+        $number = ($matches[1] === '-' ? '-' : '')
+            .strrev(implode($thousandsSeparator, str_split(strrev(ltrim($matches[2], '0') ?: '0'), 3)))
+            .($fraction !== '' ? $decimalSeparator.$fraction : '');
+
+        return $this->currency !== null ? "{$this->currency} {$number}" : $number;
+    }
+
+    /**
+     * @return array{0: string, 1: string} The decimal and the thousands separator.
+     */
+    protected function separators(): array
+    {
+        $decimalSeparator = config('datatable.number.decimal_separator');
+        $thousandsSeparator = config('datatable.number.thousands_separator');
+
+        if (OptionalDependency::isAvailable(NumberFormatter::class)) {
+            $formatter = new NumberFormatter(app()->getLocale(), NumberFormatter::DECIMAL);
+            $decimalSeparator ??= $formatter->getSymbol(NumberFormatter::DECIMAL_SEPARATOR_SYMBOL);
+            $thousandsSeparator ??= $formatter->getSymbol(NumberFormatter::GROUPING_SEPARATOR_SYMBOL);
+        }
+
+        return [(string) ($decimalSeparator ?? '.'), (string) ($thousandsSeparator ?? ',')];
     }
 
     /**
@@ -71,6 +117,11 @@ class NumberColumn extends Column
      */
     protected function formatNumber(float $value): string
     {
+        // A tiny negative number rounds to zero, which would show as "-0" or "-0,00".
+        if (round($value, $this->decimals ?? ($this->currency !== null ? 2 : 3)) == 0) {
+            $value = 0.0;
+        }
+
         $decimalSeparator = config('datatable.number.decimal_separator');
         $thousandsSeparator = config('datatable.number.thousands_separator');
 

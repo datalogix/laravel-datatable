@@ -2,6 +2,8 @@
 
 namespace Datalogix\DataTable\Livewire\Concerns;
 
+use Illuminate\Support\Arr;
+
 trait InteractsWithDataTableFilters
 {
     public ?array $filters = null;
@@ -26,10 +28,18 @@ trait InteractsWithDataTableFilters
 
     protected function syncFiltersFromState(?string $name = null): void
     {
-        $value = data_get($this->dataTableStates, $name ? "{$name}.filters" : 'filters', null);
+        $state = data_get($this->dataTableStates, $name ? "{$name}.filters" : 'filters', null);
 
-        // A cleared filter ('', [] or a range with empty ends) stays in the state, but has nothing to say in the URL.
-        $value = is_array($value) ? $this->withoutBlankDataTableFilters($value) : $value;
+        // A cleared filter ('', [] or a range with empty ends) stays in the state, but has nothing to say in the URL...
+        $value = is_array($state) ? $this->withoutBlankDataTableFilters($state) : $state;
+
+        // ...unless it has a default, which a reload or a shared link would otherwise bring back.
+        foreach (is_array($state) ? $this->dataTableFilterDefaults[$name ?: ''] ?? [] : [] as $filter) {
+            if (Arr::has($state, $filter) && ! Arr::has($value, $filter)) {
+                $emptied = Arr::get($state, $filter);
+                data_set($value, $filter, $emptied === [] ? '' : $emptied);
+            }
+        }
 
         if (blank($value)) {
             if ($name && is_array($this->filters)) {

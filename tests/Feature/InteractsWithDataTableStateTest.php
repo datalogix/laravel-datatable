@@ -24,10 +24,25 @@ class InteractsWithDataTableStateTest extends TestCase
         $test->assertSet('search', 'hello');
         $test->assertSet('perPage', 30);
         $test->assertSet('filters', ['slug' => ['a']]);
-        // page is forced back to 1 because search/perPage/filters replacements
-        // each reset the (bare) page as part of the same bulk update; the URL drops a first page.
-        $test->assertSet('dataTableStates.page', 1);
-        $test->assertSet('page', null);
+        // A page that comes along with the rest is the page: the other fields don't reset it.
+        $test->assertSet('dataTableStates.page', 4);
+        $test->assertSet('page', 4);
+    }
+
+    public function test_replacing_the_whole_state_without_a_page_starts_over_from_the_first_one(): void
+    {
+        Livewire::test(PostsTable::class)
+            ->set('dataTableStates.page', 3)
+            ->set('dataTableStates', ['search' => 'hello', 'perPage' => 30, 'filters' => []])
+            ->assertSet('dataTableStates.page', 1)
+            ->assertSet('page', null);
+    }
+
+    public function test_setting_the_sorts_through_the_state_syncs_the_query_string(): void
+    {
+        Livewire::test(PostsTable::class)
+            ->set('dataTableStates.posts.sorts', ['title' => 'desc'])
+            ->assertSet('sort', ['posts' => 'title~desc']);
     }
 
     public function test_replacing_a_named_tables_whole_state_syncs_its_query_string_properties(): void

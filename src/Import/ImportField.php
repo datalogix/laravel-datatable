@@ -13,6 +13,8 @@ class ImportField
 
     protected ?Closure $caster = null;
 
+    protected ?Closure $columnCaster = null;
+
     protected ?string $label = null;
 
     protected function __construct(protected string $name) {}
@@ -46,6 +48,18 @@ class ImportField
     public function castUsing(Closure $caster): static
     {
         $this->caster = $caster;
+
+        return $this;
+    }
+
+    /**
+     * How the column the field comes from reads a value back (see ImportConfiguration); castUsing() replaces it.
+     *
+     * @internal
+     */
+    public function castFromColumn(?Closure $caster): static
+    {
+        $this->columnCaster = $caster;
 
         return $this;
     }
@@ -84,6 +98,8 @@ class ImportField
             return ($this->caster)($rawValue);
         }
 
-        return $rawValue === '' ? null : $rawValue;
+        $value = $rawValue === '' ? null : $rawValue;
+
+        return $value !== null && $this->columnCaster ? ($this->columnCaster)($value) : $value;
     }
 }

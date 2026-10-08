@@ -55,6 +55,39 @@ class InteractsWithDataTableImportTest extends TestCase
             ->assertSet('dataTableImportHeader', ['Id', 'Title']);
     }
 
+    public function test_a_csv_file_read_as_plain_text_is_accepted(): void
+    {
+        // What finfo calls a CSV separated by ";" with a BOM: the file this package exports for pt_BR.
+        $file = File::createWithContent('export.csv', "\xEF\xBB\xBFtitle;slug\nHello;hello\n")->mimeType('text/plain');
+
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', $file)
+            ->call('prepareDataTableImport', 'posts')
+            ->assertHasNoErrors()
+            ->assertSet('dataTableImportHeader', ['title', 'slug']);
+    }
+
+    public function test_a_file_named_like_a_csv_but_holding_something_else_is_refused(): void
+    {
+        $file = File::createWithContent('photo.csv', 'not really')->mimeType('image/png');
+
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', $file)
+            ->call('prepareDataTableImport', 'posts')
+            ->assertHasErrors('dataTableImportFile');
+    }
+
+    public function test_the_translated_header_an_export_writes_is_matched_back_to_its_field(): void
+    {
+        Lang::addLines(['*.Título' => 'Título do post'], 'pt_BR');
+        app()->setLocale('pt_BR');
+
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', File::createWithContent('posts.csv', "Título do post\nHello\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->assertSet('dataTableImportMapping', ['title']);
+    }
+
     public function test_an_empty_csv_file_is_reported_under_the_file_field(): void
     {
         Livewire::test(PostsTable::class)

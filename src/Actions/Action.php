@@ -162,8 +162,9 @@ class Action extends BaseAction
         [$first, $rest] = array_pad(explode('.', $name, 2), 2, null);
 
         $has = match (true) {
+            // A relation not loaded yet is still row data: data_get() loads it (eager load it to save a query a row).
             $row instanceof Model => array_key_exists($first, $row->getAttributes()) || $row->relationLoaded($first)
-                || $row->hasGetMutator($first) || $row->hasAttributeMutator($first),
+                || $row->hasGetMutator($first) || $row->hasAttributeMutator($first) || $row->isRelation($first),
             is_array($row) => array_key_exists($first, $row),
             $row instanceof ArrayAccess => $row->offsetExists($first),
             is_object($row) => property_exists($row, $first) || isset($row->{$first}),

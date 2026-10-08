@@ -2,10 +2,10 @@
 
 namespace Datalogix\DataTable\Filters;
 
+use Datalogix\DataTable\Support\ColumnType;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
-use Throwable;
 
 /**
  * Rows from one day to another, both included: on a date-time column, the whole of the last day counts.
@@ -15,11 +15,6 @@ class DateRangeFilter extends RangeFilter
     protected ?string $timezone = null;
 
     protected ?bool $dateOnly = null;
-
-    /**
-     * @var array<string, bool>
-     */
-    protected static array $columnIsDate = [];
 
     /**
      * The days are the user's, in this timezone (the `date.timezone` config by default, like a DateColumn shows
@@ -88,14 +83,7 @@ class DateRangeFilter extends RangeFilter
         }
 
         // Without a cast, the column's own type: a DATE column matched as a date-time would lose the first day.
-        $table = Str::contains($column, '.') ? Str::beforeLast($column, '.') : $model->getTable();
-        $key = $model->getConnectionName().'|'.$table.'|'.Str::afterLast($column, '.');
-
-        try {
-            return static::$columnIsDate[$key] ??= strtolower($model->getConnection()->getSchemaBuilder()->getColumnType($table, Str::afterLast($column, '.'))) === 'date';
-        } catch (Throwable) {
-            return static::$columnIsDate[$key] = false;
-        }
+        return ColumnType::of($query, $column) === 'date';
     }
 
     public function inputType(): string

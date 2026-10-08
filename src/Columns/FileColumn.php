@@ -67,7 +67,10 @@ class FileColumn extends Column
         ));
     }
 
-    public function resolveUrl(mixed $value): ?string
+    /**
+     * The link to one file. $row is the row it is on, for a subclass whose link depends on it.
+     */
+    public function resolveUrl(mixed $value, mixed $row = null): ?string
     {
         if (! is_string($value) || blank($value)) {
             return null;

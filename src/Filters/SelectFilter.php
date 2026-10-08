@@ -4,6 +4,7 @@ namespace Datalogix\DataTable\Filters;
 
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use UnitEnum;
 
@@ -32,16 +33,25 @@ class SelectFilter extends Filter
 
     /**
      * Takes what tallkit's select takes, read the way it reads them: value => label pairs, grouped ones, a
-     * Collection, an enum class or its cases (each one's value, and label() when it has one), or records (each one's
-     * id/value and name/label/title/text). Kept as the value => label pairs the select sends, so the values it can
-     * send are the ones that get through.
+     * Collection, an enum class or its cases (each one's value, and label() when it has one), a model class or a
+     * query (its records), or records (each one's id/value and name/label/title/text). Kept as the value => label
+     * pairs the select sends, so the values it can send are the ones that get through. A model class or a query
+     * is read once, when the table is built.
      *
-     * @param  array<array-key, mixed>|Collection<array-key, mixed>|class-string<UnitEnum>  $options
+     * @param  array<array-key, mixed>|Collection<array-key, mixed>|Builder|QueryBuilder|class-string<UnitEnum>|class-string<Model>  $options
      */
-    public function options(array|Collection|string $options): static
+    public function options(array|Collection|Builder|QueryBuilder|string $options): static
     {
         if (is_string($options)) {
-            $options = is_subclass_of($options, UnitEnum::class) ? $options::cases() : [$options];
+            $options = match (true) {
+                is_subclass_of($options, UnitEnum::class) => $options::cases(),
+                is_subclass_of($options, Model::class) => $options::query()->get(),
+                default => [$options],
+            };
+        }
+
+        if ($options instanceof Builder || $options instanceof QueryBuilder) {
+            $options = $options->get();
         }
 
         $options = $options instanceof Collection ? $options->all() : $options;

@@ -98,4 +98,13 @@ class ImportFieldTest extends TestCase
 
         $this->assertSame('title', $field->name());
     }
+
+    public function test_the_column_caster_reads_a_value_back_unless_cast_using_replaces_it(): void
+    {
+        $field = ImportField::make('price')->castFromColumn(fn ($value) => "read {$value}");
+
+        $this->assertSame('read 1', $field->cast('1'));
+        $this->assertNull($field->cast(''));
+        $this->assertSame('own 1', $field->castUsing(fn ($value) => "own {$value}")->cast('1'));
+    }
 }

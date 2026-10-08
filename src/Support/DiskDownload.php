@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Support\Facades\Storage;
 use LogicException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 class DiskDownload
 {
@@ -19,8 +20,9 @@ class DiskDownload
      * a local path, since the export/import disk may be remote (S3...), where path() is only the object key.
      *
      * $claim takes the file for this request once it could be opened (false: someone else took it, and the
-     * stream is closed again); a download the user doesn't get to the end of (the connection dropped) keeps the
-     * file and calls $unclaim, so that it can be asked for again.
+     * stream is closed again); a download the user doesn't get to the end of keeps the file and calls $unclaim,
+     * so that it can be asked for again. That is a stream that fails midway, or a connection PHP sees dropped:
+     * behind output buffering (PHP's, a proxy's) it may only see that once the file was handed over whole.
      *
      * @param  (Closure(): bool)|null  $claim
      */
@@ -55,8 +57,12 @@ class DiskDownload
 
                 try {
                     fpassthru($stream);
-                    fclose($stream);
+                } catch (Throwable $exception) {
+                    $unclaim && $unclaim();
+
+                    throw $exception;
                 } finally {
+                    is_resource($stream) && fclose($stream);
                     ignore_user_abort((bool) $ignoredAbort);
                 }
 

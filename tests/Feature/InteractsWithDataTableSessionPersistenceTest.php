@@ -11,8 +11,8 @@ use Livewire\Livewire;
 
 /**
  * The URL keeps sorts, page, per-page, search and filters bookmarkable and shareable; the session is an
- * extra layer under it, so a fresh visit with no query string of its own comes back the way the user left
- * it instead of resetting to defaults. The URL always wins when it carries a value of its own.
+ * extra layer under it, so a fresh visit that brings nothing of the table in its URL comes back the way the
+ * user left it instead of resetting to defaults. A URL that brings any of it is taken alone.
  *
  * What actually drives the table (the query, the rows, the page shown) is dataTableStates, resolved fresh
  * on every render — that's what these tests check. The URL-bound properties (page, filters, ...) are left

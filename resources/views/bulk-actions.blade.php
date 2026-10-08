@@ -54,7 +54,7 @@
                     // names: what lets wire:target below match this button's call alone.
                     $bulkArguments = Js::from($builder->key) . ', ' . Js::from($bulkAction->name());
                     $bulkSelection = "\$wire.\$set('dataTableBulkRecordKeys', selectedIds, false), \$wire.\$set('dataTableBulkAllMatching', allMatching, false), ";
-                    $runBulkAction = "({$bulkSelection}\$wire.runBulkAction({$bulkArguments}))" . ($bulkAction->keepsSelection() ? '' : '.then(resetSelection)');
+                    $runBulkAction = "({$bulkSelection}\$wire.runBulkAction({$bulkArguments}))" . ($bulkAction->keepsSelection() ? '' : '.then(() => resetSelection())');
                     $isDanger = Js::from(($bulkAction->attributes()['variant'] ?? null) === 'danger');
 
                     // Only a confirm()/authorize() closure needs the server to look at the selection first: a fixed

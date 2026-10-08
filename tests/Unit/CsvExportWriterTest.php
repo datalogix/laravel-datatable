@@ -117,4 +117,22 @@ class CsvExportWriterTest extends TestCase
         $this->assertSame(["'=Name", 'Total'], $rows[0]);
         $this->assertSame(["'=HYPERLINK(\"http://evil\")", '-12.5'], $rows[1]);
     }
+
+    public function test_numbers_are_written_with_a_decimal_comma_where_fields_are_split_by_a_semicolon(): void
+    {
+        $writer = new CsvExportWriter($path = $this->tempFile(), ';');
+        $writer->open();
+        $writer->writeHeader(['Price', 'Stock']);
+        $writer->writeRow([-1234.5, 7]);
+        $writer->close();
+
+        $this->assertSame(CsvDialect::BOM."Price;Stock\n-1234,5;7\n", file_get_contents($path));
+
+        $writer = new CsvExportWriter($path, ',');
+        $writer->open();
+        $writer->writeRow([1234.5]);
+        $writer->close();
+
+        $this->assertSame(CsvDialect::BOM."1234.5\n", file_get_contents($path));
+    }
 }

@@ -4,8 +4,11 @@ namespace Datalogix\DataTable\Tests\Feature;
 
 use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\UnableToRetrieveMetadata;
+use Mockery;
 
 class PruneDataTableFilesTest extends TestCase
 {
@@ -158,5 +161,20 @@ class PruneDataTableFilesTest extends TestCase
         $this->artisan('datatable:prune-files')->assertSuccessful();
 
         Storage::disk('local')->assertExists('datatable-imports/queued-long.csv');
+    }
+
+    public function test_a_file_gone_while_the_directory_is_walked_does_not_stop_the_prune(): void
+    {
+        $disk = Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('exists')->with('datatable-exports')->andReturnTrue();
+        $disk->shouldReceive('files')->with('datatable-exports')->andReturn(['datatable-exports/gone.csv', 'datatable-exports/old.csv']);
+        $disk->shouldReceive('lastModified')->with('datatable-exports/gone.csv')->andThrow(UnableToRetrieveMetadata::lastModified('datatable-exports/gone.csv'));
+        $disk->shouldReceive('exists')->with('datatable-exports/gone.csv')->andReturnFalse();
+        $disk->shouldReceive('lastModified')->with('datatable-exports/old.csv')->andReturn(now()->subDay()->getTimestamp());
+        $disk->shouldReceive('delete')->once()->with('datatable-exports/old.csv')->andReturnTrue();
+        $disk->shouldReceive('exists')->with('datatable-imports')->andReturnFalse();
+        Storage::set('local', $disk);
+
+        $this->artisan('datatable:prune-files')->assertSuccessful();
     }
 }

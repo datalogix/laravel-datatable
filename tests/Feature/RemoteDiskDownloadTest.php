@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use LogicException;
 use Mockery;
+use RuntimeException;
 
 /**
  * On a remote disk (S3...), path() is only the object key, not a file this server can open. These use a
@@ -139,5 +140,63 @@ class RemoteDiskDownloadTest extends TestCase
         $this->expectExceptionMessage('was handed out already');
 
         DiskDownload::once('remote', 'report.csv', 'report.csv', claim: fn () => false);
+    }
+
+    public function test_a_stream_that_fails_midway_keeps_the_file_and_gives_it_back(): void
+    {
+        stream_wrapper_register('datatable-failing', FailingStream::class);
+
+        try {
+            $disk = Mockery::mock(Filesystem::class);
+            $disk->shouldReceive('exists')->andReturnTrue();
+            $disk->shouldReceive('readStream')->andReturn(fopen('datatable-failing://x', 'r'));
+            $disk->shouldNotReceive('delete');
+            Storage::set('failing', $disk);
+
+            $unclaimed = false;
+            $response = DiskDownload::once('failing', 'report.csv', 'report.csv', claim: fn () => true, unclaim: function () use (&$unclaimed) {
+                $unclaimed = true;
+            });
+
+            ob_start();
+
+            try {
+                $response->sendContent();
+                $this->fail('The stream was expected to fail.');
+            } catch (RuntimeException) {
+                // As the stream threw.
+            } finally {
+                ob_end_clean();
+            }
+
+            $this->assertTrue($unclaimed);
+        } finally {
+            stream_wrapper_unregister('datatable-failing');
+        }
+    }
+}
+
+class FailingStream
+{
+    public $context;
+
+    public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool
+    {
+        return true;
+    }
+
+    public function stream_read(int $count): string|false
+    {
+        throw new RuntimeException('The disk went away.');
+    }
+
+    public function stream_eof(): bool
+    {
+        return false;
+    }
+
+    public function stream_stat(): array
+    {
+        return [];
     }
 }

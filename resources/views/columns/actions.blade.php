@@ -42,16 +42,19 @@ $actionClickAttributes = function ($action) use ($builder, $row, $recordKey, $ac
         return [];
     }
 
-    // Once confirmed, the link goes where its own click would have: a new tab for target="_blank", a page load for a
-    // file or another site, wire:navigate only where tk:element put it.
-    $follow = "((el) => el.target === '_blank' ? window.open(el.href, '_blank', 'noopener') : (el.hasAttribute('wire:navigate') && el.origin === window.location.origin ? Livewire.navigate(el.href) : window.location.assign(el.href)))(\$el)";
+    // Once confirmed, the link goes where tk:element would have sent it: a new tab for target="_blank", a page load
+    // for a file or another site, Livewire.navigate otherwise. It gets no wire:navigate of its own (navigate: false),
+    // which Livewire runs on mousedown, before this click could ask anything.
+    $navigable = ($action->attributes()['target'] ?? null) !== '_blank'
+        && ! preg_match('/\.(?!html?$|php$)[a-z0-9]{2,5}$/i', (string) parse_url((string) $href, PHP_URL_PATH));
+    $follow = "((el) => el.target === '_blank' ? window.open(el.href, '_blank', 'noopener') : (" . Js::from($navigable) . " && el.origin === window.location.origin ? Livewire.navigate(el.href) : window.location.assign(el.href)))(\$el)";
 
     $onClick = $href
         ? 'askConfirm(' . Js::from($confirmMessage) . ", () => {$follow}, " . Js::from($isDanger) . ')'
         : 'askConfirm(' . Js::from($confirmMessage) . ", () => \$wire.{$runCall}, " . Js::from($isDanger) . ')';
 
     // A confirmed href navigates instead of calling the wire method, so it has no request to scope to.
-    return ($href ? [] : $wireTarget) + [$href ? 'x-on:click.prevent' : 'x-on:click' => $onClick];
+    return ($href ? ['navigate' => false] : $wireTarget) + [$href ? 'x-on:click.prevent' : 'x-on:click' => $onClick];
 };
 
 @endphp

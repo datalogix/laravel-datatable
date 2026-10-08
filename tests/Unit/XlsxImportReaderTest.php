@@ -266,4 +266,14 @@ class XlsxImportReaderTest extends TestCase
         $this->assertSame(['Name'], $reader->header());
         $this->assertSame([3 => ['Name' => 'ann'], 6 => ['Name' => 'bob']], $chunk);
     }
+
+    public function test_number_and_boolean_cells_come_back_as_the_strings_a_csv_has(): void
+    {
+        $reader = new XlsxImportReader($this->makeXlsx([
+            ['Code', 'Price', 'Active', 'Empty'],
+            [7, 12.5, true, null],
+        ]));
+
+        $this->assertSame(['Code' => '7', 'Price' => '12.5', 'Active' => '1', 'Empty' => ''], $this->chunks($reader, 10)[0][0]);
+    }
 }

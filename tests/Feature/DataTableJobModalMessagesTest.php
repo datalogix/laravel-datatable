@@ -136,6 +136,6 @@ class DataTableJobModalMessagesTest extends TestCase
 
         $this->assertStringContainsString("\$wire.cancelDataTableImport('posts').then(() => \$dispatch('modal-close'", $html);
         $this->assertStringContainsString('wire:target="cancelDataTableImport(\'posts\')"', $html);
-        $this->assertStringContainsString('wire:poll.2s="refreshDataTableImportStatus(\'posts\')"', $html);
+        $this->assertStringContainsString('wire:poll.2s.visible="refreshDataTableImportStatus(\'posts\')"', $html);
     }
 }

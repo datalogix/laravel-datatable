@@ -232,4 +232,14 @@ class DataTableStatusStoreTest extends TestCase
         $this->assertTrue(DataTableStatusStore::looksAbandoned('export', 'export-dead', 'database', timeout: 600));
         $this->assertFalse(DataTableStatusStore::looksAbandoned('export', 'export-dead', 'database', timeout: 900));
     }
+
+    public function test_a_failed_job_status_is_not_overwritten_by_a_run_that_still_goes_on(): void
+    {
+        DataTableStatusStore::start('export', 'export-failed');
+        DataTableStatusStore::fail('export', 'export-failed');
+
+        $this->assertFalse(DataTableStatusStore::update('export', 'export-failed', ['processed' => 10]));
+        $this->assertFalse(DataTableStatusStore::finish('export', 'export-failed', ['path' => 'x.csv']));
+        $this->assertSame('failed', DataTableStatusStore::get('export', 'export-failed')['status']);
+    }
 }

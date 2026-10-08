@@ -5,6 +5,7 @@ namespace Datalogix\DataTable\Tests\Feature;
 use Datalogix\DataTable\Columns\BooleanColumn;
 use Datalogix\DataTable\Columns\DateColumn;
 use Datalogix\DataTable\Columns\NumberColumn;
+use Datalogix\DataTable\Columns\RatingColumn;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableServiceProvider;
@@ -75,6 +76,18 @@ class DataTableViewFeaturesTest extends TestCase
         $this->assertStringContainsString('Count:', $html);
         $this->assertSame('', NumberColumn::make('id')->formatSummary('sum', null));
         $this->assertSame('2', NumberColumn::make('id')->formatSummary('count', '2'));
+    }
+
+    public function test_a_sum_or_an_average_of_a_column_that_isnt_a_number_column_is_a_short_number(): void
+    {
+        config(['datatable.number' => ['decimal_separator' => ',', 'thousands_separator' => '.']]);
+
+        $this->assertSame('0,67', BooleanColumn::make('is_admin')->formatSummary('avg', 0.6666666666666666));
+        $this->assertSame('3,5', RatingColumn::make('stars')->formatSummary('avg', '3.5000'));
+        $this->assertSame('1.200', TextColumn::make('qty')->formatSummary('sum', 1200));
+        $this->assertSame('0', TextColumn::make('qty')->formatSummary('avg', -0.0001));
+        // min and max show a value the column has, as it shows it: "007" stays a code.
+        $this->assertSame('007', TextColumn::make('code')->formatSummary('min', '007'));
     }
 
     public function test_an_unknown_summary_or_a_relation_column_is_refused(): void

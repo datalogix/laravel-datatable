@@ -72,6 +72,32 @@ class NumberColumnTest extends TestCase
         });
     }
 
+    public function test_a_tiny_negative_number_shows_as_zero_without_a_sign(): void
+    {
+        config(['datatable.number' => ['decimal_separator' => ',', 'thousands_separator' => '.']]);
+
+        $this->assertSame('0', NumberColumn::make('amount')->build(['amount' => -0.0004]));
+        $this->assertSame('0,00', NumberColumn::make('amount')->decimals(2)->build(['amount' => -0.001]));
+
+        $this->withoutIntl(function () {
+            $this->assertSame('0', NumberColumn::make('amount')->build(['amount' => -0.0004]));
+            $this->assertSame('0,00', NumberColumn::make('amount')->decimals(2)->build(['amount' => -0.001]));
+        });
+    }
+
+    public function test_a_number_longer_than_a_float_holds_shows_every_digit(): void
+    {
+        config(['datatable.number' => ['decimal_separator' => ',', 'thousands_separator' => '.']]);
+
+        $this->assertSame('12.345.678.901.234.567.890', NumberColumn::make('id')->build(['id' => '12345678901234567890']));
+        $this->assertSame('-1.234.567.890.123.456,789', NumberColumn::make('n')->build(['n' => '-1234567890123456.7890']));
+        $this->assertSame('1.234.567.890.123.456,78', NumberColumn::make('n')->decimals(2)->build(['n' => '1234567890123456.789']));
+
+        $this->withoutIntl(function () {
+            $this->assertSame('12.345.678.901.234.567.890', NumberColumn::make('id')->build(['id' => '12345678901234567890']));
+        });
+    }
+
     public function test_without_intl_decimals_still_applies(): void
     {
         $this->withoutIntl(function () {

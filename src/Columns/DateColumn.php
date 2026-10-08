@@ -129,7 +129,8 @@ class DateColumn extends Column
 
     protected function render(mixed $value): string
     {
-        if (blank($value)) {
+        // MySQL's zero date is no date at all.
+        if (blank($value) || (is_string($value) && str_starts_with(trim($value), '0000-00-00'))) {
             return '';
         }
 
@@ -160,6 +161,26 @@ class DateColumn extends Column
         [$date, $dateOnly] = $date;
 
         return $date->format($dateOnly ? 'Y-m-d' : 'Y-m-d H:i:s');
+    }
+
+    /**
+     * A value of this column's export read back by an import: a date-time goes from the display timezone back to
+     * the app's, the one it is stored in, so a file exported and imported again doesn't move it. A date, or
+     * anything that isn't a date-time, is left as it is.
+     */
+    public function importValue(mixed $value): mixed
+    {
+        $timezone = $this->getTimezone();
+
+        if ($timezone === null || $this->dateOnly === true || ! is_string($value) || ! preg_match('/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/', trim($value))) {
+            return $value;
+        }
+
+        try {
+            return Carbon::parse(trim($value), $timezone)->setTimezone(config('app.timezone'))->format('Y-m-d H:i:s');
+        } catch (Throwable) {
+            return $value;
+        }
     }
 
     /**
@@ -200,8 +221,17 @@ class DateColumn extends Column
      */
     protected function localDate(mixed $value, mixed $row = null): ?array
     {
+        if (is_string($value) && str_starts_with(trim($value), '0000-00-00')) {
+            return null;
+        }
+
         try {
-            $date = $value instanceof DateTimeInterface ? Carbon::instance($value) : Carbon::parse($value);
+            $date = match (true) {
+                $value instanceof DateTimeInterface => Carbon::instance($value),
+                // A Unix timestamp, whether the driver hands it over as a number or as digits.
+                is_int($value) || (is_string($value) && preg_match('/^-?\d+$/', trim($value))) => Carbon::createFromTimestamp((int) $value, config('app.timezone')),
+                default => Carbon::parse($value),
+            };
         } catch (Throwable) {
             return null;
         }

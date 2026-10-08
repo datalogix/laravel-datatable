@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Tests\Unit;
 
+use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Filters\SelectFilter;
 use Datalogix\DataTable\Tests\Fixtures\Post;
@@ -51,6 +52,24 @@ class SelectFilterTest extends TestCase
 
         $this->assertSame([1 => 'Ada', 2 => 'Linus'], SelectFilter::make('author_id')->options($records)->getOptions());
         $this->assertSame([1 => 'Ada', 2 => 'Linus'], SelectFilter::make('author_id')->options(collect([1 => 'Ada', 2 => 'Linus']))->getOptions());
+    }
+
+    public function test_options_take_a_model_class_or_a_query_like_the_select_does(): void
+    {
+        $ada = Post::create(['title' => 'Ada']);
+        $linus = Post::create(['title' => 'Linus']);
+
+        $this->assertSame([$ada->id => 'Ada', $linus->id => 'Linus'], SelectFilter::make('post_id')->options(Post::class)->getOptions());
+        $this->assertSame([$linus->id => 'Linus'], SelectFilter::make('post_id')->options(Post::query()->where('title', 'Linus'))->getOptions());
+    }
+
+    public function test_a_columns_filterable_takes_an_enum_class_first(): void
+    {
+        $filter = TextColumn::make('status')->filterable(SelectFilterStatus::class)->filter();
+
+        $this->assertInstanceOf(SelectFilter::class, $filter);
+        $this->assertSame('status', $filter->name());
+        $this->assertSame(['draft' => 'Draft', 'published' => 'Published'], $filter->getOptions());
     }
 
     public function test_a_plain_list_still_sends_its_keys(): void

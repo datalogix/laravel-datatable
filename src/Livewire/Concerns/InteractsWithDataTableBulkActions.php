@@ -27,6 +27,7 @@ trait InteractsWithDataTableBulkActions
     {
         $recordKeys ??= $this->dataTableBulkRecordKeys;
         $allMatching ??= $this->dataTableBulkAllMatching;
+        $this->forgetDataTableBulkSelection();
 
         $builder = $this->resolveDataTableBuilder($key);
         $bulkAction = $builder->findBulkAction($actionName);
@@ -53,6 +54,7 @@ trait InteractsWithDataTableBulkActions
     {
         $recordKeys ??= $this->dataTableBulkRecordKeys;
         $allMatching ??= $this->dataTableBulkAllMatching;
+        $this->forgetDataTableBulkSelection();
 
         $builder = $this->resolveDataTableBuilder($key);
         $bulkAction = $builder->findBulkAction($actionName);
@@ -80,6 +82,15 @@ trait InteractsWithDataTableBulkActions
         }
 
         return $bulkAction->getConfirmMessage($records);
+    }
+
+    /**
+     * The bar sets the selection again before each call: kept, it would only ride along in every later request.
+     */
+    protected function forgetDataTableBulkSelection(): void
+    {
+        $this->dataTableBulkRecordKeys = [];
+        $this->dataTableBulkAllMatching = false;
     }
 
     protected function resolveBulkActionRecords(DataTableBuilder $builder, array $recordKeys, bool $allMatching): Collection

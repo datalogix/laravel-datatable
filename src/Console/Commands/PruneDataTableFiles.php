@@ -6,6 +6,8 @@ use Datalogix\DataTable\Support\DataTableStatusStore;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use League\Flysystem\UnableToDeleteFile;
+use League\Flysystem\UnableToRetrieveMetadata;
 
 class PruneDataTableFiles extends Command
 {
@@ -48,18 +50,23 @@ class PruneDataTableFiles extends Command
         $cutoff = now()->subSeconds($ttl)->getTimestamp();
 
         foreach ($storage->files($directory) as $file) {
-            if ($storage->lastModified($file) >= $cutoff) {
-                continue;
+            // A file can go while the directory is walked (downloaded, removed by its job): on to the next one.
+            try {
+                if ($storage->lastModified($file) >= $cutoff) {
+                    continue;
+                }
+
+                $id = Str::before(pathinfo($file, PATHINFO_FILENAME), '-errors');
+
+                // Kept while its job's status lives: still being written, waiting in the queue, or offered for download.
+                if (DataTableStatusStore::get($type, $id) !== null) {
+                    continue;
+                }
+
+                $storage->delete($file);
+            } catch (UnableToRetrieveMetadata|UnableToDeleteFile $exception) {
+                $storage->exists($file) && report($exception);
             }
-
-            $id = Str::before(pathinfo($file, PATHINFO_FILENAME), '-errors');
-
-            // Kept while its job's status lives: still being written, waiting in the queue, or offered for download.
-            if (DataTableStatusStore::get($type, $id) !== null) {
-                continue;
-            }
-
-            $storage->delete($file);
         }
     }
 }

@@ -30,6 +30,19 @@ class DataTableActionLinksTest extends TestCase
         $this->assertStringNotContainsString("Livewire.navigate('/invoices", $html);
     }
 
+    public function test_a_link_waiting_for_its_confirmation_gets_no_wire_navigate(): void
+    {
+        Post::create(['title' => 'A']);
+
+        ConfiguredActionsPostsTable::$actions = [Action::make('archive')->url('/posts/1/archive')->confirm('Archive?')];
+
+        $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
+
+        // Livewire runs wire:navigate on mousedown, before the click could ask: the confirmed callback navigates.
+        // (navigate: false itself is left out by the stub, which drops false attributes.)
+        $this->assertStringContainsString('(true && el.origin === window.location.origin ? Livewire.navigate(el.href)', $html);
+    }
+
     public function test_an_action_whose_route_is_not_registered_is_left_out(): void
     {
         config(['app.debug' => false]);

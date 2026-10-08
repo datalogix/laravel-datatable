@@ -74,6 +74,14 @@ class RelationColumnTest extends TestCase
         $this->assertSame(2, $column->remaining(['a', 'b', 'c', 'd']));
     }
 
+    public function test_a_max_below_one_shows_one(): void
+    {
+        $column = RelationColumn::make('tags')->max(-1);
+
+        $this->assertSame(['a'], $column->visibleItems(['a', 'b', 'c'])->all());
+        $this->assertSame(2, $column->remaining(['a', 'b', 'c']));
+    }
+
     public function test_remaining_is_zero_when_max_is_not_exceeded(): void
     {
         $column = RelationColumn::make('tags')->max(5);
