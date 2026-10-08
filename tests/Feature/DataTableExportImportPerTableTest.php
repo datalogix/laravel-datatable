@@ -31,14 +31,34 @@ class DataTableExportImportPerTableTest extends TestCase
         $this->assertTrue($component->hasDataTableExportJob($component->drafts()));
         $this->assertFalse($component->hasDataTableExportJob($component->published()));
 
-        $test->call('resetDataTableExport')->assertSet('dataTableExportTable', null);
+        $test->call('resetDataTableExport', 'drafts')->assertSet('dataTableExportJobs', []);
+    }
+
+    public function test_each_table_keeps_its_own_background_export(): void
+    {
+        Bus::fake();
+        Post::create(['title' => 'First']);
+
+        $test = Livewire::test(TwoExportableTables::class)
+            ->call('exportDataTable', 'drafts', 'csv')
+            ->call('exportDataTable', 'published', 'csv');
+        $component = $test->instance();
+
+        $this->assertTrue($component->hasDataTableExportJob($component->drafts()));
+        $this->assertTrue($component->hasDataTableExportJob($component->published()));
+        $this->assertNotSame($test->get('dataTableExportJobs.drafts.id'), $test->get('dataTableExportJobs.published.id'));
+
+        $test->call('resetDataTableExport', 'published');
+
+        $this->assertTrue($test->instance()->hasDataTableExportJob($component->drafts()));
+        $this->assertFalse($test->instance()->hasDataTableExportJob($component->published()));
     }
 
     public function test_the_table_of_an_export_cannot_be_set_by_the_client(): void
     {
         $this->expectException(CannotUpdateLockedPropertyException::class);
 
-        Livewire::test(TwoExportableTables::class)->set('dataTableExportTable', 'published');
+        Livewire::test(TwoExportableTables::class)->set('dataTableExportJobs.published', ['id' => 'someone-elses', 'status' => null]);
     }
 
     public function test_a_file_being_mapped_belongs_to_the_table_it_was_sent_to(): void
@@ -82,6 +102,30 @@ class DataTableExportImportPerTableTest extends TestCase
 
         $this->assertSame('upload', $test->instance()->dataTableImportStep($component->drafts()));
     }
+
+    public function test_a_file_prepared_for_another_table_keeps_the_running_import_of_the_first(): void
+    {
+        Bus::fake();
+
+        $test = Livewire::test(TwoExportableTables::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
+            ->call('prepareDataTableImport', 'drafts')
+            ->call('runDataTableImport', 'drafts');
+        $draftsImport = $test->get('dataTableImportJobs.drafts.id');
+
+        $test->call('openDataTableImport', 'published')
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nWorld\n"))
+            ->call('prepareDataTableImport', 'published')
+            ->assertSet('dataTableImportJobs.drafts.id', $draftsImport);
+        $component = $test->instance();
+
+        $this->assertSame('mapping', $component->dataTableImportStep($component->published()));
+        $this->assertSame('job', $component->dataTableImportStep($component->drafts()));
+
+        $test->call('runDataTableImport', 'published')->call('cancelDataTableImport', 'drafts');
+
+        $this->assertSame(['published'], array_keys($test->get('dataTableImportJobs')));
+    }
 }
 
 class TwoExportableTables extends Component
@@ -102,7 +146,7 @@ class TwoExportableTables extends Component
         return DataTableBuilder::make()
             ->for(Post::class)
             ->column(TextColumn::make('title'))
-            ->exportable()
+            ->exportable(fn ($config) => $config->async(1))
             ->importable();
     }
 

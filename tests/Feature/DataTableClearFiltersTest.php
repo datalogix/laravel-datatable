@@ -41,7 +41,7 @@ class DataTableClearFiltersTest extends TestCase
         Livewire::test(PostsTableWithFilterableColumn::class)
             ->set('dataTableStates.posts.filters.slug', 'hello')
             ->assertSeeHtml('tooltip="Clear filters"')
-            ->assertDontSeeHtml('wire:target="prepareDataTableExport"');
+            ->assertDontSeeHtml('wire:target="openDataTableExport');
     }
 
     public function test_clear_filters_puts_the_filter_page_and_per_page_back_to_their_defaults(): void
@@ -54,15 +54,10 @@ class DataTableClearFiltersTest extends TestCase
             ->assertSet('dataTableStates.posts.filters', [])
             ->assertSet('dataTableStates.posts.page', 1)
             ->assertSet('dataTableStates.posts.perPage', 15)
-            // filters clears to [] (blank -> data_forget, like every other clearing path in this trait),
-            // but page/perPage reset to an explicit 1/15 — 1 and 15 are real values, not "blank", to
-            // is_numeric()/blank() the same as calling pageNamedDataTableBy(key, 1) by hand. Necessary,
-            // not just how it happens to work: dataTableStates must stay non-empty after a reset, or the
-            // next resolveDataTableState() would see a "fresh" [] and pull the (not yet overwritten)
-            // stale session value right back in.
+            // The defaults are what the URL means without them, so the reset leaves none behind.
             ->assertSet('filters', [])
-            ->assertSet('page', ['posts' => 1])
-            ->assertSet('perPage', ['posts' => 15]);
+            ->assertSet('page', [])
+            ->assertSet('perPage', []);
     }
 
     public function test_clearing_filters_also_overwrites_the_stale_session_value_on_the_next_resolve(): void

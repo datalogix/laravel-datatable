@@ -17,7 +17,7 @@ class MultiplePostsTable extends Component
         return DataTableBuilder::make(name: 'first')
             ->for(Post::class)
             ->column(TextColumn::make('title')->sortable()->searchable())
-            ->column(TextColumn::make('slug')->filterable())
+            ->column(TextColumn::make('slug')->sortable())
             ->filter(SelectFilter::make('slug')->options(['first-slug' => 'First slug']))
             ->perPage(5)
             ->perPageOptions([5, 10, 15]);
@@ -28,7 +28,7 @@ class MultiplePostsTable extends Component
         return DataTableBuilder::make(name: 'second')
             ->for(Post::class)
             ->column(TextColumn::make('title')->sortable()->searchable())
-            ->column(TextColumn::make('slug')->filterable())
+            ->column(TextColumn::make('slug')->sortable())
             ->filter(SelectFilter::make('slug')->options(['second-slug' => 'Second slug']))
             ->perPage(5)
             ->perPageOptions([5, 10, 15]);

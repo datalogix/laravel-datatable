@@ -90,4 +90,68 @@ class XlsxExportWriterTest extends TestCase
         $this->assertFileExists($path);
         $this->assertSame([], $this->readRows($path));
     }
+
+    public function test_a_string_starting_with_an_equals_sign_is_written_as_text_not_as_a_formula(): void
+    {
+        $path = $this->tempFile();
+        $writer = new XlsxExportWriter($path);
+
+        $writer->open();
+        $writer->writeHeader(['=Name', 'Total']);
+        $writer->writeRow(['=HYPERLINK("http://evil","click")', 12.5]);
+        $writer->close();
+
+        $zip = new \ZipArchive;
+        $zip->open($path);
+        $sheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+
+        $this->assertStringNotContainsString('<f>', $sheet);
+        $this->assertSame(['=Name', 'Total'], $this->readRows($path)[0]);
+        $this->assertSame(['=HYPERLINK("http://evil","click")', 12.5], $this->readRows($path)[1]);
+    }
+
+    public function test_a_cell_longer_than_excel_holds_is_cut_to_its_limit_instead_of_failing_the_export(): void
+    {
+        $path = $this->tempFile();
+        $writer = new XlsxExportWriter($path);
+
+        $writer->open();
+        $writer->writeRow([str_repeat('a', XlsxExportWriter::MAX_CELL_LENGTH + 10)]);
+        $writer->close();
+
+        $this->assertSame(XlsxExportWriter::MAX_CELL_LENGTH, mb_strlen($this->readRows($path)[0][0]));
+    }
+
+    public function test_a_full_sheet_goes_on_in_a_new_one_that_starts_with_the_header_again(): void
+    {
+        $path = $this->tempFile();
+        $writer = new SmallSheetXlsxExportWriter($path);
+
+        $writer->open();
+        $writer->writeHeader(['Name']);
+
+        foreach (['A', 'B', 'C', 'D'] as $name) {
+            $writer->writeRow([$name]);
+        }
+
+        $writer->close();
+
+        $reader = new Reader;
+        $reader->open($path);
+        $sheets = [];
+
+        foreach ($reader->getSheetIterator() as $sheet) {
+            $sheets[] = array_map(fn ($row) => $row->toArray(), iterator_to_array($sheet->getRowIterator(), false));
+        }
+
+        $reader->close();
+
+        $this->assertSame([[['Name'], ['A'], ['B']], [['Name'], ['C'], ['D']]], $sheets);
+    }
+}
+
+class SmallSheetXlsxExportWriter extends XlsxExportWriter
+{
+    public const MAX_SHEET_ROWS = 3;
 }

@@ -147,13 +147,30 @@ class LocalPathTest extends TestCase
         @unlink($file);
     }
 
-    public function test_register_temporary_file_cleanup_removes_the_file_once_the_shutdown_callback_runs(): void
+    public function test_the_files_left_unreleased_are_removed_at_shutdown(): void
     {
-        // Forcing a real process shutdown mid-suite would kill the test run, so the
-        // namespaced register_shutdown_function() override in tests/Support/ runs
-        // the callback synchronously instead, letting us exercise its body directly.
-        $file = tempnam(sys_get_temp_dir(), 'local-path-cleanup-');
+        $left = tempnam(sys_get_temp_dir(), 'local-path-cleanup-');
+        $released = tempnam(sys_get_temp_dir(), 'local-path-cleanup-');
 
+        LocalPath::registerTemporaryFileCleanup($left);
+        LocalPath::registerTemporaryFileCleanup($released);
+        LocalPath::releaseTemporaryFile($released);
+
+        $this->assertFileDoesNotExist($released);
+        $this->assertFileExists($left);
+
+        LocalPath::releaseTemporaryFiles();
+
+        $this->assertFileDoesNotExist($left);
+    }
+
+    public function test_one_shutdown_function_covers_every_temporary_file(): void
+    {
+        $file = tempnam(sys_get_temp_dir(), 'local-path-cleanup-');
+        $registered = new \ReflectionProperty(LocalPath::class, 'cleanupRegistered');
+        $registered->setValue(null, false);
+
+        // The override runs the shutdown function right away, so the one registered here runs once, now.
         OverrideFlags::$runShutdownCallbacksImmediately = true;
 
         try {
@@ -163,20 +180,6 @@ class LocalPathTest extends TestCase
         }
 
         $this->assertFileDoesNotExist($file);
-    }
-
-    public function test_register_temporary_file_cleanup_callback_is_a_no_op_if_the_file_is_already_gone(): void
-    {
-        $file = tempnam(sys_get_temp_dir(), 'local-path-cleanup-');
-        unlink($file);
-
-        OverrideFlags::$runShutdownCallbacksImmediately = true;
-
-        try {
-            LocalPath::registerTemporaryFileCleanup($file);
-            $this->assertFileDoesNotExist($file);
-        } finally {
-            OverrideFlags::$runShutdownCallbacksImmediately = false;
-        }
+        $this->assertTrue($registered->getValue());
     }
 }

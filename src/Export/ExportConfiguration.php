@@ -51,6 +51,10 @@ class ExportConfiguration
         return $this;
     }
 
+    /**
+     * Queues an export of $thresholdRows rows or more, and writes a smaller one right away, in the request.
+     * Without it, every export runs in the request.
+     */
     public function async(int $thresholdRows): static
     {
         $this->asyncThreshold = max(1, $thresholdRows);

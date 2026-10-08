@@ -11,7 +11,7 @@ use Illuminate\View\ComponentAttributeBag;
  */
 class TallKitFacadeStub
 {
-    public static function attributes(array|ComponentAttributeBag|null ...$sets): ComponentAttributeBag
+    public static function attributesMerge(array|ComponentAttributeBag|null ...$sets): ComponentAttributeBag
     {
         $attributes = null;
 

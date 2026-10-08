@@ -6,7 +6,8 @@ use Datalogix\DataTable\Support\OptionalDependency;
 use DateInterval;
 use DateTimeInterface;
 use Generator;
-use LogicException;
+use OpenSpout\Common\Entity\Row;
+use OpenSpout\Reader\XLSX\Options;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 
 class XlsxImportReader implements ImportReader
@@ -28,7 +29,7 @@ class XlsxImportReader implements ImportReader
 
     public function header(): array
     {
-        $reader = new XlsxReader;
+        $reader = $this->makeReader();
         $reader->open($this->path);
 
         try {
@@ -36,6 +37,10 @@ class XlsxImportReader implements ImportReader
 
             foreach ($reader->getSheetIterator() as $sheet) {
                 foreach ($sheet->getRowIterator() as $row) {
+                    if (self::isBlank($row)) {
+                        continue;
+                    }
+
                     $header = $row->toArray();
 
                     break;
@@ -44,16 +49,30 @@ class XlsxImportReader implements ImportReader
                 break;
             }
 
-            if ($header !== array_unique($header)) {
-                $duplicates = array_unique(array_diff_assoc($header, array_unique($header)));
-
-                throw new LogicException('The XLSX header row contains duplicate column names: '.implode(', ', $duplicates).'.');
-            }
-
-            return $header;
+            // Duplicates are refused where the file is prepared, under the file field.
+            return $this->headerOf($header);
         } finally {
             $reader->close();
         }
+    }
+
+    protected function makeReader(): XlsxReader
+    {
+        $options = new Options;
+        $options->SHOULD_PRESERVE_EMPTY_ROWS = true;
+
+        return new XlsxReader($options);
+    }
+
+    protected static function isBlank(Row $row): bool
+    {
+        foreach ($row->toArray() as $value) {
+            if ($value !== null && $value !== '') {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -69,35 +88,65 @@ class XlsxImportReader implements ImportReader
         };
     }
 
+    /**
+     * A header row as names: a date typed into a header cell (a month column...) as its text too.
+     *
+     * @param  array<int, mixed>  $cells
+     * @return array<int, string>
+     */
+    protected function headerOf(array $cells): array
+    {
+        return ImportHeader::withoutTrailingBlanks(array_map(fn (mixed $cell): string => (string) $this->plainValue($cell), $cells));
+    }
+
+    /**
+     * The rows of the first sheet, then of every following sheet that starts with the same header: an export
+     * too big for one sheet goes on in the next one that way. A sheet with another header (notes, lookups...)
+     * ends the import.
+     */
     public function chunks(int $size): Generator
     {
-        $reader = new XlsxReader;
+        $reader = $this->makeReader();
         $reader->open($this->path);
 
         try {
             $header = null;
             $chunk = [];
 
-            foreach ($reader->getSheetIterator() as $sheet) {
-                foreach ($sheet->getRowIterator() as $row) {
+            foreach ($reader->getSheetIterator() as $sheetIndex => $sheet) {
+                $firstRow = true;
+
+                // Keyed by the row's number in the sheet, so the error report names it: "5", or "Sheet2!5" on a
+                // following sheet. Blank rows are skipped here: left to the reader, the rows after them would be
+                // numbered as if they weren't there.
+                foreach ($sheet->getRowIterator() as $rowIndex => $row) {
+                    if (self::isBlank($row)) {
+                        continue;
+                    }
+
                     $values = $row->toArray();
 
-                    if ($header === null) {
-                        $header = $values;
+                    if ($firstRow) {
+                        $firstRow = false;
+                        $sheetHeader = $this->headerOf($values);
+
+                        if ($header !== null && $sheetHeader !== $header) {
+                            break 2;
+                        }
+
+                        $header = $sheetHeader;
 
                         continue;
                     }
 
                     $values = array_map($this->plainValue(...), array_pad(array_slice($values, 0, count($header)), count($header), null));
-                    $chunk[] = array_combine($header, $values);
+                    $chunk[$sheetIndex === 1 ? $rowIndex : $sheet->getName().'!'.$rowIndex] = array_combine($header, $values);
 
                     if (count($chunk) >= $size) {
                         yield $chunk;
                         $chunk = [];
                     }
                 }
-
-                break;
             }
 
             if ($chunk !== []) {

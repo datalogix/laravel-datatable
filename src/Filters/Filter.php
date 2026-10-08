@@ -6,6 +6,7 @@ use Closure;
 use Datalogix\DataTable\Concerns\InteractsWithAttributes;
 use Datalogix\DataTable\Concerns\InteractsWithView;
 use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Support\ExactMatch;
 use Datalogix\DataTable\Support\Label;
 use Datalogix\DataTable\Support\RelationPath;
 use Illuminate\Contracts\View\View;
@@ -27,6 +28,7 @@ abstract class Filter
         protected mixed $defaultValue = null,
         protected ?LikeMode $likeMode = null,
         protected ?FullTextMode $fullTextMode = null,
+        protected ?string $column = null,
     ) {}
 
     public static function make(
@@ -94,12 +96,41 @@ abstract class Filter
         return $this->name;
     }
 
-    public function label(): string
+    /**
+     * The column the filter matches, when it isn't the one it is named after: the name still keys its value.
+     */
+    public function column(?string $column): static
+    {
+        $this->column = $column;
+
+        return $this;
+    }
+
+    public function getColumn(): string
+    {
+        return $this->column ?? $this->name();
+    }
+
+    public function label(string $label): static
+    {
+        $this->label = $label;
+
+        return $this;
+    }
+
+    public function getLabel(): string
     {
         return $this->label;
     }
 
-    public function placeholder(): ?string
+    public function placeholder(?string $placeholder): static
+    {
+        $this->placeholder = $placeholder;
+
+        return $this;
+    }
+
+    public function getPlaceholder(): ?string
     {
         return $this->placeholder;
     }
@@ -119,14 +150,23 @@ abstract class Filter
      */
     public function differsFromDefault(DataTableState $state): bool
     {
-        $normalize = static fn (mixed $value): mixed => $value === '' || $value === [] ? null : $value;
+        // An array whose every item is empty (a range with neither end set) is as empty as [].
+        $normalize = static fn (mixed $value): mixed => $value === '' || $value === []
+            || (is_array($value) && array_filter($value, static fn (mixed $item): bool => $item !== null && $item !== '' && $item !== []) === [])
+            ? null
+            : $value;
 
-        return $normalize($this->value($state)) != $normalize($this->defaultValue);
+        $value = $normalize($this->typedValue($this->value($state)));
+        $default = $normalize($this->defaultValue);
+
+        // Emptied against a default of false or 0 is a change: loosely, null would equal them. Otherwise loosely,
+        // since the browser sends "1" for a default of true or 1.
+        return ($value === null) !== ($default === null) || $value != $default;
     }
 
     public function apply(Builder $query, DataTableState $state): void
     {
-        $value = $this->acceptedValue($this->value($state));
+        $value = $this->acceptedValue($this->typedValue($this->value($state)));
 
         if ($value === null || $value === '' || $value === []) {
             return;
@@ -144,7 +184,7 @@ abstract class Filter
         }
 
         // A filter on "author.name" keeps the rows whose author matches.
-        $relationPath = RelationPath::resolve($query->getModel(), $this->name());
+        $relationPath = RelationPath::resolve($query->getModel(), $this->getColumn());
 
         if ($relationPath) {
             $query->whereHas($relationPath->relation, fn (Builder $relationQuery) => $this->whereMatches($relationQuery, $relationPath->column, $value));
@@ -152,7 +192,23 @@ abstract class Filter
             return;
         }
 
-        $this->whereMatches($query, $this->name(), $value);
+        $this->whereMatches($query, $this->getColumn(), $value);
+    }
+
+    /**
+     * Typed text, as the search is: without the spaces around it and cut to `max_search_length`, so "  " is
+     * no filter and a pasted novel no unbounded LIKE.
+     */
+    protected function typedValue(mixed $value): mixed
+    {
+        if (! is_string($value)) {
+            return $value;
+        }
+
+        $maxLength = config('datatable.max_search_length', 255);
+        $value = trim($value);
+
+        return $maxLength === null ? $value : mb_substr($value, 0, max(1, (int) $maxLength));
     }
 
     /**
@@ -178,7 +234,7 @@ abstract class Filter
             return;
         }
 
-        $query->where($column, $value);
+        ExactMatch::apply($query, $column, $value);
     }
 
     /**
@@ -206,8 +262,8 @@ abstract class Filter
             // A filter added next to existing ones is reported as an update to the whole filters bag.
             'loadingTarget' => $model.','.Str::beforeLast($model, '.'),
             'value' => $this->value($state),
-            'label' => $this->label(),
-            'placeholder' => $this->placeholder(),
+            'label' => $this->getLabel(),
+            'placeholder' => $this->getPlaceholder(),
             'attributes' => $this->attributesBag(),
         ]);
     }

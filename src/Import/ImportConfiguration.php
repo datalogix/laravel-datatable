@@ -133,8 +133,9 @@ class ImportConfiguration
     }
 
     /**
-     * Imports a file of fewer than $thresholdRows rows right away, in the request, and only a bigger one in the
-     * background, the way ExportConfiguration::async() does for exports. Without it, every import is queued.
+     * Queues a file of $thresholdRows rows or more, and imports a smaller one right away, in the request, the
+     * way ExportConfiguration::async() does for exports. Without it, every import runs in the request: like an
+     * export, nothing waits on a queue worker the app may not run.
      */
     public function async(int $thresholdRows): static
     {
@@ -228,7 +229,7 @@ class ImportConfiguration
             $field = $this->fields[$name] ?? ($this->columnFields[$name] ??= ImportField::make($name));
 
             if (! $field->hasLabel()) {
-                $field->label($column->label());
+                $field->label($column->getLabel());
             }
 
             $fields[$name] = $field;

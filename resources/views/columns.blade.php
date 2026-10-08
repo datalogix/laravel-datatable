@@ -23,7 +23,8 @@ $pinnable = $builder->hasColumnPinnable();
         {{-- What each column can do is its own call: the table's setting is only the default. The table takes it from here (grip, resize handle, pinning, visibility). --}}
         <tk:table.column
             :name="$column->name()"
-            :label="$column->label()"
+            :label="$column->getLabel()"
+            :container:tooltip="$column->getDescription()"
             :sortable="$column->isSortable() ? $state->sorts[$column->sortColumn()] ?? true : false"
             :sortableAction="$column->sortAction($builder)"
             :container:suffix="isset($sortPriorities[$column->sortColumn()]) ? (string) ($sortPriorities[$column->sortColumn()] + 1) : null"

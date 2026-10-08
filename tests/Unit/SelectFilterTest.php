@@ -2,8 +2,10 @@
 
 namespace Datalogix\DataTable\Tests\Unit;
 
+use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Filters\SelectFilter;
-use PHPUnit\Framework\TestCase;
+use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\TestCase;
 
 /**
  * SelectFilter's apply()/render() behavior for array values is already covered
@@ -33,5 +35,61 @@ class SelectFilterTest extends TestCase
         $filter->options(['b' => 'B']);
 
         $this->assertSame(['b' => 'B'], $filter->getOptions());
+    }
+
+    public function test_options_take_enum_cases_or_the_enum_class_by_their_values(): void
+    {
+        $expected = ['draft' => 'Draft', 'published' => 'Published'];
+
+        $this->assertSame($expected, SelectFilter::make('status')->options(SelectFilterStatus::cases())->getOptions());
+        $this->assertSame($expected, SelectFilter::make('status')->options(SelectFilterStatus::class)->getOptions());
+    }
+
+    public function test_options_take_records_and_collections_like_the_select_does(): void
+    {
+        $records = [['id' => 1, 'name' => 'Ada'], ['id' => 2, 'name' => 'Linus']];
+
+        $this->assertSame([1 => 'Ada', 2 => 'Linus'], SelectFilter::make('author_id')->options($records)->getOptions());
+        $this->assertSame([1 => 'Ada', 2 => 'Linus'], SelectFilter::make('author_id')->options(collect([1 => 'Ada', 2 => 'Linus']))->getOptions());
+    }
+
+    public function test_a_plain_list_still_sends_its_keys(): void
+    {
+        $filter = SelectFilter::make('active')->options(['No', 'Yes']);
+
+        $this->assertSame(['No', 'Yes'], $filter->getOptions());
+        $this->assertSame([['value' => 0, 'label' => 'No'], ['value' => 1, 'label' => 'Yes']], $filter->selectOptions());
+    }
+
+    public function test_the_values_an_enum_or_records_send_get_through_the_allowlist(): void
+    {
+        $enum = Post::query();
+        SelectFilter::make('status')->options(SelectFilterStatus::cases())
+            ->apply($enum, DataTableState::fromArray(['filters' => ['status' => 'draft']]));
+
+        $this->assertSame(['draft'], $enum->getBindings());
+
+        $records = Post::query();
+        SelectFilter::make('author_id')->options([['id' => 1, 'name' => 'Ada']])
+            ->apply($records, DataTableState::fromArray(['filters' => ['author_id' => '1']]));
+
+        $this->assertSame(['1'], $records->getBindings());
+
+        $unknown = Post::query();
+        SelectFilter::make('author_id')->options([['id' => 1, 'name' => 'Ada']])
+            ->apply($unknown, DataTableState::fromArray(['filters' => ['author_id' => 'name']]));
+
+        $this->assertSame([], $unknown->getBindings());
+    }
+}
+
+enum SelectFilterStatus: string
+{
+    case Draft = 'draft';
+    case Published = 'published';
+
+    public function label(): string
+    {
+        return ucfirst($this->value);
     }
 }

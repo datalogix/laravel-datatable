@@ -24,9 +24,11 @@ trait InteractsWithPagination
 
     public function perPageOptions(?array $options): static
     {
-        $this->perPageOptions = array_values(array_filter(
-            array_map(static fn (mixed $option): int => max(1, (int) $option), $options ?? []),
-        ));
+        // Only whole numbers of at least 1: anything else (0, "abc") is dropped, not turned into a 1.
+        $this->perPageOptions = array_values(array_map('intval', array_filter(
+            $options ?? [],
+            static fn (mixed $option): bool => filter_var($option, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) !== false,
+        )));
 
         return $this;
     }
@@ -36,9 +38,22 @@ trait InteractsWithPagination
         return $this->perPage;
     }
 
+    /**
+     * The options, each once and smallest first, with the default page size among them: the selector would
+     * otherwise show none of its options selected on the first visit.
+     *
+     * @return array<int, int>
+     */
     public function availablePerPageOptions(): array
     {
-        return $this->perPageOptions;
+        if ($this->perPageOptions === []) {
+            return [];
+        }
+
+        $options = array_values(array_unique([...$this->perPageOptions, $this->perPage]));
+        sort($options);
+
+        return $options;
     }
 
     public function hasPerPageOptions(): bool

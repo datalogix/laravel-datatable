@@ -50,10 +50,11 @@ class DataTableJobModalMessagesTest extends TestCase
 
         $test = Livewire::test(PostsTable::class)
             ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
+            ->call('prepareDataTableImport', 'posts')
             ->set('dataTableImportMapping', ['title' => 'title'])
             ->call('runDataTableImport', 'posts');
 
-        DataTableStatusStore::fail('import', $test->get('dataTableImportId'), ['The file could not be read as a valid :format file.', ['format' => 'CSV']]);
+        DataTableStatusStore::fail('import', $test->get('dataTableImportJobs.posts.id'), ['The file could not be read as a valid :format file.', ['format' => 'CSV']]);
 
         $test->call('refreshDataTableImportStatus')
             ->assertSee('Não foi possível ler o arquivo como um arquivo CSV válido.');
@@ -67,9 +68,74 @@ class DataTableJobModalMessagesTest extends TestCase
 
         $test = Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'posts', 'csv');
 
-        DataTableStatusStore::fail('export', $test->get('dataTableExportId'));
+        DataTableStatusStore::fail('export', $test->get('dataTableExportJobs.posts.id'));
 
         $test->call('refreshDataTableExportStatus')
             ->assertSee('The export failed.');
+    }
+
+    public function test_an_export_whose_status_is_gone_stops_polling_and_says_so(): void
+    {
+        Bus::fake();
+        Post::create(['title' => 'First']);
+
+        $test = Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'posts', 'csv');
+
+        $this->assertStringContainsString("resetDataTableExport('posts')", $test->html(), 'A processing export can be closed.');
+        $this->assertStringContainsString("cancelDataTableExport('posts')", $test->html(), 'A processing export can be cancelled.');
+
+        DataTableStatusStore::forget('export', $test->get('dataTableExportJobs.posts.id'));
+
+        $test->call('refreshDataTableExportStatus')
+            ->assertSet('dataTableExportJobs.posts.status.status', 'failed')
+            ->assertSee('The export is no longer being tracked.')
+            ->assertDontSee('refreshDataTableExportStatus');
+    }
+
+    public function test_an_import_whose_status_is_gone_stops_polling_and_says_so(): void
+    {
+        Bus::fake();
+
+        $test = Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->set('dataTableImportMapping', ['title' => 'title'])
+            ->call('runDataTableImport', 'posts')
+            ->call('refreshDataTableImportStatus');
+
+        $this->assertStringContainsString("resetDataTableImport('posts')", $test->html(), 'A processing import can be closed.');
+
+        DataTableStatusStore::forget('import', $test->get('dataTableImportJobs.posts.id'));
+
+        $test->call('refreshDataTableImportStatus')
+            ->assertSet('dataTableImportJobs.posts.status.status', 'failed')
+            ->assertSee('The import is no longer being tracked.')
+            ->assertDontSee('refreshDataTableImportStatus');
+    }
+
+    public function test_close_and_cancel_close_the_modal_and_only_light_up_their_own_tables_buttons(): void
+    {
+        Bus::fake();
+        Post::create(['title' => 'First']);
+
+        $test = Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'posts', 'csv');
+        $html = html_entity_decode($test->html(), ENT_QUOTES);
+        $modal = $test->instance()->dataTableModalName('export', $test->instance()->posts());
+
+        $this->assertStringContainsString("\$wire.cancelDataTableExport('posts').then(() => \$dispatch('modal-close', { name: '{$modal}' }))", $html);
+        $this->assertStringContainsString("\$wire.resetDataTableExport('posts').then(() => \$dispatch('modal-close', { name: '{$modal}' }))", $html);
+        $this->assertStringContainsString('wire:target="cancelDataTableExport(\'posts\')"', $html);
+
+        $test = Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->set('dataTableImportMapping', ['title' => 'title'])
+            ->call('runDataTableImport', 'posts');
+        DataTableStatusStore::start('import', $test->get('dataTableImportJobs.posts.id'));
+        $html = html_entity_decode($test->call('refreshDataTableImportStatus')->html(), ENT_QUOTES);
+
+        $this->assertStringContainsString("\$wire.cancelDataTableImport('posts').then(() => \$dispatch('modal-close'", $html);
+        $this->assertStringContainsString('wire:target="cancelDataTableImport(\'posts\')"', $html);
+        $this->assertStringContainsString('wire:poll.2s="refreshDataTableImportStatus(\'posts\')"', $html);
     }
 }

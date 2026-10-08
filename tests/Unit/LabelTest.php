@@ -26,9 +26,9 @@ class LabelTest extends TestCase
             'Author First Name',
             'Author First Name',
         ], [
-            TextColumn::make('author.first_name')->label(),
-            InputFilter::make('author.first_name')->label(),
-            Action::make('author.first_name')->label(),
+            TextColumn::make('author.first_name')->getLabel(),
+            InputFilter::make('author.first_name')->getLabel(),
+            Action::make('author.first_name')->getLabel(),
             ImportField::make('author.first_name')->getLabel(),
         ]);
     }

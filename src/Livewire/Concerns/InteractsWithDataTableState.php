@@ -13,42 +13,39 @@ trait InteractsWithDataTableState
 
     public function updatedDataTableStates(mixed $value, ?string $key = null): void
     {
-        if (is_array($value) && ! $key) {
-            foreach ($value as $name => $fieldValue) {
-                if ($name === 'perPage') {
-                    $this->syncPerPageFromState();
-                    $this->resetNamedDataTablePage();
-                }
+        $fields = ['sorts', 'page', 'perPage', 'search', 'filters'];
 
-                if ($name === 'search') {
-                    $this->syncSearchFromState();
-                    $this->resetNamedDataTablePage();
-                }
+        // The whole of it, or a named table's whole state: each field it brings, as if set one by one.
+        if (! $key || (Str::doesntContain($key, '.') && ! in_array($key, $fields, true))) {
+            $states = match (true) {
+                (bool) $key => [$key => $value],
+                // The fields of a table without a name sit at the root ('' stands for no name).
+                array_intersect(array_keys((array) $value), $fields) !== [] => ['' => $value],
+                default => (array) $value,
+            };
 
-                if ($name === 'page') {
-                    $this->syncPageFromState();
-                }
-
-                if ($name === 'filters' || Str::startsWith($name, 'filters.')) {
-                    $this->syncFiltersFromState();
-                    $this->resetNamedDataTablePage();
+            foreach ($states as $name => $state) {
+                foreach (is_array($state) ? array_keys($state) : [] as $field) {
+                    $this->syncDataTableStateField($name === '' ? null : (string) $name, (string) $field);
                 }
             }
 
             return;
         }
 
-        if (! $key) {
+        if (Str::doesntContain($key, '.') || Str::startsWith($key, 'filters.')) {
+            $this->syncDataTableStateField(null, $key);
+
             return;
         }
 
-        if (Str::doesntContain($key, '.') || Str::startsWith($key, 'filters.')) {
-            $name = null;
-            $field = $key;
-        } else {
-            [$name, $field] = explode('.', $key, 2);
-        }
+        [$name, $field] = explode('.', $key, 2);
 
+        $this->syncDataTableStateField($name, $field);
+    }
+
+    protected function syncDataTableStateField(?string $name, string $field): void
+    {
         if ($field === 'perPage') {
             $this->syncPerPageFromState($name);
             $this->resetNamedDataTablePage($name);
@@ -84,7 +81,8 @@ trait InteractsWithDataTableState
         $cleared = [
             'sorts' => [],
             'page' => 1,
-            'perPage' => $builder->getPerPage(),
+            // No page size of its own: resolveDataTableState() falls back to the builder's, and the URL drops it.
+            'perPage' => null,
             'search' => '',
             'filters' => [],
         ];
@@ -111,14 +109,17 @@ trait InteractsWithDataTableState
         // in memory yet to have already won over the session. Once it has run once, $state keeps whatever
         // this tab did (an explicit clear included) for the rest of the tab's life, session or not.
         $isFreshState = $state === [];
-        $persistState = $builder->hasPersistState();
-        $sessionKey = $this->dataTableSessionKey($builder);
-        $sessionState = $persistState && $isFreshState ? (array) session($sessionKey, []) : [];
+        $sessionState = $builder->hasPersistState() && $isFreshState ? (array) session($this->dataTableSessionKey($builder), []) : [];
 
-        $sorts = $this->parseSortQuery($name);
+        // What the URL doesn't carry comes from the session on a fresh state, from this tab's own state after that.
+        $previous = $isFreshState ? $sessionState : $state;
 
-        if ($sorts === [] && ! empty($sessionState['sorts'])) {
-            $sorts = $this->normalizeSorts((array) $sessionState['sorts']);
+        // A column that is no longer sortable (or never was: a URL can name any) is dropped, so it neither
+        // hides the default sort nor counts as a change for "Clear filters".
+        $sorts = $builder->allowedSorts($this->parseSortQuery($name));
+
+        if ($sorts === [] && ! empty($previous['sorts']) && is_array($previous['sorts'])) {
+            $sorts = $builder->allowedSorts($this->normalizeSorts($previous['sorts']));
         }
 
         if ($sorts === []) {
@@ -126,13 +127,12 @@ trait InteractsWithDataTableState
         }
 
         $state['sorts'] = $sorts;
-
-        $page = $this->parsePageQuery($name) ?? (isset($sessionState['page']) ? (int) $sessionState['page'] : null);
-
-        $state['page'] = $page ?? 1;
+        // Its place in the state, before perPage; what it is waits for the search and filters, below.
+        $state['page'] ??= 1;
 
         $urlPerPage = $this->parsePerPageQuery($name);
-        $state['perPage'] = $builder->allowedPerPage($urlPerPage ?? (isset($sessionState['perPage']) ? (int) $sessionState['perPage'] : $builder->getPerPage()));
+        $previousPerPage = is_numeric($previous['perPage'] ?? null) ? (int) $previous['perPage'] : null;
+        $state['perPage'] = $builder->allowedPerPage($urlPerPage ?? $previousPerPage ?? $builder->getPerPage());
 
         $search = $this->parseSearchQuery($name);
 
@@ -155,6 +155,13 @@ trait InteractsWithDataTableState
         $state['search'] ??= '';
         $state['filters'] ??= [];
 
+        // A page only means something for the rows it was taken from: a search or filters other than the ones
+        // it was remembered with (a shared link over the session's state) start over from the first page.
+        $samePreviousRows = ($previous['search'] ?? '') === $state['search'] && ($previous['filters'] ?? []) == $state['filters'];
+        $page = $this->parsePageQuery($name) ?? ($samePreviousRows && is_numeric($previous['page'] ?? null) ? max(1, (int) $previous['page']) : null);
+
+        $state['page'] = $page ?? 1;
+
         if ($name) {
             data_set($this->dataTableStates, $name, $state);
         } else {
@@ -166,21 +173,67 @@ trait InteractsWithDataTableState
             $this->syncPerPageFromState($name);
         }
 
-        if ($persistState) {
-            session()->put($sessionKey, Arr::only($state, ['sorts', 'page', 'perPage', 'search', 'filters']));
-        }
+        $this->persistDataTableState($builder);
 
         return DataTableState::fromArray($state);
+    }
+
+    protected function persistDataTableState(DataTableBuilder $builder): void
+    {
+        if (! $builder->hasPersistState()) {
+            return;
+        }
+
+        $name = $builder->name;
+        $state = (array) ($name ? data_get($this->dataTableStates, $name, []) : $this->dataTableStates);
+
+        session()->put($this->dataTableSessionKey($builder), Arr::only($state, ['sorts', 'page', 'perPage', 'search', 'filters']));
+    }
+
+    /**
+     * The tables whose state has resolved at least once: their names, or null for a table without one.
+     *
+     * @return array<int, string|null>
+     */
+    protected function resolvedDataTableStateNames(): array
+    {
+        if (array_key_exists('sorts', $this->dataTableStates)) {
+            return [null];
+        }
+
+        return array_keys(array_filter(
+            $this->dataTableStates,
+            static fn (mixed $state): bool => is_array($state) && array_key_exists('sorts', $state),
+        ));
     }
 
     /**
      * Where a table keeps what it remembers: its state in the session, its column layout (order, widths,
      * visibility, pins) in the browser. Scoped by component: the builder key alone is just the method name,
-     * so two pages each declaring a posts() table would otherwise restore each other's.
+     * so two pages each declaring a posts() table would otherwise restore each other's. Two instances of one
+     * component are told apart by the builder's persistKey().
      */
     public function dataTableStorageKey(DataTableBuilder $builder): string
     {
-        return "datatable.{$this->getName()}.{$builder->key}";
+        $key = "datatable.{$this->getName()}.{$builder->key}";
+
+        // One more segment for an instance with a key of its own (see persistKey()).
+        return ($persistKey = $builder->getPersistKey()) === null ? $key : "{$key}.{$persistKey}";
+    }
+
+    /**
+     * The URL keys (sort, page, perPage, search, filters) are the same for every component, so two components
+     * on one page share them. Returning a prefix ("orders_") from dataTableQueryStringPrefix() gives this
+     * component keys of its own (?orders_sort=...). Read once, as the component mounts: keep it fixed.
+     */
+    protected function dataTableQueryStringKey(string $key): string
+    {
+        return ($this->dataTableQueryStringPrefix() ?? '').$key;
+    }
+
+    protected function dataTableQueryStringPrefix(): ?string
+    {
+        return null;
     }
 
     protected function dataTableSessionKey(DataTableBuilder $builder): string

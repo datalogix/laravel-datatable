@@ -17,7 +17,7 @@ class PostsTable extends Component
     {
         return DataTableBuilder::make()
             ->for(Post::class)
-            ->column(TextColumn::make('title'))
+            ->column(TextColumn::make('title')->sortable())
             ->column(TextColumn::make('slug'))
             ->exportable()
             ->importable(fn ($config) => $config->field('title', fn ($field) => $field->required()->label('Título')));

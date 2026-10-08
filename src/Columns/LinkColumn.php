@@ -35,6 +35,9 @@ class LinkColumn extends Column
         return $this->target;
     }
 
+    /**
+     * $value is the row's own, not what formatUsing() made of it to show: formatting the text never moves the link.
+     */
     public function resolveUrl(mixed $value, mixed $row): ?string
     {
         return SafeUrl::sanitize(match (true) {

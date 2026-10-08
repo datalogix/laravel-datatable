@@ -27,11 +27,18 @@ abstract class BaseAction
         ?string $label = null,
         ?string $icon = null,
     ): static {
-        return new static(
+        $action = new static(
             name: $name,
             label: $label ?? Label::fromName($name),
             icon: $icon,
         );
+
+        return $action->configure();
+    }
+
+    protected function configure(): static
+    {
+        return $this;
     }
 
     public function call(string $method, array|Closure $arguments = []): static
@@ -49,7 +56,7 @@ abstract class BaseAction
         return $this;
     }
 
-    public function icon(string $icon): static
+    public function icon(?string $icon): static
     {
         $this->icon = $icon;
 
@@ -84,12 +91,19 @@ abstract class BaseAction
         return $this->name;
     }
 
-    public function label(): string
+    public function label(string $label): static
+    {
+        $this->label = $label;
+
+        return $this;
+    }
+
+    public function getLabel(): string
     {
         return $this->label;
     }
 
-    public function iconName(): ?string
+    public function getIcon(): ?string
     {
         return $this->icon;
     }

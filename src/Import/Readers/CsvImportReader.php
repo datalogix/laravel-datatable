@@ -3,10 +3,12 @@
 namespace Datalogix\DataTable\Import\Readers;
 
 use Datalogix\DataTable\Support\CsvDialect;
+use Datalogix\DataTable\Support\CsvFormulaGuard;
 use Datalogix\DataTable\Support\OptionalDependency;
 use Generator;
 use League\Csv\CharsetConverter;
 use League\Csv\Reader;
+use League\Csv\SyntaxError;
 
 class CsvImportReader implements ImportReader
 {
@@ -29,17 +31,46 @@ class CsvImportReader implements ImportReader
         OptionalDependency::require(Reader::class, 'league/csv', 'import DataTable data from CSV');
     }
 
+    /**
+     * The first row that isn't blank, without the empty cells Excel leaves at its end ("name;email;;"): no
+     * header to map them by, and as two columns named "" they would read as a duplicate. An exported header
+     * comes back as it was, like the values ("'-Discount" is "-Discount" again).
+     */
     public function header(): array
     {
-        return $this->makeReader()->getHeader();
+        $header = ImportHeader::withoutTrailingBlanks(array_map(
+            static fn (mixed $name): string => self::withoutFormulaGuard((string) $name),
+            $this->makeReader()->nth(0),
+        ));
+
+        // An empty file, or a first line of nothing but separators: no header, as league/csv itself would say.
+        if ($header === []) {
+            throw SyntaxError::dueToHeaderNotFound(0);
+        }
+
+        return $header;
     }
 
+    /**
+     * Each chunk is keyed by the rows' record numbers in the file (the row a spreadsheet shows them on), so the
+     * error report names the right row even where blank lines were skipped. A quoted value spanning several
+     * lines is still one record.
+     */
     public function chunks(int $size): Generator
     {
         $chunk = [];
+        $headerSkipped = false;
 
-        foreach ($this->makeReader()->getRecords() as $record) {
-            $chunk[] = $record;
+        // By the trimmed header: each row is cut down (or padded) to its columns. Blank lines are skipped, so
+        // the first record is the header row, wherever it is.
+        foreach ($this->makeReader()->getRecords($this->header()) as $offset => $record) {
+            if (! $headerSkipped) {
+                $headerSkipped = true;
+
+                continue;
+            }
+
+            $chunk[$offset + 1] = array_map(self::withoutFormulaGuard(...), $record);
 
             if (count($chunk) >= $size) {
                 yield $chunk;
@@ -50,6 +81,22 @@ class CsvImportReader implements ImportReader
         if ($chunk !== []) {
             yield $chunk;
         }
+    }
+
+    /**
+     * The apostrophe an export (or an error report) put in front of a formula-like value is taken off again,
+     * so an exported file imports back as it was: "'=SUM(A1)" is "=SUM(A1)" again. Only where the export would
+     * have put it: "'-5" or "'abc" are values of their own.
+     */
+    protected static function withoutFormulaGuard(mixed $value): mixed
+    {
+        if (! is_string($value) || ! str_starts_with($value, "'")) {
+            return $value;
+        }
+
+        $unguarded = substr($value, 1);
+
+        return CsvFormulaGuard::sanitize($unguarded) === $value ? $unguarded : $value;
     }
 
     /**
@@ -65,8 +112,6 @@ class CsvImportReader implements ImportReader
         if (! ($this->utf8 ??= $this->isUtf8())) {
             CharsetConverter::addTo($reader, 'Windows-1252', 'UTF-8');
         }
-
-        $reader->setHeaderOffset(0);
 
         return $reader;
     }
@@ -122,12 +167,23 @@ class CsvImportReader implements ImportReader
         return 0;
     }
 
+    /**
+     * The first line that isn't blank: the one the delimiter is told from.
+     */
     protected function headerLine(): string
     {
         $stream = fopen($this->path, 'r');
-        $line = (string) fgets($stream);
-        fclose($stream);
 
-        return $line;
+        try {
+            while (($line = fgets($stream)) !== false) {
+                if (trim($line, " \t\r\n\u{FEFF}") !== '') {
+                    return $line;
+                }
+            }
+
+            return '';
+        } finally {
+            fclose($stream);
+        }
     }
 }

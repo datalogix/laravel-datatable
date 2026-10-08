@@ -5,41 +5,35 @@ namespace Datalogix\DataTable\Livewire\Concerns;
 use Datalogix\DataTable\Columns\Column;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
-use Datalogix\DataTable\Export\DataTableExporter;
+use Datalogix\DataTable\Events\DataTableExportFinished;
 use Datalogix\DataTable\Export\ExportConfiguration;
+use Datalogix\DataTable\Export\ExportFile;
 use Datalogix\DataTable\Export\Writers\ExportWriterFactory;
+use Datalogix\DataTable\Http\DataTableDownloadController;
 use Datalogix\DataTable\Jobs\ExportDataTableJob;
 use Datalogix\DataTable\Support\AuthContext;
 use Datalogix\DataTable\Support\CsvDialect;
 use Datalogix\DataTable\Support\DataTableStatusStore;
-use Datalogix\DataTable\Support\DiskDownload;
-use Datalogix\DataTable\Support\LocalPath;
 use Datalogix\DataTable\Support\MountStateSnapshot;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use LogicException;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 trait InteractsWithDataTableExport
 {
-    protected const EXPORT_FORMAT_LABELS = ['csv' => 'CSV', 'xlsx' => 'XLSX'];
-
     /**
-     * Server-set only: whoever holds a finished job's id can download its file, so the client must not be able to point it elsewhere.
+     * The background export of each table, by table key: its job id and its last known status. Every table has its
+     * own, so a second table's export doesn't take the place of the first one's.
+     *
+     * Server-set only: whoever holds a finished job's id can download its file, so the client must not be able to
+     * point it elsewhere.
+     *
+     * @var array<string, array{id: string, status: array<string, mixed>|null}>
      */
     #[Locked]
-    public ?string $dataTableExportId = null;
-
-    #[Locked]
-    public ?array $dataTableExportStatus = null;
-
-    /**
-     * The key of the table the background export belongs to: the export properties are the component's, so with
-     * two exportable tables only that one's modal shows its progress.
-     */
-    #[Locked]
-    public ?string $dataTableExportTable = null;
+    public array $dataTableExportJobs = [];
 
     public array $dataTableExportColumns = [];
 
@@ -68,6 +62,8 @@ trait InteractsWithDataTableExport
     public ?string $dataTableExportDelimiter = null;
 
     /**
+     * Fills the export modal's form: the rows, the columns ticked and their order, the format and separator.
+     *
      * @param  array<int, int|string>|null  $recordKeys  The selected rows ("Export selected" in the bulk bar), or null for every row.
      * @param  array<int, string>|null  $layout  The columns the user sees, in the order they see them: the export starts
      *                                           with those ticked, in that order. Null: every exportable column, as declared.
@@ -99,6 +95,19 @@ trait InteractsWithDataTableExport
     }
 
     /**
+     * What the page calls as $key's export modal opens: prepareDataTableExport() with the rows and layout the page
+     * has just set in $dataTableExportRecordKeys and $dataTableExportColumnOrder. The table key is then the call's
+     * only argument, the one thing a wire:target can match, so only this table's buttons show it loading.
+     */
+    public function openDataTableExport(string $key): void
+    {
+        $this->prepareDataTableExport($key, $this->dataTableExportRecordKeys, $this->dataTableExportColumnOrder ?: null);
+
+        // A background export shows as it is now, not as it was when the modal was last open.
+        $this->refreshDataTableExportStatus($key);
+    }
+
+    /**
      * The exportable columns of $builder, in the order the modal lists them.
      *
      * @return array<int, Column>
@@ -124,10 +133,22 @@ trait InteractsWithDataTableExport
      */
     public function availableDataTableExportDelimiterOptions(): array
     {
-        return [
+        $labels = [
             ',' => __('Comma (,)'),
             ';' => __('Semicolon (;), for Excel in languages with a decimal comma'),
+            "\t" => __('Tab'),
+            '|' => __('Pipe (|)'),
         ];
+
+        $options = [];
+
+        // The configured separator is among them even when it is another one, so the select never shows a
+        // separator the file isn't written with.
+        foreach (CsvDialect::exportDelimiters() as $delimiter) {
+            $options[$delimiter] = $labels[$delimiter] ?? __('Configured (:delimiter)', ['delimiter' => $delimiter]);
+        }
+
+        return $options;
     }
 
     /**
@@ -143,10 +164,33 @@ trait InteractsWithDataTableExport
      */
     public function availableDataTableExportFormatOptions(): array
     {
-        return array_intersect_key(self::EXPORT_FORMAT_LABELS, array_flip($this->availableDataTableExportFormats()));
+        $formats = $this->availableDataTableExportFormats();
+
+        return array_combine($formats, array_map('strtoupper', $formats));
     }
 
-    public function exportDataTable(string $key, string $format = 'csv', ?array $recordKeys = null, ?array $columns = null, ?string $delimiter = null): StreamedResponse|BinaryFileResponse|null
+    /**
+     * What the export modal's button calls: exportDataTable() with the format, rows, columns (in the user's
+     * order) and separator picked in the modal. Its only argument is the table key, the one thing a wire:target
+     * can match, so only this table's button shows it loading.
+     */
+    public function runDataTableExport(string $key): void
+    {
+        $this->exportDataTable(
+            $key,
+            $this->dataTableExportFormat,
+            $this->dataTableExportRecordKeys,
+            array_values(array_filter($this->dataTableExportColumnOrder, fn (mixed $name): bool => in_array($name, $this->dataTableExportColumns, true))),
+            $this->dataTableExportDelimiter,
+        );
+    }
+
+    /**
+     * Exports the rows to a file on the export disk: in the request, then the browser goes to its download URL
+     * (see DataTableDownloadController), or in a queued job when every row is exported and they are at least
+     * the async() threshold. A selection is always exported in the request.
+     */
+    public function exportDataTable(string $key, string $format = 'csv', ?array $recordKeys = null, ?array $columns = null, ?string $delimiter = null): void
     {
         $builder = $this->resolveDataTableBuilder($key);
         $config = $this->requireExportConfiguration($builder, $key);
@@ -159,8 +203,7 @@ trait InteractsWithDataTableExport
 
         ExportWriterFactory::assertSupported($format);
 
-        // Checked before anything is sent: a CSV streams, so a refusal from inside the stream would
-        // arrive after the headers, as a broken download.
+        // Checked before the file is written: a refusal is an error the modal shows, not a broken download.
         $recordKeys = $recordKeys === null ? null : $builder->normalizeRecordKeys($recordKeys);
 
         // The selection too comes out sorted the way the table shows it.
@@ -169,42 +212,112 @@ trait InteractsWithDataTableExport
         if ($recordKeys === null && $config->asyncThreshold() !== null && $builder->apply($state)->count() >= $config->asyncThreshold()) {
             $this->dispatchDataTableExportJob($builder, $config, $key, $format, $state, $columns, $delimiter);
 
-            return null;
+            return;
         }
 
-        return $this->streamDataTableExport($builder, $config, $key, $format, $state, $recordKeys, $columns, $delimiter);
+        // Written in the request, then streamed from the disk: a file returned from a Livewire action would be
+        // read whole into memory and sent inside the component's response.
+        $exportId = (string) Str::uuid();
+
+        DataTableStatusStore::start('export', $exportId, queued: false);
+
+        try {
+            $file = ExportFile::write($builder, $config, $exportId, $format, $state, $recordKeys, $columns, $delimiter);
+        } catch (Throwable $exception) {
+            DataTableStatusStore::forget('export', $exportId);
+
+            throw $exception;
+        }
+
+        DataTableStatusStore::finish('export', $exportId, $file);
+        DataTableExportFinished::dispatchSafely($exportId, $key, $file['disk'], $file['path']);
+
+        $this->redirect(DataTableDownloadController::url('export', $exportId));
     }
 
-    public function refreshDataTableExportStatus(): void
+    /**
+     * Reads the status of $key's background export again, or of every table's when no key is given.
+     */
+    public function refreshDataTableExportStatus(?string $key = null): void
     {
-        if ($this->dataTableExportId) {
-            $this->dataTableExportStatus = DataTableStatusStore::get('export', $this->dataTableExportId);
+        foreach ($key === null ? array_keys($this->dataTableExportJobs) : [$key] as $tableKey) {
+            if (! isset($this->dataTableExportJobs[$tableKey])) {
+                continue;
+            }
+
+            // Gone from the cache (expired, evicted, or never picked up by a worker): said, instead of polling forever.
+            $this->dataTableExportJobs[$tableKey]['status'] = DataTableStatusStore::get('export', $this->dataTableExportJobs[$tableKey]['id'])
+                ?? ['status' => 'failed', 'message' => ['The export is no longer being tracked. Start it again if you still need it.', []]];
         }
     }
 
-    public function downloadDataTableExport(): StreamedResponse
+    /**
+     * Sends the browser to a short-lived signed URL that streams the file (see DataTableDownloadController):
+     * returned from here, the file would be read whole into memory and sent inside the component's response.
+     */
+    public function downloadDataTableExport(string $key): void
     {
-        $status = $this->dataTableExportId ? DataTableStatusStore::claim('export', $this->dataTableExportId) : null;
+        $id = $this->dataTableExportJobs[$key]['id'] ?? null;
 
-        $path = $status['path'] ?? null;
-
-        if (! $status || $path === null) {
+        if ($id === null) {
             throw new LogicException('No finished export is available for download.');
         }
 
-        $disk = $status['disk'] ?? config('datatable.export.disk', 'local');
+        $status = DataTableStatusStore::get('export', $id);
 
-        $this->resetDataTableExport();
+        // Gone since the modal last looked (expired, pruned): the modal says so instead of a download that fails,
+        // and keeps saying so when it is opened again.
+        if (($status['status'] ?? null) !== 'finished' || empty($status['path']) || ! Storage::disk($status['disk'] ?? config('datatable.export.disk', 'local'))->exists($status['path'])) {
+            $message = ['The export file is no longer available. Start the export again.', []];
 
-        return DiskDownload::once($disk, $path, $status['filename'] ?? basename($path));
+            if ($status !== null) {
+                DataTableStatusStore::fail('export', $id, $message);
+            }
+
+            $this->dataTableExportJobs[$key]['status'] = ['status' => 'failed', 'message' => $message];
+
+            return;
+        }
+
+        $this->resetDataTableExport($key);
+
+        $this->redirect(DataTableDownloadController::url('export', $id));
     }
 
-    public function resetDataTableExport(): void
+    /**
+     * Stops $key's background export: the job stops at its next chunk and leaves no file behind. One already
+     * finished or failed is only forgotten.
+     */
+    public function cancelDataTableExport(string $key): void
     {
-        $this->dataTableExportId = null;
-        $this->dataTableExportStatus = null;
-        $this->dataTableExportRecordKeys = null;
-        $this->dataTableExportTable = null;
+        if (($id = $this->dataTableExportJobs[$key]['id'] ?? null) !== null) {
+            DataTableStatusStore::cancel('export', $id);
+        }
+
+        $this->resetDataTableExport($key);
+    }
+
+    /**
+     * Forgets $key's background export (the job itself goes on), or every table's when no key is given. The rows
+     * picked for the form ($dataTableExportRecordKeys) stay: "Export selected" may have opened the modal on it.
+     */
+    public function resetDataTableExport(?string $key = null): void
+    {
+        if ($key === null) {
+            $this->dataTableExportJobs = [];
+        } else {
+            unset($this->dataTableExportJobs[$key]);
+        }
+    }
+
+    /**
+     * The status of $builder's background export: null right after it started, until it is first read.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function dataTableExportStatus(DataTableBuilder $builder): ?array
+    {
+        return $this->dataTableExportJobs[$builder->key]['status'] ?? null;
     }
 
     protected function requireExportConfiguration(DataTableBuilder $builder, string $key): ExportConfiguration
@@ -235,10 +348,10 @@ trait InteractsWithDataTableExport
             exportId: $exportId,
             auth: AuthContext::capture(),
             delimiter: $delimiter,
+            locale: app()->getLocale(),
         );
 
-        $this->dataTableExportId = $exportId;
-        $this->dataTableExportTable = $builder->key;
+        $this->dataTableExportJobs[$builder->key] = ['id' => $exportId, 'status' => null];
     }
 
     /**
@@ -246,41 +359,6 @@ trait InteractsWithDataTableExport
      */
     public function hasDataTableExportJob(DataTableBuilder $builder): bool
     {
-        return $this->dataTableExportId !== null && $this->dataTableExportTable === $builder->key;
-    }
-
-    protected function streamDataTableExport(DataTableBuilder $builder, ExportConfiguration $config, string $key, string $format, DataTableState $state, ?array $recordKeys, ?array $columns, ?string $delimiter = null): StreamedResponse|BinaryFileResponse
-    {
-        $filename = Str::slug($builder->name ?: $builder->key).'-'.now()->format('Y-m-d-His').'.'.$format;
-
-        if ($format === 'csv') {
-            return response()->streamDownload(
-                function () use ($builder, $config, $state, $recordKeys, $columns, $delimiter): void {
-                    $writer = ExportWriterFactory::make('csv', 'php://output', $delimiter);
-
-                    app(DataTableExporter::class)->run($builder, $config, $writer, $state, $recordKeys, $columns);
-                },
-                $filename,
-                ['Content-Type' => 'text/csv; charset=UTF-8'],
-            );
-        }
-
-        $temporaryPath = tempnam(sys_get_temp_dir(), 'datatable-export-');
-
-        LocalPath::registerTemporaryFileCleanup($temporaryPath);
-
-        try {
-            $writer = ExportWriterFactory::make($format, $temporaryPath);
-
-            app(DataTableExporter::class)->run($builder, $config, $writer, $state, $recordKeys, $columns);
-        } catch (\Throwable $exception) {
-            @unlink($temporaryPath);
-
-            throw $exception;
-        }
-
-        return response()->download($temporaryPath, $filename, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        ])->deleteFileAfterSend();
+        return isset($this->dataTableExportJobs[$builder->key]);
     }
 }

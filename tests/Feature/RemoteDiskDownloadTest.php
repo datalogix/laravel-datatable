@@ -8,12 +8,14 @@ use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsExportAsyncTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use LogicException;
+use Mockery;
 
 /**
  * On a remote disk (S3...), path() is only the object key, not a file this server can open. These use a
@@ -48,7 +50,7 @@ class RemoteDiskDownloadTest extends TestCase
         Post::create(['title' => 'Hello']);
 
         $test = Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'posts', 'csv');
-        $exportId = $test->get('dataTableExportId');
+        $exportId = $test->get('dataTableExportJobs.posts.id');
 
         DataTableStatusStore::finish('export', $exportId, [
             'disk' => 'remote',
@@ -56,8 +58,11 @@ class RemoteDiskDownloadTest extends TestCase
             'filename' => 'posts.csv',
         ]);
 
-        $test->call('downloadDataTableExport')
-            ->assertFileDownloaded('posts.csv', "title\nHello\n", 'text/csv; charset=UTF-8');
+        $test->call('downloadDataTableExport', 'posts');
+
+        $response = $this->get($test->effects['redirect'])->assertDownload('posts.csv')->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
+
+        $this->assertSame("title\nHello\n", $response->streamedContent());
 
         $this->remote->assertMissing('datatable-exports/abc.csv');
     }
@@ -68,17 +73,21 @@ class RemoteDiskDownloadTest extends TestCase
 
         $test = Livewire::test(PostsTable::class)
             ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
+            ->call('prepareDataTableImport', 'posts')
             ->set('dataTableImportMapping', ['title' => 'title'])
             ->call('runDataTableImport', 'posts');
 
-        DataTableStatusStore::finish('import', $test->get('dataTableImportId'), [
+        DataTableStatusStore::finish('import', $test->get('dataTableImportJobs.posts.id'), [
             'errorCount' => 1,
             'errorReportPath' => 'datatable-imports/errors.csv',
             'errorReportDisk' => 'remote',
         ]);
 
-        $test->call('downloadDataTableImportErrors')
-            ->assertFileDownloaded('import-errors.csv', "row,errors\n1,failed\n", 'text/csv; charset=UTF-8');
+        $test->call('downloadDataTableImportErrors', 'posts');
+
+        $response = $this->get($test->effects['redirect'])->assertDownload('import-errors.csv');
+
+        $this->assertSame("row,errors\n1,failed\n", $response->streamedContent());
 
         $this->remote->assertMissing('datatable-imports/errors.csv');
     }
@@ -107,5 +116,28 @@ class RemoteDiskDownloadTest extends TestCase
         $this->expectExceptionMessage('The file [missing.csv] is no longer available on the [remote] disk.');
 
         DiskDownload::once('remote', 'missing.csv', 'missing.csv');
+    }
+
+    public function test_a_file_that_cannot_be_opened_is_an_error_before_the_download_starts(): void
+    {
+        $disk = Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('exists')->andReturnTrue();
+        $disk->shouldReceive('readStream')->andReturnNull();
+        Storage::set('unreadable', $disk);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The file [datatable-exports/x.csv] on the [unreadable] disk could not be read.');
+
+        DiskDownload::once('unreadable', 'datatable-exports/x.csv', 'x.csv');
+    }
+
+    public function test_a_file_someone_else_claimed_meanwhile_is_not_sent(): void
+    {
+        $this->remote->put('report.csv', 'a,b');
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('was handed out already');
+
+        DiskDownload::once('remote', 'report.csv', 'report.csv', claim: fn () => false);
     }
 }

@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use ReflectionMethod;
+use ReflectionNamedType;
 
 /**
  * A dotted column name that goes through relations: "author.name" is the name column of the author
@@ -124,9 +125,21 @@ final class RelationPath
     {
         // isRelation() is true for any method: never call one Model itself has (save, delete, push...),
         // nor one that needs arguments.
-        if (method_exists(Model::class, $name) || ! $model->isRelation($name)
-            || (method_exists($model, $name) && (new ReflectionMethod($model, $name))->getNumberOfRequiredParameters() > 0)) {
+        if (method_exists(Model::class, $name) || ! $model->isRelation($name)) {
             return null;
+        }
+
+        if (method_exists($model, $name)) {
+            $method = new ReflectionMethod($model, $name);
+            $type = $method->getReturnType();
+
+            // Calling it is the only way to know, so a method that says it returns something else (a total(),
+            // a publish()...) is never called: it may query or change data. One with no return type still is.
+            if ($method->getNumberOfRequiredParameters() > 0
+                || ($type instanceof ReflectionNamedType && ($type->isBuiltin() || ! is_a($type->getName(), Relation::class, true)))
+                || ($type !== null && ! $type instanceof ReflectionNamedType)) {
+                return null;
+            }
         }
 
         $relation = self::unconstrained($model, $name);

@@ -34,6 +34,11 @@ class DataTableBuilderResolverNotABuilder
         return DataTableBuilder::make(key: 'union');
     }
 
+    public function nullable(): ?DataTableBuilder
+    {
+        return null;
+    }
+
     public static function staticTable(): DataTableBuilder
     {
         return DataTableBuilder::make(key: 'static');
@@ -85,7 +90,7 @@ class DataTableBuilderResolverTest extends TestCase
 
     public function test_only_a_public_instance_method_declaring_exactly_a_builder_return_type_is_accepted(): void
     {
-        foreach (['untyped', 'union', 'staticTable', 'hidden'] as $key) {
+        foreach (['untyped', 'union', 'nullable', 'staticTable', 'hidden'] as $key) {
             try {
                 DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, $key);
                 $this->fail("[{$key}] should have been refused.");

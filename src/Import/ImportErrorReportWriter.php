@@ -3,7 +3,6 @@
 namespace Datalogix\DataTable\Import;
 
 use Datalogix\DataTable\Export\Writers\CsvExportWriter;
-use Datalogix\DataTable\Support\CsvFormulaGuard;
 use DateTimeInterface;
 
 class ImportErrorReportWriter
@@ -22,17 +21,30 @@ class ImportErrorReportWriter
         if ($this->writer === null) {
             $this->writer = new CsvExportWriter($this->destination);
             $this->writer->open();
-            $this->writer->writeHeader(['row', 'errors', ...$this->header]);
+            $this->writer->writeHeader([$this->reportColumn('row'), $this->reportColumn('errors'), ...$this->header]);
         }
 
         $this->writer->writeRow([
             $error->rowNumber,
             implode(' | ', $error->messages),
             ...array_map(
-                fn (string $column) => CsvFormulaGuard::sanitize($this->cellText($error->rawData[$column] ?? null)),
+                fn (string $column) => $this->cellText($error->rawData[$column] ?? null),
                 $this->header
             ),
         ]);
+    }
+
+    /**
+     * The report's own column, named so that it doesn't repeat one of the file's: a report with two columns of
+     * one name couldn't be imported again once corrected.
+     */
+    protected function reportColumn(string $name): string
+    {
+        while (in_array($name, $this->header, true)) {
+            $name = '_'.$name;
+        }
+
+        return $name;
     }
 
     /**
@@ -48,11 +60,6 @@ class ImportErrorReportWriter
             $value instanceof DateTimeInterface => $value->format('Y-m-d H:i:s'),
             default => (string) json_encode($value),
         };
-    }
-
-    public function wasWritten(): bool
-    {
-        return $this->writer !== null;
     }
 
     public function close(): void

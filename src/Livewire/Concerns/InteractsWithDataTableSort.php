@@ -2,12 +2,27 @@
 
 namespace Datalogix\DataTable\Livewire\Concerns;
 
-use Livewire\Attributes\Url;
-
 trait InteractsWithDataTableSort
 {
-    #[Url(as: 'sort', history: true)]
     public null|array|string $sort = null;
+
+    protected function queryStringInteractsWithDataTableSort(): array
+    {
+        return [
+            'sort' => ['as' => $this->dataTableQueryStringKey('sort'), 'history' => true],
+        ];
+    }
+
+    /**
+     * Only the browser sets $sort itself: Back/Forward puts back the URL's value from history, which each
+     * table takes like updatedSearch() (no sort there means the table's default).
+     */
+    public function updatedSort(): void
+    {
+        foreach ($this->resolvedDataTableStateNames() as $name) {
+            data_set($this->dataTableStates, $name ? "{$name}.sorts" : 'sorts', $this->parseSortQuery($name));
+        }
+    }
 
     /**
      * A click sorts by $column alone (asc, then desc, then back to the table's default); with $multiple (a
@@ -17,6 +32,11 @@ trait InteractsWithDataTableSort
     {
         $builder = $this->resolveDataTableBuilder($key);
         $name = $builder->name;
+
+        // Only a header the table renders as sortable can be clicked: anything else is left alone.
+        if ($builder->allowedSorts([$column => 'asc']) === []) {
+            return;
+        }
 
         // What the table shows now, a sort restored from the session included: the URL only has what was clicked.
         $current = $this->normalizeSorts((array) data_get($this->dataTableStates, $name ? "{$name}.sorts" : 'sorts', []));
@@ -81,10 +101,13 @@ trait InteractsWithDataTableSort
         $value = '';
 
         if (is_array($this->sort) && $name) {
-            $value = trim((string) data_get($this->sort, $name, ''));
+            $value = data_get($this->sort, $name, '');
         } elseif (is_string($this->sort)) {
-            $value = trim((string) $this->sort);
+            $value = $this->sort;
         }
+
+        // Anything else (?sort[posts][]=a) is not a sort a click could have written.
+        $value = is_string($value) ? trim($value) : '';
 
         if ($value === '') {
             return [];

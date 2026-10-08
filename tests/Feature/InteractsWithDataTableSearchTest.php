@@ -96,6 +96,30 @@ class InteractsWithDataTableSearchTest extends TestCase
 
         $test->set('dataTableStates.first.search', 'hello');
 
-        $test->assertSet('page', ['first' => 1]);
+        $test->assertSet('dataTableStates.first.page', 1);
+        $test->assertSet('page', []);
+    }
+
+    public function test_going_back_to_a_url_without_the_search_clears_it_from_the_table(): void
+    {
+        Livewire::test(MultiplePostsTable::class)
+            ->set('dataTableStates.first.search', 'foo')
+            ->set('dataTableStates.second.search', 'bar')
+            // What Livewire does on Back: the URL-bound property gets the value the earlier URL had.
+            ->set('search', ['second' => 'bar'])
+            ->assertSet('dataTableStates.first.search', '')
+            ->assertSet('dataTableStates.second.search', 'bar')
+            ->set('search', null)
+            ->assertSet('dataTableStates.second.search', '');
+    }
+
+    public function test_going_back_also_reaches_a_table_whose_state_is_kept_flat(): void
+    {
+        Livewire::test(FlatNamePostsTable::class)
+            ->set('dataTableStates.search', 'hello')
+            ->set('search', null)
+            ->assertSet('dataTableStates.search', '')
+            ->set('search', 'again')
+            ->assertSet('dataTableStates.search', 'again');
     }
 }

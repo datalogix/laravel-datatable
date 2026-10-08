@@ -21,11 +21,26 @@ class CsvDialect
     public const EXPORT_DELIMITERS = [',', ';'];
 
     /**
+     * The separators a user may pick in the export modal: a comma, a semicolon, and the configured
+     * `export.csv.delimiter` when it is another one (a tab, a pipe...).
+     *
+     * @return array<int, string>
+     */
+    public static function exportDelimiters(): array
+    {
+        $configured = config('datatable.export.csv.delimiter');
+
+        return is_string($configured) && $configured !== '' && ! in_array($configured, self::EXPORT_DELIMITERS, true)
+            ? [...self::EXPORT_DELIMITERS, $configured]
+            : self::EXPORT_DELIMITERS;
+    }
+
+    /**
      * $delimiter if it is one a user may pick, the default otherwise.
      */
     public static function exportDelimiter(?string $delimiter = null): string
     {
-        if ($delimiter !== null && in_array($delimiter, self::EXPORT_DELIMITERS, true)) {
+        if ($delimiter !== null && in_array($delimiter, self::exportDelimiters(), true)) {
             return $delimiter;
         }
 

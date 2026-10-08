@@ -23,7 +23,7 @@ class FlatNamePostsTable extends Component
         return DataTableBuilder::make(name: '')
             ->for(Post::class)
             ->column(TextColumn::make('title')->sortable()->searchable())
-            ->column(TextColumn::make('slug')->filterable())
+            ->column(TextColumn::make('slug')->sortable())
             ->filter(SelectFilter::make('slug')->options(['flat-slug' => 'Flat slug']))
             ->perPage(5)
             ->perPageOptions([5, 10, 15]);

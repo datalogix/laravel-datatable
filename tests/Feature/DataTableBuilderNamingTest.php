@@ -5,6 +5,7 @@ namespace Datalogix\DataTable\Tests\Feature;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
+use LogicException;
 
 class DataTableBuilderNamingTest extends TestCase
 {
@@ -35,5 +36,17 @@ class DataTableBuilderNamingTest extends TestCase
     protected function secondTable(): DataTableBuilder
     {
         return DataTableBuilder::make()->for(Post::class);
+    }
+
+    public function test_a_name_that_is_a_key_of_the_tables_state_is_refused(): void
+    {
+        foreach (DataTableBuilder::RESERVED_NAMES as $name) {
+            try {
+                DataTableBuilder::make(name: $name, key: 'reserved');
+                $this->fail("[{$name}] should have been refused.");
+            } catch (LogicException $exception) {
+                $this->assertStringContainsString("The data table name [{$name}] is reserved", $exception->getMessage());
+            }
+        }
     }
 }

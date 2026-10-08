@@ -119,6 +119,26 @@ class InteractsWithDataTableSessionPersistenceTest extends TestCase
             ->assertSet('dataTableStates.posts.page', 3);
     }
 
+    public function test_a_search_from_the_url_other_than_the_sessions_starts_on_the_first_page(): void
+    {
+        $this->createPosts(40);
+
+        session([$this->dataTableSessionKey(PostsTable::class) => ['page' => 2, 'search' => 'Post']]);
+
+        Livewire::withQueryParams(['search' => ['posts' => 'Post 1']])
+            ->test(PostsTable::class)
+            ->assertSet('dataTableStates.posts.page', 1);
+    }
+
+    public function test_filters_from_the_url_other_than_the_sessions_start_on_the_first_page(): void
+    {
+        session([$this->dataTableSessionKey(PostsTableWithFilterableColumn::class) => ['page' => 2, 'filters' => ['slug' => 'from-session']]]);
+
+        Livewire::withQueryParams(['filters' => ['posts' => ['slug' => 'from-url']]])
+            ->test(PostsTableWithFilterableColumn::class)
+            ->assertSet('dataTableStates.posts.page', 1);
+    }
+
     public function test_the_url_wins_over_the_session_when_both_carry_filters(): void
     {
         session([$this->dataTableSessionKey(PostsTableWithFilterableColumn::class) => ['filters' => ['slug' => 'from-session']]]);
@@ -133,9 +153,20 @@ class InteractsWithDataTableSessionPersistenceTest extends TestCase
         $this->createPosts(40);
 
         Livewire::test(PostsTable::class)
-            ->call('pageNamedDataTableBy', 'posts', 4);
+            ->call('pageNamedDataTableBy', 'posts', 2);
 
-        $this->assertSame(4, session($this->dataTableSessionKey(PostsTable::class).'.page'));
+        $this->assertSame(2, session($this->dataTableSessionKey(PostsTable::class).'.page'));
+    }
+
+    public function test_the_session_keeps_the_page_shown_when_one_past_the_last_is_clamped(): void
+    {
+        $this->createPosts(40);
+
+        Livewire::test(PostsTable::class)
+            ->call('pageNamedDataTableBy', 'posts', 9)
+            ->assertSet('dataTableStates.posts.page', 3);
+
+        $this->assertSame(3, session($this->dataTableSessionKey(PostsTable::class).'.page'));
     }
 
     public function test_two_components_with_a_same_named_table_do_not_share_their_session_state(): void
@@ -183,10 +214,37 @@ class InteractsWithDataTableSessionPersistenceTest extends TestCase
         $this->assertSame(['slug' => ''], session($this->dataTableSessionKey(PostsTableWithFilterableColumn::class).'.filters'));
     }
 
+    public function test_a_restored_sort_page_and_per_page_survive_the_next_request(): void
+    {
+        $this->createPosts(40);
+
+        session([$this->dataTableSessionKey(PostsTable::class) => ['page' => 3, 'perPage' => 10, 'sorts' => ['title' => 'desc']]]);
+
+        Livewire::test(PostsTable::class)
+            ->assertSet('dataTableStates.posts.page', 3)
+            ->call('$refresh')
+            ->assertSet('dataTableStates.posts.page', 3)
+            ->assertSet('dataTableStates.posts.perPage', 10)
+            ->assertSet('dataTableStates.posts.sorts', ['title' => 'desc']);
+
+        $this->assertSame(
+            ['sorts' => ['title' => 'desc'], 'page' => 3, 'perPage' => 10],
+            array_intersect_key(session($this->dataTableSessionKey(PostsTable::class)), array_flip(['sorts', 'page', 'perPage'])),
+        );
+    }
+
     protected function createPosts(int $count): void
     {
         for ($i = 1; $i <= $count; $i++) {
             Post::create(['title' => "Post {$i}"]);
         }
+    }
+
+    public function test_a_saved_sort_on_a_column_that_is_no_longer_sortable_gives_way_to_the_default(): void
+    {
+        session([$this->dataTableSessionKey(PostsTable::class) => ['sorts' => ['slug' => 'desc']]]);
+
+        Livewire::test(PostsTable::class)
+            ->assertSet('dataTableStates.posts.sorts', []);
     }
 }

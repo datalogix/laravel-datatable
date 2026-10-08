@@ -27,7 +27,7 @@ class DataTableFastUpsertBatchTest extends TestCase
         Schema::table('posts', fn ($table) => $table->unique('slug'));
     }
 
-    public function test_a_chunk_is_written_in_one_statement(): void
+    public function test_a_chunk_is_written_in_one_statement_for_its_updates_and_one_for_its_new_rows(): void
     {
         Post::create(['title' => 'Old', 'slug' => 'a']);
 
@@ -41,7 +41,7 @@ class DataTableFastUpsertBatchTest extends TestCase
 
         $writes = collect(DB::getQueryLog())->pluck('query')->filter(fn ($sql) => str_starts_with(strtolower($sql), 'insert'));
 
-        $this->assertCount(1, $writes);
+        $this->assertCount(2, $writes);
         $this->assertSame([1, 2, 0], [$result->updated, $result->created, $result->errorCount]);
         $this->assertSame(['A, edited', 'B', 'C'], Post::orderBy('slug')->pluck('title')->all());
     }

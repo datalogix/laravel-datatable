@@ -7,28 +7,55 @@ use Datalogix\DataTable\DataTableState;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
-use Livewire\Attributes\Url;
 use Livewire\WithoutUrlPagination;
 
 trait InteractsWithDataTablePagination
 {
+    // Only acts on a component that also uses WithPagination: keeps its own ?page= off the URL, where the
+    // tables' page already is.
     use WithoutUrlPagination;
 
-    #[Url(as: 'perPage', history: true)]
     public null|array|int $perPage = null;
 
-    #[Url(as: 'page', history: true)]
     public null|array|int $page = null;
+
+    protected function queryStringInteractsWithDataTablePagination(): array
+    {
+        return [
+            'perPage' => ['as' => $this->dataTableQueryStringKey('perPage'), 'history' => true],
+            'page' => ['as' => $this->dataTableQueryStringKey('page'), 'history' => true],
+        ];
+    }
 
     public function resolveDataTableRows(DataTableBuilder $builder, DataTableState $state): LengthAwarePaginator|EloquentCollection|Collection|array
     {
         $rows = $builder->paginate($state);
 
+        // A page past the last one (fewer rows since) was clamped: the session remembers the page shown.
         if ($rows instanceof LengthAwarePaginator && $rows->currentPage() !== $state->page) {
             $this->setNamedDataTablePage($builder->name, $rows->currentPage());
+            $this->persistDataTableState($builder);
         }
 
         return $rows;
+    }
+
+    /**
+     * Only the browser sets $page and $perPage itself: Back/Forward puts back the URL's value from history,
+     * which each table takes like updatedSearch().
+     */
+    public function updatedPage(): void
+    {
+        foreach ($this->resolvedDataTableStateNames() as $name) {
+            data_set($this->dataTableStates, $name ? "{$name}.page" : 'page', $this->parsePageQuery($name) ?? 1);
+        }
+    }
+
+    public function updatedPerPage(): void
+    {
+        foreach ($this->resolvedDataTableStateNames() as $name) {
+            data_set($this->dataTableStates, $name ? "{$name}.perPage" : 'perPage', $this->parsePerPageQuery($name));
+        }
     }
 
     public function pageNamedDataTableBy(string $key, mixed $page): void
@@ -53,7 +80,8 @@ trait InteractsWithDataTablePagination
     {
         $value = data_get($this->dataTableStates, $name ? "{$name}.page" : 'page', null);
 
-        if (! is_numeric($value) || (int) $value < 1) {
+        // The first page is what no page in the URL means already.
+        if (! is_numeric($value) || (int) $value <= 1) {
             if (is_array($this->page)) {
                 data_forget($this->page, $name);
             } else {
@@ -63,7 +91,7 @@ trait InteractsWithDataTablePagination
             return;
         }
 
-        $page = max(1, (int) $value);
+        $page = (int) $value;
 
         if (! $name) {
             $this->page = $page;

@@ -1,4 +1,4 @@
-@php $url = $column->resolveUrl($value, $row); @endphp
+@php $url = $column->resolveUrl($column->value($row), $row); @endphp
 @if ($url !== null)
     <tk:link
         href="{{ $url }}"

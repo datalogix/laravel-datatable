@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Export\Writers;
 
 use Datalogix\DataTable\Support\CsvDialect;
+use Datalogix\DataTable\Support\CsvFormulaGuard;
 use Datalogix\DataTable\Support\LocalPath;
 use Datalogix\DataTable\Support\OptionalDependency;
 use League\Csv\Writer;
@@ -49,12 +50,12 @@ class CsvExportWriter implements ExportWriter
 
     public function writeHeader(array $headings): void
     {
-        $this->writer?->insertOne($headings);
+        $this->writer?->insertOne(CsvFormulaGuard::sanitizeRow($headings));
     }
 
     public function writeRow(array $row): void
     {
-        $this->writer?->insertOne($row);
+        $this->writer?->insertOne(CsvFormulaGuard::sanitizeRow($row));
     }
 
     public function close(): void

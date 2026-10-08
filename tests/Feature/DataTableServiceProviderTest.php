@@ -10,6 +10,7 @@ use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use LogicException;
@@ -60,23 +61,46 @@ class DataTableServiceProviderTest extends TestCase
         }
     }
 
-    public function test_the_config_and_lang_files_are_registered_for_publishing(): void
+    public function test_the_config_file_is_registered_for_publishing(): void
     {
         $configPaths = ServiceProvider::pathsToPublish(DataTableServiceProvider::class, 'datatable-config');
-        $langPaths = ServiceProvider::pathsToPublish(DataTableServiceProvider::class, 'datatable-lang');
 
         $this->assertNotEmpty($configPaths);
-        $this->assertNotEmpty($langPaths);
 
         foreach ($configPaths as $source => $destination) {
             $this->assertFileExists($source);
             $this->assertStringEndsWith('datatable.php', $destination);
         }
+    }
 
-        foreach ($langPaths as $source => $destination) {
-            $this->assertFileExists($source);
-            $this->assertStringEndsWith('pagination.php', $destination);
+    public function test_the_package_does_not_override_the_apps_own_pagination_translations(): void
+    {
+        // A real lang/pt_BR/pagination.php of the app, read from disk the way Laravel reads it.
+        $file = $this->app->langPath('pt_BR/pagination.php');
+        File::ensureDirectoryExists(dirname($file));
+        File::put($file, "<?php return ['previous' => 'APP_PREV'];");
+
+        try {
+            $this->app->setLocale('pt_BR');
+
+            $this->assertSame('APP_PREV', __('pagination.previous'));
+            $this->assertFalse(File::exists(__DIR__.'/../../resources/lang/pt_BR/pagination.php'));
+        } finally {
+            File::delete($file);
         }
+    }
+
+    public function test_the_results_count_is_pluralized_in_english_and_portuguese(): void
+    {
+        $this->assertSame('results', trans_choice('result|results', 0));
+        $this->assertSame('result', trans_choice('result|results', 1));
+
+        $this->app->setLocale('pt_BR');
+
+        $this->assertSame('resultados', trans_choice('result|results', 0));
+        $this->assertSame('resultado', trans_choice('result|results', 1));
+        $this->assertSame('resultados', trans_choice('result|results', 40));
+        $this->assertSame('Página anterior', __('Previous page'));
     }
 
     public function test_the_prune_files_console_command_is_registered(): void

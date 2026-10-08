@@ -18,6 +18,7 @@ use Datalogix\DataTable\Concerns\InteractsWithRecords;
 use Datalogix\DataTable\Concerns\InteractsWithSearch;
 use Datalogix\DataTable\Concerns\InteractsWithSessionPersistence;
 use Datalogix\DataTable\Concerns\InteractsWithSort;
+use Datalogix\DataTable\Concerns\InteractsWithSummaries;
 use Datalogix\DataTable\View\Components\DataTable;
 use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
@@ -41,6 +42,12 @@ class DataTableBuilder implements Htmlable, Stringable
     use InteractsWithSearch;
     use InteractsWithSessionPersistence;
     use InteractsWithSort;
+    use InteractsWithSummaries;
+
+    /**
+     * The keys of a table's own state (dataTableStates.<name>.<key>), which a table name can't be.
+     */
+    public const RESERVED_NAMES = ['sorts', 'sort', 'page', 'perPage', 'search', 'filters'];
 
     public readonly string $key;
 
@@ -57,6 +64,12 @@ class DataTableBuilder implements Htmlable, Stringable
         // would nest it one level deeper, where nothing that syncs the state looks for it.
         if (str_contains($this->name, '.')) {
             throw new LogicException("The data table name [{$this->name}] can't contain a dot: name it like [".str_replace('.', '_', $this->name).'] instead.');
+        }
+
+        // Nor be one of the keys a table's state holds: "filters.search" would read as the filters of a table
+        // without a name, not as the search of a table named "filters".
+        if (in_array($this->name, self::RESERVED_NAMES, true)) {
+            throw new LogicException("The data table name [{$this->name}] is reserved (".implode(', ', self::RESERVED_NAMES).'): name the method or pass make(name: ...) another way.');
         }
 
         $this->perPage((int) config('datatable.per_page', 15));
@@ -112,10 +125,11 @@ class DataTableBuilder implements Htmlable, Stringable
      */
     public function hasNonDefaultState(DataTableState $state): bool
     {
+        // Compared as the table applies them: a per-page or a sort it wouldn't accept from the URL changes nothing.
         if ($state->page !== 1
-            || $state->perPage !== $this->getPerPage()
+            || $this->allowedPerPage($state->perPage) !== $this->getPerPage()
             || $state->search !== ''
-            || $state->sorts !== $this->sorts()) {
+            || ($this->allowedSorts($state->sorts) ?: $this->sorts()) !== $this->sorts()) {
             return true;
         }
 

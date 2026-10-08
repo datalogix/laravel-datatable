@@ -1,19 +1,26 @@
-@props(['builder', 'row'])
 @php
 
 $visibleActions = collect();
 
+$actionRoutes = [];
+
+// Each action's route is worked out once per row: it may run user closures (a route built from the row), and the
+// button needs it in more than one place. A link the row can't make (an empty route parameter, an unsafe URL, a
+// route name that isn't registered) leaves the action out rather than showing a button that goes nowhere.
 foreach ($builder->actions() as $candidateAction) {
-    if ($candidateAction->isVisible($row) && $candidateAction->isAuthorized($row)) {
+    if (! $candidateAction->isVisible($row) || ! $candidateAction->isAuthorized($row)) {
+        continue;
+    }
+
+    $actionRoutes[$candidateAction->name()] = $candidateAction->generateRoute($row);
+
+    if ($actionRoutes[$candidateAction->name()] !== null || ! $candidateAction->hasUrl()) {
         $visibleActions->push($candidateAction);
     }
 }
 
+$actionRoutes = collect($actionRoutes);
 $recordKey = $builder->recordKey($row);
-
-// Each action's route and confirm message are worked out once per row: they may run user closures (a route
-// built from the row, a message naming it), and the button needs them in more than one place.
-$actionRoutes = $visibleActions->mapWithKeys(fn ($action) => [$action->name() => $action->generateRoute($row)]);
 $asDropdown = $builder->shouldUseActionsDropdownForCount($visibleActions->count());
 
 $actionClickAttributes = function ($action) use ($builder, $row, $recordKey, $actionRoutes) {
@@ -35,8 +42,12 @@ $actionClickAttributes = function ($action) use ($builder, $row, $recordKey, $ac
         return [];
     }
 
+    // Once confirmed, the link goes where its own click would have: a new tab for target="_blank", a page load for a
+    // file or another site, wire:navigate only where tk:element put it.
+    $follow = "((el) => el.target === '_blank' ? window.open(el.href, '_blank', 'noopener') : (el.hasAttribute('wire:navigate') && el.origin === window.location.origin ? Livewire.navigate(el.href) : window.location.assign(el.href)))(\$el)";
+
     $onClick = $href
-        ? 'askConfirm(' . Js::from($confirmMessage) . ', () => Livewire.navigate(' . Js::from($href) . '), ' . Js::from($isDanger) . ')'
+        ? 'askConfirm(' . Js::from($confirmMessage) . ", () => {$follow}, " . Js::from($isDanger) . ')'
         : 'askConfirm(' . Js::from($confirmMessage) . ", () => \$wire.{$runCall}, " . Js::from($isDanger) . ')';
 
     // A confirmed href navigates instead of calling the wire method, so it has no request to scope to.
@@ -49,20 +60,21 @@ $actionClickAttributes = function ($action) use ($builder, $row, $recordKey, $ac
         size="sm"
         :items="$visibleActions->map(fn ($action) => [
             'href' => $actionRoutes[$action->name()],
-            'label' => $action->label(),
-            'icon' => $action->iconName(),
+            'label' => $action->getLabel(),
+            'icon' => $action->getIcon(),
             ...$actionClickAttributes($action),
         ] + $action->attributes())"
     />
 @else
     @foreach ($visibleActions as $action)
+        {{-- A link navigates instead of calling the component: no request of its own to show loading for. --}}
         <tk:button
             size="sm"
-            loading
+            :loading="! $actionRoutes[$action->name()]"
             :href="$actionRoutes[$action->name()]"
-            :label="$action->label()"
-            :icon="$action->iconName()"
-            :attributes="TALLKit::attributes($actionClickAttributes($action), $action->attributesBag())"
+            :label="$action->getLabel()"
+            :icon="$action->getIcon()"
+            :attributes="TALLKit::attributesMerge($actionClickAttributes($action), $action->attributesBag())"
         />
     @endforeach
 @endif

@@ -12,23 +12,23 @@ class BaseActionTest extends TestCase
         $action = Action::make('approve_post');
 
         $this->assertSame('approve_post', $action->name());
-        $this->assertSame('Approve Post', $action->label());
-        $this->assertNull($action->iconName());
+        $this->assertSame('Approve Post', $action->getLabel());
+        $this->assertNull($action->getIcon());
     }
 
     public function test_make_accepts_an_explicit_label_and_icon(): void
     {
         $action = Action::make('approve', 'Approve now', 'check');
 
-        $this->assertSame('Approve now', $action->label());
-        $this->assertSame('check', $action->iconName());
+        $this->assertSame('Approve now', $action->getLabel());
+        $this->assertSame('check', $action->getIcon());
     }
 
     public function test_icon_overrides_the_icon_name(): void
     {
         $action = Action::make('approve')->icon('thumbs-up');
 
-        $this->assertSame('thumbs-up', $action->iconName());
+        $this->assertSame('thumbs-up', $action->getIcon());
     }
 
     public function test_resolve_confirm_message_returns_null_when_no_confirm_is_configured(): void

@@ -1,5 +1,11 @@
-@if ($builder->isImportable())
-    @php($importStep = $livewire->dataTableImportStep($builder))
+@if ($builder->canImport())
+    @php
+        $importStep = $livewire->dataTableImportStep($builder);
+        $importKey = Js::from($builder->key);
+        // The method, then the modal closes: Close and Cancel leave nothing behind to show.
+        $andClose = fn (string $method) => "\$wire.{$method}({$importKey}).then(() => \$dispatch('modal-close', { name: "
+            . Js::from($livewire->dataTableModalName('import', $builder)) . ' }))';
+    @endphp
 
     <tk:modal
         name="{{ $livewire->dataTableModalName('import', $builder) }}"
@@ -12,60 +18,86 @@
     >
         <div class="space-y-4">
             @if ($importStep === 'job')
-                @php($status = $livewire->dataTableImportStatus['status'] ?? 'processing')
+                @php($importStatus = $livewire->dataTableImportStatus($builder))
+                @php($status = $importStatus['status'] ?? 'processing')
 
                 @if ($status === 'processing')
-                    <div wire:poll.2s="refreshDataTableImportStatus">
+                    <div wire:poll.2s="refreshDataTableImportStatus({{ $importKey }})">
                         <tk:alert
                             type="info"
-                            :message="__(':processed rows processed so far...', ['processed' => $livewire->dataTableImportStatus['processed'] ?? 0])"
+                            :message="__(':processed rows processed so far...', ['processed' => $importStatus['processed'] ?? 0])"
                         />
+
+                        <div class="flex justify-between gap-2">
+                            {{-- Stops the job itself, at its next chunk. --}}
+                            <tk:button
+                                loading
+                                wire:target="cancelDataTableImport({{ $importKey }})"
+                                label="Cancel import"
+                                variant="danger"
+                                x-on:click="{{ $andClose('cancelDataTableImport') }}"
+                            />
+
+                            {{-- Stops waiting, not the job: with no worker running, the modal would otherwise never let go. --}}
+                            <tk:button
+                                loading
+                                wire:target="resetDataTableImport({{ $importKey }})"
+                                label="Close"
+                                x-on:click="{{ $andClose('resetDataTableImport') }}"
+                            />
+                        </div>
                     </div>
                 @elseif ($status === 'finished')
-                    @if ($livewire->dataTableImportStatus['rolledBack'] ?? false)
+                    @if ($importStatus['rolledBack'] ?? false)
                         <tk:alert
                             type="danger"
                             :message="__('Nothing was imported: :errors rows have errors. Fix them and import the file again.', [
-                                'errors' => $livewire->dataTableImportStatus['errorCount'] ?? 0,
+                                'errors' => $importStatus['errorCount'] ?? 0,
                             ])"
                         />
                     @else
                         <tk:alert
                             type="success"
                             :message="__(':created created, :updated updated, :errors with errors.', [
-                                'created' => $livewire->dataTableImportStatus['created'] ?? 0,
-                                'updated' => $livewire->dataTableImportStatus['updated'] ?? 0,
-                                'errors' => $livewire->dataTableImportStatus['errorCount'] ?? 0,
+                                'created' => $importStatus['created'] ?? 0,
+                                'updated' => $importStatus['updated'] ?? 0,
+                                'errors' => $importStatus['errorCount'] ?? 0,
                             ])"
                         />
                     @endif
 
+                    @if ($importStatus['errorReportGone'] ?? false)
+                        <tk:alert type="warning" message="The error report is no longer available." />
+                    @endif
+
                     <div class="flex justify-between gap-2">
-                        @if (! empty($livewire->dataTableImportStatus['errorReportPath']))
+                        @if (! empty($importStatus['errorReportPath']))
                             <tk:button
                                 loading
-                                wire:target="downloadDataTableImportErrors"
+                                wire:target="downloadDataTableImportErrors({{ $importKey }})"
                                 label="Download error report"
-                                action="downloadDataTableImportErrors"
+                                x-on:click="$wire.downloadDataTableImportErrors({{ $importKey }})"
                             />
                         @endif
 
                         <tk:button
                             loading
-                            label="Reset"
-                            action="resetDataTableImport"
+                            wire:target="resetDataTableImport({{ $importKey }})"
+                            label="Close"
+                            x-on:click="{{ $andClose('resetDataTableImport') }}"
                         />
                     </div>
                 @elseif ($status === 'failed')
                     <tk:alert
                         type="danger"
-                        :message="\Datalogix\DataTable\Support\DataTableStatusStore::failureMessage($livewire->dataTableImportStatus, 'The import failed.')"
+                        :message="\Datalogix\DataTable\Support\DataTableStatusStore::failureMessage($importStatus, 'The import failed.')"
                     />
 
                     <tk:button
                         loading
-                        label="Reset"
-                        action="resetDataTableImport"
+                        wire:target="resetDataTableImport({{ $importKey }})"
+                        label="Close"
+                        x-on:click="{{ $andClose('resetDataTableImport') }}"
                     />
                 @endif
             @elseif ($importStep === 'upload')
@@ -82,8 +114,8 @@
                     variant="primary"
                     class="w-full"
                     loading
-                    wire:target="prepareDataTableImport"
-                    :disabled="! $livewire->dataTableImportFile"
+                    wire:target="prepareDataTableImport({{ $importKey }})"
+                    :disabled="! $livewire->hasDataTableImportFile($builder)"
                     label="Next: map columns"
                     action="prepareDataTableImport({{ Js::from($builder->key) }})"
                 />
@@ -101,7 +133,7 @@
                             'placeholder' => 'Ignore',
                             'options' => collect($livewire->dataTableImportFields)->pluck('label', 'name')->all(),
                             // Named like its wire:model, so a mapping error is shown under its own select.
-                            'attributes' => TALLKit::attributes(['name' => "dataTableImportMapping[{$position}]"]),
+                            'attributes' => TALLKit::attributesMerge(['name' => "dataTableImportMapping[{$position}]"]),
                         ])
                     @endforeach
                 </div>
@@ -110,7 +142,7 @@
                     <tk:button
                         variant="primary"
                         loading
-                        wire:target="runDataTableImport"
+                        wire:target="runDataTableImport({{ $importKey }})"
                         :disabled="collect($livewire->dataTableImportMapping)->filter()->isEmpty() || collect($livewire->dataTableImportMapping)->filter()->duplicates()->isNotEmpty()"
                         label="Run import"
                         action="runDataTableImport({{ Js::from($builder->key) }})"
@@ -118,8 +150,9 @@
 
                     <tk:button
                         loading
+                        wire:target="resetDataTableImport({{ $importKey }})"
                         label="Cancel"
-                        action="resetDataTableImport"
+                        x-on:click="{{ $andClose('resetDataTableImport') }}"
                     />
                 </div>
             @endif

@@ -46,4 +46,13 @@ class BooleanColumnTest extends TestCase
         $this->assertStringContainsString('name="minus"', $html);
         $this->assertStringContainsString('text-gray-400', $html);
     }
+
+    public function test_export_value_writes_true_and_false_as_one_and_zero(): void
+    {
+        $column = BooleanColumn::make('is_admin');
+
+        $this->assertSame(1, $column->exportValue(['is_admin' => true]));
+        $this->assertSame(0, $column->exportValue(['is_admin' => false]));
+        $this->assertNull($column->exportValue(['is_admin' => null]));
+    }
 }

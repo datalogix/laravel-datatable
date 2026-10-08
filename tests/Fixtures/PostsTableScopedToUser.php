@@ -23,7 +23,7 @@ class PostsTableScopedToUser extends Component
             ->modifyQueryUsing(fn ($query) => $query->where('title', 'like', auth()->user()->name.'%'))
             ->column(TextColumn::make('title'))
             ->exportable(fn ($config) => $config->async(1)->authorize(fn () => auth()->check()))
-            ->importable(fn ($config) => $config->authorize(fn () => auth()->check()));
+            ->importable(fn ($config) => $config->async(1)->authorize(fn () => auth()->check()));
     }
 
     public function render()

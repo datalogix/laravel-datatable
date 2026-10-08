@@ -58,6 +58,17 @@ class InteractsWithDataTableFiltersTest extends TestCase
         $test->assertSet('filters', ['second' => ['slug' => ['second-slug']]]);
     }
 
+    public function test_a_filter_cleared_to_empty_values_leaves_the_query_string(): void
+    {
+        Livewire::test(MultiplePostsTable::class)
+            ->set('dataTableStates.first.filters.slug', ['first-slug'])
+            ->set('dataTableStates.second.filters.slug', ['second-slug'])
+            ->set('dataTableStates.first.filters', ['slug' => '', 'price' => ['from' => '', 'to' => '']])
+            ->assertSet('filters', ['second' => ['slug' => ['second-slug']]])
+            ->set('dataTableStates.second.filters', ['slug' => ['', 'kept'], 'price' => ['from' => '5', 'to' => '']])
+            ->assertSet('filters', ['second' => ['slug' => ['kept'], 'price' => ['from' => '5']]]);
+    }
+
     public function test_a_builder_with_an_explicitly_empty_name_resolves_its_filters_from_the_bare_flat_property(): void
     {
         // A builder with a truthy name (auto-derived or explicit) never reads
@@ -80,5 +91,15 @@ class InteractsWithDataTableFiltersTest extends TestCase
             ->test(MultiplePostsTable::class);
 
         $test->assertSet('filters', ['first' => ['slug' => ['first-slug']]]);
+    }
+
+    public function test_going_back_to_a_url_without_the_filters_clears_them_from_the_table(): void
+    {
+        Livewire::test(MultiplePostsTable::class)
+            ->set('dataTableStates.first.filters.slug', 'first-slug')
+            ->set('filters', null)
+            ->assertSet('dataTableStates.first.filters', [])
+            ->set('filters', ['first' => ['slug' => 'first-slug']])
+            ->assertSet('dataTableStates.first.filters', ['slug' => 'first-slug']);
     }
 }

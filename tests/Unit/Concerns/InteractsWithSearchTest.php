@@ -287,4 +287,91 @@ class InteractsWithSearchTest extends TestCase
 
         $this->assertSame(['title' => null, 'slug' => LikeMode::StartsWith], (fn () => $this->resolvedSearchColumns())->call($builder));
     }
+
+    public function test_scout_search_filters_by_the_qualified_key_so_a_join_is_not_ambiguous(): void
+    {
+        PostWithFakeScout::$keys = [1];
+
+        $builder = DataTableBuilder::make(key: 'search-scout-qualified')
+            ->for(PostWithFakeScout::class)
+            ->searchUsingScout();
+
+        $this->assertStringContainsString('"posts"."id" in', $builder->apply(DataTableState::fromArray(['search' => 'hello']))->toSql());
+    }
+
+    public function test_scout_hits_are_listed_in_the_order_scout_ranked_them_when_nothing_else_sorts(): void
+    {
+        $first = PostWithFakeScout::create(['title' => 'First']);
+        $second = PostWithFakeScout::create(['title' => 'Second']);
+        $third = PostWithFakeScout::create(['title' => 'Third']);
+
+        PostWithFakeScout::$keys = [$third->id, $first->id, $second->id];
+
+        $builder = DataTableBuilder::make(key: 'search-scout-relevance')
+            ->for(PostWithFakeScout::class)
+            ->column(TextColumn::make('title')->sortable())
+            ->searchUsingScout();
+
+        $this->assertSame(['Third', 'First', 'Second'], $builder->apply(DataTableState::fromArray(['search' => 'hello']))->pluck('title')->all());
+
+        // A sort the user picked wins over relevance.
+        $this->assertSame(['First', 'Second', 'Third'], $builder->apply(DataTableState::fromArray(['search' => 'hello', 'sorts' => ['title' => 'asc']]))->pluck('title')->all());
+
+        $byKey = DataTableBuilder::make(key: 'search-scout-no-relevance')
+            ->for(PostWithFakeScout::class)
+            ->searchUsingScout(orderByRelevance: false);
+
+        $this->assertSame(['First', 'Second', 'Third'], $byKey->apply(DataTableState::fromArray(['search' => 'hello']))->pluck('title')->all());
+    }
+
+    public function test_scout_with_no_hits_lists_nothing_and_adds_no_relevance_order(): void
+    {
+        PostWithFakeScout::create(['title' => 'First']);
+        PostWithFakeScout::$keys = [];
+
+        $query = DataTableBuilder::make(key: 'search-scout-empty')->for(PostWithFakeScout::class)->searchUsingScout()
+            ->apply(DataTableState::fromArray(['search' => 'hello']));
+
+        $this->assertSame([], $query->get()->all());
+        $this->assertStringNotContainsString('case', strtolower($query->toSql()));
+    }
+
+    public function test_search_using_takes_booleans_like_searchable_does_and_refuses_anything_else(): void
+    {
+        $builder = DataTableBuilder::make(key: 'search-using-booleans')
+            ->for(Post::class)
+            ->searchUsing(['title' => true, 'slug' => false]);
+
+        $query = $builder->apply(DataTableState::fromArray(['search' => 'abc']));
+
+        $this->assertContains('%abc%', $query->getBindings());
+        $this->assertContains('abc', $query->getBindings());
+
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The search mode for [title] must be null, a boolean, a mode name or a LikeMode/FullTextMode, int given.');
+
+        DataTableBuilder::make(key: 'search-using-int')->searchUsing(['title' => 1]);
+    }
+
+    public function test_the_relevance_order_writes_integer_keys_and_positions_as_numbers(): void
+    {
+        PostWithFakeScout::$keys = [3, 1];
+
+        $query = DataTableBuilder::make(key: 'search-scout-sql')->for(PostWithFakeScout::class)->searchUsingScout()
+            ->apply(DataTableState::fromArray(['search' => 'hello']));
+
+        $this->assertStringContainsString('case "posts"."id" when 3 then 0 when 1 then 1 else 2 end', $query->toSql());
+        $this->assertSame([3, 1], $query->getBindings());
+    }
+
+    public function test_string_keys_stay_parameters_in_the_relevance_order(): void
+    {
+        PostWithFakeScout::$keys = ['b', 'a'];
+
+        $query = DataTableBuilder::make(key: 'search-scout-sql-strings')->for(PostWithFakeScout::class)->searchUsingScout()
+            ->apply(DataTableState::fromArray(['search' => 'hello']));
+
+        $this->assertStringContainsString('when ? then 0 when ? then 1 else 2 end', $query->toSql());
+        $this->assertSame(['b', 'a', 'b', 'a'], $query->getBindings());
+    }
 }

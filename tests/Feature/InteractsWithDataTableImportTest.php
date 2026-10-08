@@ -9,11 +9,13 @@ use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
+use Datalogix\DataTable\Tests\Fixtures\PostsTableImportUnauthorized;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Http\Testing\File;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Lang;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Component;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
@@ -53,14 +55,21 @@ class InteractsWithDataTableImportTest extends TestCase
             ->assertSet('dataTableImportHeader', ['Id', 'Title']);
     }
 
-    public function test_a_malformed_csv_file_is_reported_as_a_friendly_logic_exception(): void
+    public function test_an_empty_csv_file_is_reported_under_the_file_field(): void
     {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('The uploaded file could not be read as a valid [csv] file.');
-
         Livewire::test(PostsTable::class)
             ->set('dataTableImportFile', File::createWithContent('broken.csv', ''))
-            ->call('prepareDataTableImport', 'posts');
+            ->call('prepareDataTableImport', 'posts')
+            ->assertHasErrors(['dataTableImportFile' => 'The file could not be read as a valid CSV file.'])
+            ->assertSet('dataTableImportHeader', []);
+    }
+
+    public function test_a_file_with_only_blank_headers_is_reported_under_the_file_field(): void
+    {
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', File::createWithContent('blank.csv', ",,\n1,2,3\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->assertHasErrors(['dataTableImportFile' => 'The file could not be read as a valid CSV file.']);
     }
 
     public function test_downloading_import_errors_without_a_report_throws_a_logic_exception(): void
@@ -69,10 +78,10 @@ class InteractsWithDataTableImportTest extends TestCase
         $this->expectExceptionMessage('No import error report is available for this data table.');
 
         Livewire::test(PostsTable::class)
-            ->call('downloadDataTableImportErrors');
+            ->call('downloadDataTableImportErrors', 'posts');
     }
 
-    public function test_downloading_import_errors_returns_the_report_when_one_is_available(): void
+    public function test_downloading_import_errors_sends_the_browser_to_the_report_when_one_is_available(): void
     {
         Storage::fake('local');
         Storage::disk('local')->put('datatable-imports/errors.csv', "row,errors\n1,failed\n");
@@ -86,9 +95,12 @@ class InteractsWithDataTableImportTest extends TestCase
             'errorReportDisk' => 'local',
         ]);
 
-        $test->call('refreshDataTableImportStatus')
-            ->call('downloadDataTableImportErrors')
-            ->assertFileDownloaded('import-errors.csv', "row,errors\n1,failed\n");
+        $test->call('refreshDataTableImportStatus')->call('downloadDataTableImportErrors', 'posts');
+
+        // The page is sent to a signed URL that streams the report.
+        $response = $this->get($test->effects['redirect'])->assertDownload('import-errors.csv');
+
+        $this->assertSame("row,errors\n1,failed\n", $response->streamedContent());
     }
 
     public function test_the_import_error_report_is_handed_out_once_and_then_deleted(): void
@@ -106,19 +118,25 @@ class InteractsWithDataTableImportTest extends TestCase
         ]);
 
         $test->call('refreshDataTableImportStatus')
-            ->call('downloadDataTableImportErrors');
+            ->call('downloadDataTableImportErrors', 'posts');
+
+        $url = $test->effects['redirect'];
+        $this->get($url)->streamedContent();
 
         Storage::disk('local')->assertMissing('datatable-imports/errors.csv');
 
+        // The URL hands the report out once.
+        $this->get($url)->assertNotFound();
+
         // The result summary stays; only the report's path goes, which also hides the download button.
         $expected = ['status' => 'finished', 'processed' => 2, 'errorCount' => 1];
-        $test->assertSet('dataTableImportStatus', $expected);
+        $test->assertSet('dataTableImportJobs.posts.status', $expected);
         $this->assertSame($expected, DataTableStatusStore::get('import', $importId));
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('No import error report is available for this data table.');
 
-        $test->call('downloadDataTableImportErrors');
+        $test->call('downloadDataTableImportErrors', 'posts');
     }
 
     public function test_preparing_the_import_is_forbidden_server_side_when_not_authorized(): void
@@ -146,20 +164,27 @@ class InteractsWithDataTableImportTest extends TestCase
 
     public function test_resetting_the_import_clears_every_transient_property(): void
     {
-        [$test] = $this->startImport();
-
-        $test->set('dataTableImportHeader', ['Title'])
-            ->set('dataTableImportFields', [['name' => 'title', 'label' => 'Title']])
-            ->set('dataTableImportMapping', ['Title' => 'title'])
-            ->call('refreshDataTableImportStatus')
-            ->assertSet('dataTableImportStatus', ['status' => 'processing'])
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "Title\nHello\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->assertSet('dataTableImportHeader', ['Title'])
             ->call('resetDataTableImport')
             ->assertSet('dataTableImportFile', null)
             ->assertSet('dataTableImportHeader', [])
             ->assertSet('dataTableImportFields', [])
             ->assertSet('dataTableImportMapping', [])
-            ->assertSet('dataTableImportId', null)
-            ->assertSet('dataTableImportStatus', null);
+            ->assertSet('dataTableImportTable', null);
+
+        [$test] = $this->startImport();
+
+        $test->call('refreshDataTableImportStatus')
+            ->assertSet('dataTableImportJobs.posts.status', ['status' => 'processing'])
+            ->call('resetDataTableImport')
+            ->assertSet('dataTableImportFile', null)
+            ->assertSet('dataTableImportHeader', [])
+            ->assertSet('dataTableImportFields', [])
+            ->assertSet('dataTableImportMapping', [])
+            ->assertSet('dataTableImportJobs', []);
     }
 
     public function test_a_header_with_a_dot_is_mapped_by_its_position_and_reaches_the_import_by_its_name(): void
@@ -193,14 +218,14 @@ class InteractsWithDataTableImportTest extends TestCase
     {
         $this->expectException(CannotUpdateLockedPropertyException::class);
 
-        Livewire::test(PostsTable::class)->set('dataTableImportId', 'someone-elses-import');
+        Livewire::test(PostsTable::class)->set('dataTableImportJobs.posts.id', 'someone-elses-import');
     }
 
     public function test_the_client_cannot_overwrite_the_import_status(): void
     {
         $this->expectException(CannotUpdateLockedPropertyException::class);
 
-        Livewire::test(PostsTable::class)->set('dataTableImportStatus', ['status' => 'finished']);
+        Livewire::test(PostsTable::class)->set('dataTableImportJobs', ['posts' => ['id' => 'x', 'status' => ['status' => 'finished']]]);
     }
 
     public function test_running_an_import_with_no_column_matched_is_refused_before_anything_is_queued(): void
@@ -213,7 +238,7 @@ class InteractsWithDataTableImportTest extends TestCase
             ->set('dataTableImportMapping', [''])
             ->call('runDataTableImport', 'posts')
             ->assertHasErrors(['dataTableImportMapping'])
-            ->assertSet('dataTableImportId', null);
+            ->assertSet('dataTableImportJobs', []);
 
         Bus::assertNotDispatched(ImportDataTableJob::class);
     }
@@ -259,7 +284,7 @@ class InteractsWithDataTableImportTest extends TestCase
             ->call('runDataTableImport', 'posts')
             ->assertHasErrors(['dataTableImportMapping.0', 'dataTableImportMapping.1'])
             ->assertHasNoErrors(['dataTableImportMapping.2'])
-            ->assertSet('dataTableImportId', null);
+            ->assertSet('dataTableImportJobs', []);
 
         Bus::assertNotDispatched(ImportDataTableJob::class);
     }
@@ -291,16 +316,104 @@ class InteractsWithDataTableImportTest extends TestCase
      *
      * @return array{0: Testable, 1: string}
      */
+    public function test_the_header_and_fields_read_from_the_file_cannot_be_changed_by_the_client(): void
+    {
+        $this->expectException(CannotUpdateLockedPropertyException::class);
+
+        Livewire::test(PostsTable::class)->set('dataTableImportHeader', ['id', 'title']);
+    }
+
+    public function test_a_file_sent_in_one_tables_modal_is_not_ready_in_anothers(): void
+    {
+        $test = Livewire::test(TwoExportableTables::class)
+            ->call('openDataTableImport', 'drafts')
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"));
+        $component = $test->instance();
+
+        $this->assertTrue($component->hasDataTableImportFile($component->drafts()));
+        $this->assertFalse($component->hasDataTableImportFile($component->published()));
+
+        $test->call('openDataTableImport', 'published')->assertSet('dataTableImportFile', null);
+    }
+
+    public function test_opening_the_import_of_a_table_that_may_not_import_is_forbidden(): void
+    {
+        Livewire::test(PostsTableImportUnauthorized::class)
+            ->call('openDataTableImport', 'posts')
+            ->assertForbidden();
+    }
+
     protected function startImport(): array
     {
         Bus::fake();
 
         $test = Livewire::test(PostsTable::class)
             ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
+            ->call('prepareDataTableImport', 'posts')
             ->set('dataTableImportMapping', ['title' => 'title'])
             ->call('runDataTableImport', 'posts');
 
-        return [$test, $test->get('dataTableImportId')];
+        return [$test, $test->get('dataTableImportJobs.posts.id')];
+    }
+
+    public function test_a_column_without_a_name_is_said_plainly(): void
+    {
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', File::createWithContent('posts.csv', "title,,slug,,x\nA,1,b,2,c\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->assertHasErrors(['dataTableImportFile' => 'Every column of the file needs a name in its first row.']);
+    }
+
+    public function test_refreshing_a_table_without_an_import_changes_nothing(): void
+    {
+        [$test] = $this->startImport();
+
+        $before = $test->get('dataTableImportJobs');
+
+        $test->call('refreshDataTableImportStatus', 'missing')
+            ->assertSet('dataTableImportJobs', $before);
+    }
+
+    public function test_an_import_needs_a_file_prepared_for_its_table(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('No file was prepared for data table [posts]: call prepareDataTableImport() first.');
+
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "id,title\n1,Hello\n"))
+            ->set('dataTableImportMapping', ['id' => 'title'])
+            ->call('runDataTableImport', 'posts');
+    }
+
+    public function test_an_import_run_in_the_request_logs_no_queue_warning(): void
+    {
+        Log::spy();
+        config(['cache.default' => 'array', 'queue.default' => 'database', 'queue.connections.database' => ['driver' => 'database', 'retry_after' => 90]]);
+
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->call('runDataTableImport', 'posts');
+
+        Log::shouldNotHaveReceived('warning');
+    }
+
+    public function test_an_error_report_that_is_gone_is_said_in_the_modal(): void
+    {
+        Storage::fake('local');
+        [$test, $importId] = $this->startImport();
+
+        DataTableStatusStore::finish('import', $importId, ['errorCount' => 1, 'errorReportPath' => 'datatable-imports/pruned.csv']);
+
+        $test->call('refreshDataTableImportStatus')
+            ->call('downloadDataTableImportErrors', 'posts')
+            ->assertSet('dataTableImportJobs.posts.status.errorReportGone', true)
+            ->assertSee('The error report is no longer available.');
+
+        DataTableStatusStore::forget('import', $importId);
+
+        $test->call('downloadDataTableImportErrors', 'posts')
+            ->assertSet('dataTableImportJobs.posts.status.status', 'failed');
     }
 }
 

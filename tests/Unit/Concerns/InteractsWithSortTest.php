@@ -36,16 +36,37 @@ class InteractsWithSortTest extends TestCase
         $this->assertStringContainsString('order by "title" asc', strtolower($query->toSql()));
     }
 
-    public function test_an_invalid_direction_defaults_to_ascending(): void
+    public function test_an_invalid_direction_is_refused(): void
     {
-        $builder = DataTableBuilder::make(key: 'sort-invalid-direction')
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('The sort direction [not-a-real-direction] for [title] must be [asc] or [desc].');
+
+        DataTableBuilder::make(key: 'sort-invalid-direction')->sort('title', 'not-a-real-direction');
+    }
+
+    public function test_the_direction_is_case_insensitive(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-uppercase-direction')
             ->for(Post::class)
             ->column(TextColumn::make('title')->sortable())
-            ->sort('title', 'not-a-real-direction');
+            ->sort('title', 'DESC');
 
-        $query = $builder->apply(DataTableState::fromArray([]));
+        $this->assertSame(['title' => 'desc'], $builder->sorts());
+    }
 
-        $this->assertStringContainsString('order by "title" asc', strtolower($query->toSql()));
+    public function test_sorts_on_columns_that_cannot_be_sorted_fall_back_to_the_default(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-unsortable-state')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->sortable())
+            ->column(TextColumn::make('slug'))
+            ->sort('title', 'desc');
+
+        $this->assertSame([], $builder->allowedSorts(['slug' => 'asc', 'body' => 'desc']));
+
+        $query = $builder->apply(DataTableState::fromArray(['sorts' => ['slug' => 'asc']]));
+
+        $this->assertStringContainsString('order by "title" desc', strtolower($query->toSql()));
     }
 
     public function test_descending_direction_is_respected(): void
@@ -157,5 +178,16 @@ class InteractsWithSortTest extends TestCase
 
             $this->assertStringNotContainsString('order by', strtolower($builder->apply(DataTableState::fromArray([]))->toSql()));
         }
+    }
+
+    public function test_a_hand_built_state_with_a_direction_that_is_no_string_falls_back_to_the_default(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-odd-direction')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->sortable())
+            ->sort('title', 'desc');
+
+        $this->assertSame([], $builder->allowedSorts(['title' => ['x'], 'id' => 'up']));
+        $this->assertStringContainsString('order by "title" desc', strtolower($builder->apply(DataTableState::fromArray(['sorts' => ['title' => ['x']]]))->toSql()));
     }
 }

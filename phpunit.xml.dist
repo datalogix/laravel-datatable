@@ -9,10 +9,10 @@
             <directory suffix="Test.php">./tests</directory>
         </testsuite>
     </testsuites>
+    <!-- Read by CI, which uploads it to Codecov; a local run without a coverage driver takes no-coverage. -->
     <coverage>
         <report>
             <clover outputFile="clover.xml"/>
-            <text outputFile="php://stdout"/>
         </report>
     </coverage>
     <source>

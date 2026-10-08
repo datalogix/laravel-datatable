@@ -34,6 +34,10 @@ trait InteractsWithColumns
             }
         }
 
+        if (($filter = $column->filter()) !== null) {
+            $this->assertFilterNameIsFree($filter->name());
+        }
+
         $this->columns[] = $column;
 
         return $this;

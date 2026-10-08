@@ -14,16 +14,26 @@ trait InteractsWithFilters
 
     public function filter(Filter $filter): static
     {
-        // The name keys the filter's value in the state: two filters by one name would share it.
-        foreach ($this->filters as $existing) {
-            if ($existing->name() === $filter->name()) {
-                throw new LogicException("The data table already has a filter named [{$filter->name()}]. Give each filter its own name.");
-            }
-        }
+        $this->assertFilterNameIsFree($filter->name());
 
         $this->filters[] = $filter;
 
         return $this;
+    }
+
+    /**
+     * The name keys the filter's value in the state: two filters by one name, the table's or a column's, would
+     * share it and both apply.
+     */
+    protected function assertFilterNameIsFree(string $name): void
+    {
+        $filters = [...$this->filters, ...array_map(fn (Column $column) => $column->filter(), $this->resolvedFilterableColumns())];
+
+        foreach ($filters as $existing) {
+            if ($existing->name() === $name) {
+                throw new LogicException("The data table already has a filter named [{$name}]. Give each filter its own name.");
+            }
+        }
     }
 
     public function filters(): array

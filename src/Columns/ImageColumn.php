@@ -35,13 +35,14 @@ class ImageColumn extends Column
         return $this->size;
     }
 
-    public function url(mixed $value): ?string
+    public function resolveUrl(mixed $value): ?string
     {
-        if (blank($value)) {
+        if (! is_string($value) || blank($value)) {
             return null;
         }
 
-        if (Str::startsWith($value, ['http://', 'https://', '//', 'data:image/'])) {
+        // Schemes are case-insensitive: HTTPS:// is no path on the disk either.
+        if (Str::startsWith(strtolower($value), ['http://', 'https://', '//', 'data:image/'])) {
             return $value;
         }
 

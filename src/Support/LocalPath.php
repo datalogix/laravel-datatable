@@ -22,16 +22,47 @@ class LocalPath
     }
 
     /**
-     * Guard against a leaked temporary file if an uncatchable fatal error
-     * happens between creating it and the caller's own `finally` cleanup.
+     * Temporary files not released yet, removed at shutdown if a fatal error skipped the caller's cleanup.
+     *
+     * @var array<string, true>
+     */
+    protected static array $temporaryFiles = [];
+
+    protected static bool $cleanupRegistered = false;
+
+    /**
+     * Guard against a leaked temporary file if an uncatchable fatal error happens between creating it and the
+     * caller's own cleanup (releaseTemporaryFile()). One shutdown function for the whole process: a queue worker
+     * runs many jobs, and one per file would pile up for as long as it lives.
      */
     public static function registerTemporaryFileCleanup(string $path): void
     {
-        register_shutdown_function(static function () use ($path): void {
-            if (file_exists($path)) {
-                @unlink($path);
-            }
-        });
+        static::$temporaryFiles[$path] = true;
+
+        if (! static::$cleanupRegistered) {
+            static::$cleanupRegistered = true;
+
+            register_shutdown_function(static fn () => static::releaseTemporaryFiles());
+        }
+    }
+
+    /**
+     * Removes every temporary file not released yet (what the shutdown function does).
+     */
+    public static function releaseTemporaryFiles(): void
+    {
+        foreach (array_keys(static::$temporaryFiles) as $path) {
+            static::releaseTemporaryFile($path);
+        }
+    }
+
+    public static function releaseTemporaryFile(string $path): void
+    {
+        unset(static::$temporaryFiles[$path]);
+
+        if (file_exists($path)) {
+            @unlink($path);
+        }
     }
 
     public static function materialize(Filesystem $storage, string $disk, string $path): string

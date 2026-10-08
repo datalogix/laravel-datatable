@@ -31,4 +31,15 @@ class DataTableColumnLayoutStorageTest extends TestCase
         $this->assertStringEndsWith('.posts', $firstKey);
         $this->assertStringEndsWith('.posts', $secondKey);
     }
+
+    public function test_a_persist_key_tells_two_instances_of_one_component_apart(): void
+    {
+        $component = Livewire::test(PostsTable::class)->instance();
+        $builder = $component->posts();
+
+        $this->assertSame('datatable.'.$component->getName().'.posts', $component->dataTableStorageKey($builder));
+        $this->assertSame('datatable.'.$component->getName().'.posts.category-1', $component->dataTableStorageKey($builder->persistKey('category-1')));
+        $this->assertSame('category-1', $builder->getPersistKey());
+        $this->assertNull($builder->persistKey('')->getPersistKey());
+    }
 }

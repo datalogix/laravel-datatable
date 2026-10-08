@@ -2,11 +2,18 @@
 
 namespace Datalogix\DataTable\Columns;
 
+use Datalogix\DataTable\Filters\Filter;
+use Datalogix\DataTable\Filters\NumberRangeFilter;
 use Datalogix\DataTable\Support\OptionalDependency;
 use NumberFormatter;
 
 class NumberColumn extends Column
 {
+    protected function defaultFilter(string $name): ?Filter
+    {
+        return NumberRangeFilter::make(name: $name);
+    }
+
     protected ?int $decimals = null;
 
     protected ?string $currency = null;
@@ -47,6 +54,12 @@ class NumberColumn extends Column
     {
         if (blank($value)) {
             return '';
+        }
+
+        // Text from formatUsing() ("R$ 10") or a value that isn't a number ("N/A") is shown as it is, like a
+        // DateColumn does with what isn't a date: (float) would turn it into 0.
+        if (! is_numeric($value)) {
+            return is_scalar($value) ? e($value) : '';
         }
 
         return e($this->prefix.$this->formatNumber((float) $value).$this->suffix);
@@ -90,6 +103,37 @@ class NumberColumn extends Column
         );
 
         return $this->currency !== null ? "{$this->currency} {$number}" : $number;
+    }
+
+    /**
+     * A number, so a spreadsheet can add it up: databases hand DECIMAL columns over as strings ("-12.50").
+     * Only when nothing is lost: a value with more digits than a float holds stays the exact string.
+     */
+    public function exportValue(mixed $row): string|int|float|bool|null
+    {
+        $value = parent::exportValue($row);
+
+        return is_string($value) && $this->exporter === null ? self::exactNumber($value) : $value;
+    }
+
+    /**
+     * "42" as 42 and "-12.50" as -12.5; "12345678901234567.89", "1e3", "abc", or a code with a leading zero
+     * ("007", "01310"), are returned untouched.
+     */
+    protected static function exactNumber(string $value): string|int|float
+    {
+        if (! preg_match('/^([+-]?)(0|[1-9]\d*)(?:\.(\d*))?$/', $value, $matches)) {
+            return $value;
+        }
+
+        $fraction = rtrim($matches[3] ?? '', '0');
+
+        // A spreadsheet holds 15 significant digits: a longer number (an 18-digit id) stays exact as text.
+        if (strlen(ltrim($matches[2].$fraction, '0')) > 15) {
+            return $value;
+        }
+
+        return $fraction === '' ? (int) ($matches[1].$matches[2]) : (float) $value;
     }
 
     protected static function fractionDigits(float $value): int

@@ -13,7 +13,8 @@ class RatingColumn extends Column
 
     public function max(int $max): static
     {
-        $this->max = $max;
+        // range(1, 0) is [1, 0]: two stars for a max of 0.
+        $this->max = max(1, $max);
 
         return $this;
     }

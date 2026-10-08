@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Columns;
 
+use BackedEnum;
 use Closure;
 use Datalogix\DataTable\Concerns\InteractsWithAttributes;
 use Datalogix\DataTable\Concerns\InteractsWithView;
@@ -11,13 +12,21 @@ use Datalogix\DataTable\Filters\FullTextMode;
 use Datalogix\DataTable\Filters\InputFilter;
 use Datalogix\DataTable\Filters\LikeMode;
 use Datalogix\DataTable\Filters\SelectFilter;
-use Datalogix\DataTable\Support\CsvFormulaGuard;
 use Datalogix\DataTable\Support\Label;
+use Datalogix\DataTable\Support\OptionalDependency;
 use DateTimeInterface;
 use Illuminate\Contracts\Support\Htmlable;
-use Illuminate\Support\Carbon;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Grammar;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Js;
+use Illuminate\Support\Str;
+use Illuminate\View\ComponentAttributeBag;
 use InvalidArgumentException;
+use LogicException;
+use NumberFormatter;
+use Stringable;
+use UnitEnum;
 
 abstract class Column
 {
@@ -31,7 +40,7 @@ abstract class Column
         protected ?string $searchColumn = null,
         protected LikeMode|FullTextMode|null $searchMode = null,
         protected ?Filter $filter = null,
-        protected ?bool $hidden = null,
+        protected bool|Closure|null $hidden = null,
         protected ?Closure $formatter = null,
         protected ?Closure $exporter = null,
         protected ?bool $draggable = null,
@@ -39,7 +48,16 @@ abstract class Column
         protected ?bool $pinnable = null,
         protected bool $sticky = false,
         protected bool $copyable = false,
+        protected ?string $description = null,
+        protected ?int $truncate = null,
+        protected ?bool $wrap = null,
+        protected array $summaries = [],
     ) {}
+
+    /**
+     * The aggregates a summary can show under a column.
+     */
+    public const SUMMARIES = ['sum', 'avg', 'min', 'max', 'count'];
 
     public static function make(string $name, ?string $label = null): static
     {
@@ -61,7 +79,7 @@ abstract class Column
         $this->sortColumn = match (true) {
             $sortable === false => null,
             is_string($sortable) => $sortable,
-            default => $this->name(),
+            default => $this->queryColumn(),
         };
 
         return $this;
@@ -72,7 +90,7 @@ abstract class Column
         $this->searchColumn = match (true) {
             $searchable === false => null,
             is_string($searchable) => $searchable,
-            default => $this->name(),
+            default => $this->queryColumn(),
         };
 
         $this->searchMode = $searchable === false
@@ -83,9 +101,9 @@ abstract class Column
     }
 
     public function filterable(
-        bool|string|array $filterable = true,
+        bool|string|array|Collection $filterable = true,
         null|bool|string|LikeMode|FullTextMode $mode = null,
-        ?array $options = null,
+        array|Collection|string|null $options = null,
     ): static {
         if ($filterable === false) {
             $this->filter = null;
@@ -94,23 +112,41 @@ abstract class Column
         }
 
         $name = is_string($filterable) ? $filterable : $this->name();
-        $options ??= is_array($filterable) ? $filterable : null;
+        $options ??= is_array($filterable) || $filterable instanceof Collection ? $filterable : null;
 
         $searchMode = $this->resolveSearchMode($mode, default: $options === null ? LikeMode::Any : null);
 
-        $this->filter = match (true) {
-            $options !== null => SelectFilter::make(name: $name)
-                ->options(options: $options),
-            default => InputFilter::make(name: $name),
-        };
+        // Without options or a mode, the filter that suits the column (yes/no, a range of dates...).
+        $filter = $options === null && $mode === null ? $this->defaultFilter($name) : null;
 
-        match (true) {
-            $searchMode instanceof FullTextMode => $this->filter->fullText($searchMode),
-            $searchMode instanceof LikeMode => $this->filter->like($searchMode),
-            default => null,
-        };
+        if ($filter === null) {
+            $filter = $options !== null
+                ? SelectFilter::make(name: $name)->options(options: $options)
+                : InputFilter::make(name: $name);
+
+            // null (mode: false, or a select's options) is an exact match, which an InputFilter has to be told.
+            match (true) {
+                $searchMode instanceof FullTextMode => $filter->fullText($searchMode),
+                default => $filter->like($searchMode),
+            };
+        }
+
+        // Named after the column, it matches what the column reads ("tags.name" for a RelationColumn on tags).
+        if (! is_string($filterable)) {
+            $filter->column($this->queryColumn());
+        }
+
+        $this->filter = $filter;
 
         return $this;
+    }
+
+    /**
+     * The filter filterable() gives this column when told nothing else; null for a text input.
+     */
+    protected function defaultFilter(string $name): ?Filter
+    {
+        return null;
     }
 
     protected function resolveSearchMode(null|bool|string|LikeMode|FullTextMode $mode, LikeMode|FullTextMode|null $default): LikeMode|FullTextMode|null
@@ -146,9 +182,152 @@ abstract class Column
         return $this->name;
     }
 
-    public function label(): string
+    /**
+     * The column sortable(), searchable() and filterable() use when told none.
+     */
+    public function queryColumn(): string
+    {
+        return $this->name();
+    }
+
+    public function label(string $label): static
+    {
+        $this->label = $label;
+
+        return $this;
+    }
+
+    public function getLabel(): string
     {
         return $this->label;
+    }
+
+    /**
+     * Shows aggregates of the column under the table ("sum", "avg", "min", "max", "count"), over every row the
+     * table lists with its search and filters, not only the page on screen. The column has to be one of the
+     * table's own (not "author.name").
+     */
+    public function summarize(string ...$functions): static
+    {
+        foreach ($functions as $function) {
+            if (! in_array($function, $this->allowedSummaries(), true)) {
+                throw new InvalidArgumentException("The summary [{$function}] must be one of: ".implode(', ', $this->allowedSummaries()).'.');
+            }
+        }
+
+        $this->summaries = array_values(array_unique($functions));
+
+        return $this;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function allowedSummaries(): array
+    {
+        return self::SUMMARIES;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function getSummaries(): array
+    {
+        return $this->summaries;
+    }
+
+    /**
+     * An aggregate as it shows under the column: formatted like the column's own values (a NumberColumn's
+     * locale, decimals, currency...), a count as a plain number. $row is a model of the table, for what a
+     * column reads from it (a DateColumn, the attribute's cast).
+     */
+    public function formatSummary(string $function, mixed $value, mixed $row = null): string
+    {
+        if ($value === null) {
+            return '';
+        }
+
+        return $function === 'count' ? e(self::formatCount((int) $value)) : $this->render($value);
+    }
+
+    /**
+     * A count with thousands separated like a NumberColumn's: the `number.thousands_separator` config, or else
+     * the app locale's (1.234 in pt_BR) when the intl extension is there.
+     */
+    protected static function formatCount(int $count): string
+    {
+        if (($separator = config('datatable.number.thousands_separator')) !== null) {
+            return number_format($count, 0, '', (string) $separator);
+        }
+
+        if (! OptionalDependency::isAvailable(NumberFormatter::class)) {
+            return (string) $count;
+        }
+
+        return (string) (new NumberFormatter(app()->getLocale(), NumberFormatter::DECIMAL))->format($count);
+    }
+
+    /**
+     * What a summary aggregates, given the column as SQL: the column itself, unless its values need reading
+     * first (a boolean, as 0 or 1).
+     */
+    public function summaryExpression(string $column, Grammar $grammar): string
+    {
+        return $column;
+    }
+
+    /**
+     * A word on what the column holds, shown as a tooltip on its header.
+     */
+    public function description(?string $description): static
+    {
+        $this->description = $description;
+
+        return $this;
+    }
+
+    public function getDescription(): ?string
+    {
+        return $this->description;
+    }
+
+    /**
+     * Cuts a cell's text to $characters (with "..."), the whole text in a tooltip. Null shows it all.
+     */
+    public function truncate(?int $characters): static
+    {
+        $this->truncate = $characters === null ? null : max(1, $characters);
+
+        return $this;
+    }
+
+    /**
+     * Whether a cell's text may go on more lines (true) or stays on one (false); left unset, the table's style decides.
+     */
+    public function wrap(bool $wrap = true): static
+    {
+        $this->wrap = $wrap;
+
+        return $this;
+    }
+
+    public function nowrap(): static
+    {
+        return $this->wrap(false);
+    }
+
+    /**
+     * The cell's attributes: the HTML ones set on the column, with the wrapping asked by wrap()/nowrap().
+     */
+    public function attributesBag(): ComponentAttributeBag
+    {
+        $bag = new ComponentAttributeBag($this->attributes());
+
+        return match ($this->wrap) {
+            true => $bag->class('whitespace-normal break-words'),
+            false => $bag->class('whitespace-nowrap'),
+            null => $bag,
+        };
     }
 
     public function sortColumn(): ?string
@@ -213,9 +392,27 @@ abstract class Column
         return $this;
     }
 
+    /**
+     * Like Action::hidden()/visible(), a closure included (it gets the column): whether the column starts hidden,
+     * which the user can still change when the table lets them show and hide columns.
+     */
+    public function hidden(bool|Closure $hidden = true): static
+    {
+        $this->hidden = $hidden;
+
+        return $this;
+    }
+
+    public function visible(bool|Closure $visible = true): static
+    {
+        $this->hidden = $visible instanceof Closure ? fn (self $column): bool => ! $visible($column) : ! $visible;
+
+        return $this;
+    }
+
     public function isHidden(): bool
     {
-        return $this->hidden === true;
+        return $this->hidden instanceof Closure ? (bool) ($this->hidden)($this) : $this->hidden === true;
     }
 
     /**
@@ -317,13 +514,13 @@ abstract class Column
         }
 
         $html = match (true) {
-            $this->view !== null => $this->makeView([
+            $this->view !== null => $this->clipped($this->makeView([
                 'value' => $value,
                 'row' => $row,
                 'column' => $this,
-            ])->render(),
-            $value instanceof Htmlable => $value->toHtml(),
-            default => $this->render($value),
+            ])->render()),
+            $value instanceof Htmlable => $this->clipped($value->toHtml()),
+            default => $this->truncated($this->render($value)),
         };
 
         if (! $this->copyable) {
@@ -342,15 +539,71 @@ abstract class Column
         ])->render();
     }
 
-    protected function render(mixed $value): string
+    /**
+     * $html cut to truncate() characters of text, the whole of it in the title.
+     */
+    protected function truncated(string $html): string
     {
-        if (is_array($value)) {
-            $value = implode(', ', $value);
+        if ($this->truncate === null) {
+            return $html;
         }
 
-        return e($value);
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        if (mb_strlen($text) <= $this->truncate) {
+            return $html;
+        }
+
+        return '<span title="'.e($text).'">'.e(Str::limit($text, $this->truncate)).'</span>';
     }
 
+    /**
+     * Markup can't be cut by characters without breaking it: it is clipped to about truncate() characters wide
+     * instead, with "..." where it overflows and its whole text in the title.
+     */
+    protected function clipped(string $html): string
+    {
+        if ($this->truncate === null) {
+            return $html;
+        }
+
+        $text = trim(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+
+        return '<span class="inline-block max-w-full overflow-hidden text-ellipsis whitespace-nowrap align-bottom" style="max-width: '.$this->truncate.'ch" title="'.e($text).'">'.$html.'</span>';
+    }
+
+    /**
+     * The value as text, the way it exports (an enum as its value, a list joined by commas), escaped.
+     */
+    protected function render(mixed $value): string
+    {
+        if ($value instanceof Htmlable) {
+            return $value->toHtml();
+        }
+
+        return e($this->plainExportValue($value));
+    }
+
+    /**
+     * A column named after a relation ("author") reads the related model itself, which would show (and export)
+     * as its whole JSON: the column has to name the attribute to show, as a RelationColumn requires too.
+     */
+    protected function assertNotAModel(mixed $value): void
+    {
+        if ($value instanceof Model) {
+            throw new LogicException(sprintf(
+                'The data table column [%1$s] reads a [%2$s] model: name the attribute to show, like [%1$s.name], or use a RelationColumn.',
+                $this->name(),
+                $value::class,
+            ));
+        }
+    }
+
+    /**
+     * The value as it goes into an exported file or the clipboard (copyable()): plain, not escaped for HTML.
+     * Guarding against formulas is each writer's job (an apostrophe in a CSV, a text cell in an XLSX), so the
+     * clipboard gets the text exactly as the user sees it on screen.
+     */
     public function exportValue(mixed $row): string|int|float|bool|null
     {
         $value = $this->value($row);
@@ -359,23 +612,28 @@ abstract class Column
             $value = ($this->exporter)($value, $row, $this);
         }
 
-        if (is_array($value)) {
-            $value = implode(', ', $value);
-        }
-
-        if ($value instanceof Carbon || $value instanceof DateTimeInterface) {
-            $value = $value->format('Y-m-d H:i:s');
-        }
-
-        if (is_string($value)) {
-            $value = $this->sanitizeForExport($value);
-        }
-
-        return $value;
+        return $this->plainExportValue($value);
     }
 
-    protected function sanitizeForExport(string $value): string
+    /**
+     * An enum as its value (what an import reads back), a date as Y-m-d H:i:s, a list joined by commas, markup
+     * (an HtmlString from exportUsing()) as the text it shows, true and false as 1 and 0 (a CSV writes false as
+     * nothing, which reads back as null).
+     */
+    protected function plainExportValue(mixed $value): string|int|float|bool|null
     {
-        return CsvFormulaGuard::sanitize($value);
+        $this->assertNotAModel($value);
+
+        return match (true) {
+            is_array($value) => implode(', ', array_map(fn (mixed $item) => (string) $this->plainExportValue($item), $value)),
+            is_bool($value) => (int) $value,
+            $value instanceof BackedEnum => $value->value,
+            $value instanceof UnitEnum => $value->name,
+            $value instanceof DateTimeInterface => $value->format('Y-m-d H:i:s'),
+            $value instanceof Htmlable => trim(html_entity_decode(strip_tags($value->toHtml()), ENT_QUOTES | ENT_HTML5, 'UTF-8')),
+            $value instanceof Stringable => (string) $value,
+            is_object($value) => (string) json_encode($value),
+            default => $value,
+        };
     }
 }

@@ -13,9 +13,12 @@ class ProgressColumn extends Column
         return $this->view($this->resolveView());
     }
 
+    /**
+     * The value that fills the bar, like RatingColumn::max(): above zero.
+     */
     public function max(float $max): static
     {
-        $this->max = $max;
+        $this->max = $max > 0 ? $max : 1.0;
 
         return $this;
     }
@@ -34,7 +37,7 @@ class ProgressColumn extends Column
 
     public function percent(mixed $value): float
     {
-        if (blank($value) || $this->max <= 0) {
+        if (blank($value)) {
             return 0.0;
         }
 

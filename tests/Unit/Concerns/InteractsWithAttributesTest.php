@@ -35,14 +35,14 @@ class InteractsWithAttributesTest extends TestCase
         $this->assertSame(['class' => 'my-class'], $builder->attributes());
     }
 
-    public function test_the_magic_call_method_defaults_to_null_when_no_argument_is_given(): void
+    public function test_the_magic_call_method_defaults_to_true_when_no_argument_is_given(): void
     {
-        $builder = DataTableBuilder::make(key: 'attributes-magic-call-null')
+        $builder = DataTableBuilder::make(key: 'attributes-magic-call-true')
             ->for(Post::class)
             ->setAttributes([])
             ->disabled();
 
-        $this->assertSame(['disabled' => null], $builder->attributes());
+        $this->assertSame(['disabled' => true], $builder->attributes());
     }
 
     public function test_the_magic_call_method_is_chainable_and_accumulates_attributes(): void

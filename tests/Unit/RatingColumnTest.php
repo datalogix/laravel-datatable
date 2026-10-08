@@ -66,4 +66,12 @@ class RatingColumnTest extends TestCase
         $this->assertSame(2, substr_count($html, 'name="star"'));
         $this->assertSame(3, substr_count($html, 'name="star-outline"'));
     }
+
+    public function test_a_max_below_one_is_one_star(): void
+    {
+        $column = RatingColumn::make('rating')->max(0);
+
+        $this->assertSame(1, $column->getMax());
+        $this->assertSame([true], $column->stars(3));
+    }
 }

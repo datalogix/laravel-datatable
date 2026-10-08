@@ -87,9 +87,9 @@ class RelationColumnTest extends TestCase
 
         $html = $column->build(['tags' => ['a', 'b']]);
 
-        $this->assertSame(2, substr_count($html, 'tk:badge'));
-        $this->assertStringContainsString('label="a"', $html);
-        $this->assertStringContainsString('label="b"', $html);
+        $this->assertSame(2, substr_count($html, '<tk:badge'));
+        $this->assertStringContainsString('<tk:badge>a</tk:badge>', $html);
+        $this->assertStringContainsString('<tk:badge>b</tk:badge>', $html);
     }
 
     public function test_build_adds_a_remainder_badge_when_max_is_exceeded(): void
@@ -98,8 +98,8 @@ class RelationColumnTest extends TestCase
 
         $html = $column->build(['tags' => ['a', 'b', 'c']]);
 
-        $this->assertSame(2, substr_count($html, 'tk:badge'));
-        $this->assertStringContainsString('label="a"', $html);
+        $this->assertSame(2, substr_count($html, '<tk:badge'));
+        $this->assertStringContainsString('<tk:badge>a</tk:badge>', $html);
         $this->assertStringContainsString('label="+2"', $html);
     }
 

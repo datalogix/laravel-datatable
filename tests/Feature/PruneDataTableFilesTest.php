@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
+use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
@@ -120,5 +121,42 @@ class PruneDataTableFilesTest extends TestCase
 
         Storage::disk('local')->assertExists('datatable-exports/old.csv');
         Storage::disk('local')->assertMissing('datatable-imports/old.csv');
+    }
+
+    public function test_a_file_whose_job_still_has_a_status_is_kept_however_old(): void
+    {
+        Storage::fake('local');
+        config(['datatable.export.job_status.ttl' => 3600, 'datatable.import.job_status.ttl' => 3600]);
+
+        DataTableStatusStore::start('import', 'queued');
+        DataTableStatusStore::finish('import', 'done', []);
+
+        foreach (['datatable-imports/queued.csv', 'datatable-imports/queued-errors.csv', 'datatable-imports/done.csv', 'datatable-imports/gone.csv'] as $file) {
+            Storage::disk('local')->put($file, 'x');
+            touch(Storage::disk('local')->path($file), now()->subHours(2)->getTimestamp());
+        }
+
+        $this->artisan('datatable:prune-files')->assertSuccessful();
+
+        Storage::disk('local')->assertExists('datatable-imports/queued.csv');
+        Storage::disk('local')->assertExists('datatable-imports/queued-errors.csv');
+        // A finished job's report may still be offered by the modal: kept until its status expires.
+        Storage::disk('local')->assertExists('datatable-imports/done.csv');
+        Storage::disk('local')->assertMissing('datatable-imports/gone.csv');
+    }
+
+    public function test_an_upload_waiting_in_the_queue_longer_than_the_ttl_is_kept(): void
+    {
+        Storage::fake('local');
+        config(['datatable.import.job_status.ttl' => 3600]);
+
+        DataTableStatusStore::start('import', 'queued-long');
+        Storage::disk('local')->put('datatable-imports/queued-long.csv', 'x');
+
+        $this->travel(2)->hours();
+
+        $this->artisan('datatable:prune-files')->assertSuccessful();
+
+        Storage::disk('local')->assertExists('datatable-imports/queued-long.csv');
     }
 }

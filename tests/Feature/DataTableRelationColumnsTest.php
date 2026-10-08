@@ -156,6 +156,30 @@ class DataTableRelationColumnsTest extends TestCase
         $builder->apply(DataTableState::fromArray(['sorts' => ['tags.*.name' => 'asc']]));
     }
 
+    public function test_a_column_sortable_through_a_relation_holding_many_records_is_refused_before_any_click(): void
+    {
+        $builder = DataTableBuilder::make(key: 'to-many-unsorted')
+            ->for(PostWithRelations::class)
+            ->column(RelationColumn::make('tags')->attribute('name')->sortable());
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("The data table can't sort by [tags.name]: [tags] doesn't hold a single record per row. Remove ->sortable() from the [tags] column.");
+
+        $builder->apply(DataTableState::fromArray([]));
+    }
+
+    public function test_a_relation_column_can_not_be_summarized(): void
+    {
+        $builder = DataTableBuilder::make(key: 'to-many-summary')
+            ->for(PostWithRelations::class)
+            ->column(RelationColumn::make('tags')->summarize('count'));
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("The data table can't summarize [tags]");
+
+        $builder->summaries(DataTableState::fromArray([]));
+    }
+
     public function test_searching_matches_a_relation_column(): void
     {
         $this->assertSame(['By Ada'], $this->titles(['search' => 'ada']));
@@ -187,7 +211,7 @@ class DataTableRelationColumnsTest extends TestCase
     {
         $builder = DataTableBuilder::make(key: 'filter-relation-many')
             ->for(PostWithRelations::class)
-            ->filter(SelectFilter::make('author.company.name')->options(['Acme' => 'Acme', 'Globex' => 'Globex']));
+            ->filter(SelectFilter::make('author.company.name')->options(['Acme' => 'Acme', 'Globex' => 'Globex'])->multiple());
 
         $titles = $builder->apply(DataTableState::fromArray(['filters' => ['author.company.name' => ['Acme']]]))->pluck('title')->all();
 
@@ -314,5 +338,13 @@ class DataTableRelationColumnsTest extends TestCase
         $this->assertSame('Dee', PostWithRelations::where('title', 'By Dee')->first()->author->name);
         $this->assertSame('Ada', PostWithRelations::where('title', 'More by Ada')->first()->author->name);
         $this->assertSame(1, Author::where('name', 'Ada')->count());
+    }
+
+    public function test_a_method_declaring_another_return_type_is_never_called_to_find_out_if_it_is_a_relation(): void
+    {
+        PostWithRelations::$summaryCalls = 0;
+
+        $this->assertNull(RelationPath::resolve(new PostWithRelations, 'summary.x'));
+        $this->assertSame(0, PostWithRelations::$summaryCalls);
     }
 }

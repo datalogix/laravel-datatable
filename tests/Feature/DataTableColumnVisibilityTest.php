@@ -47,7 +47,14 @@ class DataTableColumnVisibilityTest extends TestCase
     {
         Livewire::test(PostsTable::class)
             ->assertSeeHtml('get visibleColumns() {')
-            ->assertSeeHtml('this.table = Alpine.$data(this.$root.querySelector(\'[data-tallkit-table-container]\'))');
+            ->assertSeeHtml('this.table = container?.hasAttribute(\'x-data\') ? Alpine.$data(container) : null');
+    }
+
+    public function test_the_table_events_are_passed_on_to_the_data_table(): void
+    {
+        Livewire::test(PostsTable::class)
+            ->assertSeeHtml("'x-on:ready' => '\$dispatch(\\'table-ready\\')'")
+            ->assertSeeHtml("'x-on:column-toggled' => '\$dispatch(\\'table-column-visibility\\', \$event.detail)'");
     }
 
     public function test_a_column_marked_hidden_is_hidden_in_the_header_and_the_rows_from_the_start(): void

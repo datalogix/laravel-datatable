@@ -1,4 +1,4 @@
-@if ($builder->isExportable())
+@if ($builder->canExport())
     <tk:modal
         name="{{ $livewire->dataTableModalName('export', $builder) }}"
         title="Export"
@@ -6,39 +6,74 @@
     >
         <div class="space-y-4">
             @if ($livewire->hasDataTableExportJob($builder))
-                @php($status = $livewire->dataTableExportStatus['status'] ?? 'processing')
+                @php($exportStatus = $livewire->dataTableExportStatus($builder))
+                @php($status = $exportStatus['status'] ?? 'processing')
+                @php($exportKey = Js::from($builder->key))
+                @php($andClose = fn (string $method) => "\$wire.{$method}({$exportKey}).then(() => \$dispatch('modal-close', { name: " . Js::from($livewire->dataTableModalName('export', $builder)) . ' }))')
 
                 {{-- Polls only while the job runs: a finished or failed export has nothing more to report. --}}
-                <div @if ($status === 'processing') wire:poll.2s="refreshDataTableExportStatus" @endif>
+                <div @if ($status === 'processing') wire:poll.2s="refreshDataTableExportStatus({{ $exportKey }})" @endif>
                     @if ($status === 'processing')
-                        <tk:alert type="info" message="Preparing your export in the background..." />
+                        <tk:alert
+                            type="info"
+                            :message="isset($exportStatus['processed'])
+                                ? __(':processed rows exported so far...', ['processed' => $exportStatus['processed']])
+                                : __('Preparing your export in the background...')"
+                        />
+
+                        <div class="flex justify-between gap-2">
+                            {{-- Stops the job itself: it leaves no file behind. --}}
+                            <tk:button
+                                loading
+                                label="Cancel export"
+                                variant="danger"
+                                wire:target="cancelDataTableExport({{ $exportKey }})"
+                                x-on:click="{{ $andClose('cancelDataTableExport') }}"
+                            />
+
+                            {{-- Stops waiting, not the job: with no worker running, the modal would otherwise never let go. --}}
+                            <tk:button
+                                loading
+                                label="Close"
+                                wire:target="resetDataTableExport({{ $exportKey }})"
+                                x-on:click="{{ $andClose('resetDataTableExport') }}"
+                            />
+                        </div>
                     @elseif ($status === 'finished')
                         <tk:alert type="success" message="Your export is ready." />
 
                         <div class="flex gap-2">
                             <tk:button
                                 loading
-                                wire:target="downloadDataTableExport"
+                                wire:target="downloadDataTableExport({{ $exportKey }})"
                                 label="Download"
-                                x-on:click="$wire.downloadDataTableExport().then(() => $dispatch('modal-close', { name: {{ Js::from($livewire->dataTableModalName('export', $builder)) }} }))"
+                                x-on:click="
+                                    $wire.downloadDataTableExport({{ $exportKey }}).then(() => {
+                                        if (! $wire.dataTableExportJobs[{{ $exportKey }}]) {
+                                            $dispatch('modal-close', { name: {{ Js::from($livewire->dataTableModalName('export', $builder)) }} })
+                                        }
+                                    })
+                                "
                             />
 
                             <tk:button
                                 loading
                                 label="Close"
-                                action="resetDataTableExport"
+                                wire:target="resetDataTableExport({{ $exportKey }})"
+                                x-on:click="{{ $andClose('resetDataTableExport') }}"
                             />
                         </div>
                     @elseif ($status === 'failed')
                         <tk:alert
                             type="danger"
-                            :message="\Datalogix\DataTable\Support\DataTableStatusStore::failureMessage($livewire->dataTableExportStatus, 'The export failed.')"
+                            :message="\Datalogix\DataTable\Support\DataTableStatusStore::failureMessage($exportStatus, 'The export failed.')"
                         />
 
                         <tk:button
                             loading
                             label="Close"
-                            action="resetDataTableExport"
+                            wire:target="resetDataTableExport({{ $exportKey }})"
+                            x-on:click="{{ $andClose('resetDataTableExport') }}"
                         />
                     @endif
                 </div>
@@ -58,7 +93,7 @@
                             :id="$livewire->dataTableModalName('export', $builder) . '-column-' . $column->name()"
                             :value="$column->name()"
                             :checked="$livewire->dataTableExportColumns"
-                            :label="$column->label()"
+                            :label="$column->getLabel()"
                         />
                     @endforeach
                 </div>
@@ -72,7 +107,7 @@
                         'value' => null,
                         'placeholder' => false,
                         'options' => $exportFormatOptions,
-                        'attributes' => TALLKit::attributes(['name' => 'dataTableExportFormat']),
+                        'attributes' => TALLKit::attributesMerge(['name' => 'dataTableExportFormat']),
                     ])
                 @endif
 
@@ -84,7 +119,7 @@
                         'value' => null,
                         'placeholder' => false,
                         'options' => $livewire->availableDataTableExportDelimiterOptions(),
-                        'attributes' => TALLKit::attributes(['name' => 'dataTableExportDelimiter']),
+                        'attributes' => TALLKit::attributesMerge(['name' => 'dataTableExportDelimiter']),
                     ])
                 @endif
 
@@ -92,12 +127,12 @@
                     variant="primary"
                     class="w-full"
                     loading
-                    wire:target="exportDataTable"
+                    wire:target="runDataTableExport({{ Js::from($builder->key) }})"
                     x-bind:disabled="$wire.dataTableExportColumns.length === 0"
                     label="Export"
                     x-on:click="
-                        $wire.exportDataTable({{ Js::from($builder->key) }}, $wire.dataTableExportFormat, $wire.dataTableExportRecordKeys, $wire.dataTableExportColumnOrder.filter((name) => $wire.dataTableExportColumns.includes(name)), $wire.dataTableExportDelimiter).then(() => {
-                            if ($wire.dataTableExportTable !== {{ Js::from($builder->key) }}) {
+                        $wire.runDataTableExport({{ Js::from($builder->key) }}).then(() => {
+                            if (! $wire.dataTableExportJobs[{{ Js::from($builder->key) }}]) {
                                 $dispatch('modal-close', { name: {{ Js::from($livewire->dataTableModalName('export', $builder)) }} })
                             }
                         })

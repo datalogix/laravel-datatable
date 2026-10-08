@@ -1,1 +1,1 @@
-<tk:avatar.profile :user="$row" />
+<tk:avatar.profile :user="$column->user($value, $row)" />

@@ -5,6 +5,7 @@ namespace Datalogix\DataTable\Tests\Feature;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Events\DataTableImportFinished;
+use Datalogix\DataTable\Import\DataTableImporter;
 use Datalogix\DataTable\Jobs\ImportDataTableJob;
 use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Datalogix\DataTable\Tests\Fixtures\Post;
@@ -18,8 +19,8 @@ use Livewire\Livewire;
 use RuntimeException;
 
 /**
- * With $config->async($rows), a file smaller than that is imported in the request itself, so the modal shows
- * the result at once; a bigger one still goes to the queue.
+ * An import runs in the request itself, so the modal shows the result at once. With $config->async($rows), a
+ * file of that many rows or more goes to the queue instead.
  */
 class DataTableImportSyncTest extends TestCase
 {
@@ -29,8 +30,8 @@ class DataTableImportSyncTest extends TestCase
             ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\nTwo\n"))
             ->call('prepareDataTableImport', 'posts')
             ->call('runDataTableImport', 'posts')
-            ->assertSet('dataTableImportStatus.status', 'finished')
-            ->assertSet('dataTableImportStatus.created', 2);
+            ->assertSet('dataTableImportJobs.posts.status.status', 'finished')
+            ->assertSet('dataTableImportJobs.posts.status.created', 2);
 
         $this->assertSame(['One', 'Two'], Post::orderBy('id')->pluck('title')->all());
     }
@@ -43,7 +44,7 @@ class DataTableImportSyncTest extends TestCase
             ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\nTwo\nThree\n"))
             ->call('prepareDataTableImport', 'posts')
             ->call('runDataTableImport', 'posts')
-            ->assertSet('dataTableImportStatus', null);
+            ->assertSet('dataTableImportJobs.posts.status', null);
 
         Bus::assertDispatched(ImportDataTableJob::class);
         Bus::assertNotDispatchedSync(ImportDataTableJob::class);
@@ -63,19 +64,29 @@ class DataTableImportSyncTest extends TestCase
         Bus::assertDispatched(ImportDataTableJob::class);
     }
 
-    public function test_without_a_threshold_every_import_is_queued(): void
+    public function test_without_a_threshold_every_import_runs_right_away_like_an_export(): void
     {
-        Bus::fake();
-
         Livewire::test(PostsTable::class)
-            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\n"))
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\nTwo\nThree\nFour\n"))
             ->call('prepareDataTableImport', 'posts')
-            ->call('runDataTableImport', 'posts');
-
-        Bus::assertDispatched(ImportDataTableJob::class);
+            ->call('runDataTableImport', 'posts')
+            ->assertSet('dataTableImportJobs.posts.status.status', 'finished')
+            ->assertSet('dataTableImportJobs.posts.status.created', 4);
     }
 
     public function test_an_import_that_fails_in_the_request_shows_as_failed_instead_of_breaking_it(): void
+    {
+        $this->app->bind(DataTableImporter::class, fn () => throw new RuntimeException('boom'));
+
+        Livewire::test(PostsImportedAsyncFromThree::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->call('runDataTableImport', 'posts')
+            ->assertOk()
+            ->assertSet('dataTableImportJobs.posts.status.status', 'failed');
+    }
+
+    public function test_a_listener_that_throws_leaves_the_import_finished(): void
     {
         Event::listen(DataTableImportFinished::class, fn () => throw new RuntimeException('boom'));
 
@@ -83,8 +94,8 @@ class DataTableImportSyncTest extends TestCase
             ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\n"))
             ->call('prepareDataTableImport', 'posts')
             ->call('runDataTableImport', 'posts')
-            ->assertOk()
-            ->assertSet('dataTableImportStatus.status', 'failed');
+            ->assertSet('dataTableImportJobs.posts.status.status', 'finished')
+            ->assertSet('dataTableImportJobs.posts.status.created', 1);
     }
 }
 

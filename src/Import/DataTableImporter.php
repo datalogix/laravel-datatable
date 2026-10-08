@@ -8,11 +8,33 @@ use Datalogix\DataTable\Import\Readers\ImportReader;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Str;
 use LogicException;
 use Throwable;
 
 class DataTableImporter
 {
+    /**
+     * Whether a save failure was reported already in this import: one is enough to look into, a file with
+     * thousands of rows failing the same way would otherwise send thousands of reports.
+     */
+    protected bool $saveFailureReported = false;
+
+    /**
+     * The field of each mapped name, looked up once per import rather than once per row and field.
+     *
+     * @var array<string, ImportField|null>
+     */
+    protected array $fields = [];
+
+    /**
+     * The columns of each unique index of the table a fast upsert writes to, looked up once per import.
+     *
+     * @var array<int, array<int, string>>
+     */
+    protected array $uniqueIndexes = [];
+
     public function run(
         DataTableBuilder $builder,
         ImportConfiguration $config,
@@ -22,6 +44,10 @@ class DataTableImporter
         ?Closure $onChunkProcessed = null,
         ?Closure $onRowError = null,
     ): ImportResult {
+        $this->saveFailureReported = false;
+        $this->fields = [];
+        $this->uniqueIndexes = [];
+
         if ($mapping->mappedFields() === []) {
             throw new LogicException('No file columns are mapped to an importable field.');
         }
@@ -30,14 +56,17 @@ class DataTableImporter
             throw new LogicException('Multiple file columns are mapped to the same field: '.implode(', ', $duplicates).'.');
         }
 
-        $model = $builder->query()->getModel();
+        // The table's query, built (and its modifyQueryUsing() run) once for the whole import.
+        $scope = $builder->query();
+        $model = $scope->getModel();
 
         if ($config->strategy() === UpsertStrategy::Upsert && $config->isFastUpsert()) {
+            $this->uniqueIndexes = $this->uniqueIndexes($model);
             $this->assertUpsertKeysHaveAUniqueConstraint($model, $upsertKeysOverride ?? $config->upsertKeys());
         }
 
         $connection = $model->getConnection();
-        $import = fn (): ImportResult => $this->importChunks($connection, $builder, $config, $reader, $mapping, $upsertKeysOverride, $onChunkProcessed, $onRowError);
+        $import = fn (): ImportResult => $this->importChunks($connection, $scope, $config, $reader, $mapping, $upsertKeysOverride, $onChunkProcessed, $onRowError);
 
         if (! $config->isAtomic()) {
             return $import();
@@ -72,7 +101,7 @@ class DataTableImporter
      */
     protected function importChunks(
         Connection $connection,
-        DataTableBuilder $builder,
+        Builder $scope,
         ImportConfiguration $config,
         ImportReader $reader,
         ColumnMapping $mapping,
@@ -88,13 +117,25 @@ class DataTableImporter
         foreach ($reader->chunks($config->getChunkSize()) as $chunk) {
             $errors = [];
 
-            $counts = $connection->transaction(function () use ($connection, $builder, $config, $mapping, $upsertKeysOverride, $validator, $chunk, $rowNumber, $fastUpsert, &$errors): array {
+            // A reader may key a chunk by the rows' numbers in the file; a plain list is counted along.
+            $rowNumbers = array_is_list($chunk) ? null : array_keys($chunk);
+
+            $counts = $connection->transaction(function () use ($connection, $scope, $config, $mapping, $upsertKeysOverride, $validator, $chunk, $rowNumber, $rowNumbers, $fastUpsert, &$errors): array {
                 $counts = ['created' => 0, 'updated' => 0];
                 $valid = [];
 
                 foreach (array_values($chunk) as $index => $rawRow) {
-                    $currentRow = $rowNumber + $index + 1;
-                    $castRow = $this->castRow($config, $mapping->mapRow($rawRow));
+                    $currentRow = $rowNumbers[$index] ?? $rowNumber + $index + 1;
+
+                    // A castUsing() that can't make sense of a value fails its row, not the import.
+                    try {
+                        $castRow = $this->castRow($config, $mapping->mapRow($rawRow));
+                    } catch (Throwable $exception) {
+                        $errors[] = $this->saveError($currentRow, $rawRow, $exception);
+
+                        continue;
+                    }
+
                     $messages = $validator->validate($config, $castRow);
 
                     if ($messages !== []) {
@@ -111,16 +152,16 @@ class DataTableImporter
                         continue;
                     }
 
-                    $valid[] = ['line' => $currentRow, 'raw' => $rawRow, 'row' => $row, 'forced' => array_diff_key($row, $castRow)];
+                    $valid[] = ['line' => $currentRow, 'raw' => $rawRow, 'row' => $row, 'forced' => $this->forced($row, $castRow)];
                 }
 
                 if ($fastUpsert && $valid !== []) {
-                    $valid = $this->upsertChunk($connection, $builder, $config, $valid, $upsertKeysOverride, $counts, $errors);
+                    $valid = $this->upsertChunk($connection, $scope, $config, $valid, $upsertKeysOverride, $counts, $errors);
                 }
 
                 foreach ($valid as $item) {
                     try {
-                        $updated = $connection->transaction(fn (): bool => $this->save($builder, $config, $item['row'], $item['forced'], $upsertKeysOverride));
+                        $updated = $connection->transaction(fn (): bool => $this->save($scope, $config, $item['row'], $item['forced'], $upsertKeysOverride));
 
                         $counts[$updated ? 'updated' : 'created']++;
                     } catch (Throwable $exception) {
@@ -131,8 +172,11 @@ class DataTableImporter
                 return $counts;
             });
 
-            // In file order, whichever way each row failed.
-            usort($errors, static fn (ImportRowError $a, ImportRowError $b): int => $a->rowNumber <=> $b->rowNumber);
+            // In file order, whichever way each row failed ("Sheet2!5" comes after the rows of the first sheet).
+            $order = $rowNumbers === null ? null : array_flip(array_map('strval', $rowNumbers));
+            usort($errors, static fn (ImportRowError $a, ImportRowError $b): int => $order === null
+                ? $a->rowNumber <=> $b->rowNumber
+                : $order[(string) $a->rowNumber] <=> $order[(string) $b->rowNumber]);
 
             foreach ($errors as $error) {
                 $onRowError && $onRowError($error);
@@ -149,12 +193,35 @@ class DataTableImporter
         return $result;
     }
 
-    protected function saveError(int $line, array $rawRow, Throwable $exception): ImportRowError
+    /**
+     * What fillUsing() set rather than the file: the attributes it added, and those it gave another value.
+     */
+    protected function forced(array $row, array $castRow): array
     {
-        report($exception);
+        return array_filter(
+            $row,
+            static fn (mixed $value, string|int $key): bool => ! array_key_exists($key, $castRow) || $castRow[$key] !== $value,
+            ARRAY_FILTER_USE_BOTH,
+        );
+    }
+
+    /**
+     * The row's error for the report the user downloads. A database error says no more than that: its message
+     * holds the SQL, table and column names and other rows' values, which are not the user's to read (the log
+     * has it all). Any other exception (thrown by fillUsing(), a model event...) is meant to explain itself.
+     */
+    protected function saveError(int|string $line, array $rawRow, Throwable $exception): ImportRowError
+    {
+        if (! $this->saveFailureReported) {
+            $this->saveFailureReported = true;
+
+            report($exception);
+        }
 
         return new ImportRowError($line, $rawRow, [
-            __('This row could not be saved: :reason', ['reason' => $exception->getMessage()]),
+            $exception instanceof QueryException
+                ? __('This row could not be saved: the database refused it.')
+                : __('This row could not be saved: :reason', ['reason' => $exception->getMessage()]),
         ]);
     }
 
@@ -165,14 +232,18 @@ class DataTableImporter
      * by one: all of them when the batch can't be written as one (rows with different columns, a key twice
      * in the chunk, or a statement that fails), so a bad row still only fails itself.
      *
-     * @param  array<int, array{line: int, raw: array, row: array, forced: array}>  $items
+     * Only a key found as it is in the table is updated. Any other row is inserted, never upserted: a key the
+     * database takes for one it has ("SECRET" for "secret" under a case-insensitive collation, maybe another
+     * tenant's) then fails the insert on its unique constraint, and save() looks that row up the database's way.
+     *
+     * @param  array<int, array{line: int|string, raw: array, row: array, forced: array}>  $items
      * @param  array{created: int, updated: int}  $counts
      * @param  array<int, ImportRowError>  $errors
-     * @return array<int, array{line: int, raw: array, row: array, forced: array}>
+     * @return array<int, array{line: int|string, raw: array, row: array, forced: array}>
      */
-    protected function upsertChunk(Connection $connection, DataTableBuilder $builder, ImportConfiguration $config, array $items, ?array $upsertKeysOverride, array &$counts, array &$errors): array
+    protected function upsertChunk(Connection $connection, Builder $scope, ImportConfiguration $config, array $items, ?array $upsertKeysOverride, array &$counts, array &$errors): array
     {
-        $model = $builder->query()->getModel();
+        $model = $scope->getModel();
         $upsertKeys = $upsertKeysOverride ?? $config->upsertKeys();
         $primaryKey = $model->getKeyName();
         $byPrimaryKey = in_array($primaryKey, $upsertKeys, true);
@@ -196,6 +267,12 @@ class DataTableImporter
                 return $items;
             }
 
+            if ($this->hasBlankKey($unique)) {
+                $inserts[] = ['item' => $item, 'row' => $row];
+
+                continue;
+            }
+
             $candidates[] = ['item' => $item, 'row' => $row, 'tuple' => $this->tuple($unique, $upsertKeys)];
         }
 
@@ -206,8 +283,8 @@ class DataTableImporter
             return $items;
         }
 
-        $listed = $this->existingTuples($builder->query(), $upsertKeys, $candidates, qualify: true);
-        $elsewhere = $this->existingTuples($model->newQuery(), $upsertKeys, array_filter($candidates, fn (array $candidate): bool => ! isset($listed[$candidate['tuple']])));
+        $listed = $this->existingTuples(clone $scope, $upsertKeys, $candidates, qualify: true);
+        $elsewhere = $this->existingTuples($model->newQueryWithoutScopes(), $upsertKeys, array_filter($candidates, fn (array $candidate): bool => ! isset($listed[$candidate['tuple']])));
 
         $upserts = [];
 
@@ -225,12 +302,24 @@ class DataTableImporter
                 continue;
             }
 
-            $upserts[] = $candidate + ['updated' => isset($listed[$candidate['tuple']])];
+            if (isset($listed[$candidate['tuple']])) {
+                $upserts[] = $candidate;
+            } else {
+                $inserts[] = $candidate;
+            }
         }
 
-        $insertRows = array_map(fn (array $insert): array => $this->withTimestamps($model, $insert['row']), $inserts);
-        $upsertRows = array_map(fn (array $upsert): array => $this->withTimestamps($model, $upsert['row']), $upserts);
-        $pending = [...array_column($inserts, 'item'), ...array_column($upserts, 'item')];
+        // MySQL's ON DUPLICATE KEY UPDATE updates whichever record a row collides with on any unique index, not
+        // only on the upsert keys: a row whose other unique value (a slug) another record has is left to save().
+        $conflicting = $this->otherUniqueConflicts($model, $upserts, $upsertKeys);
+        $oneByOne = array_column(array_filter($upserts, fn (array $upsert): bool => isset($conflicting[$upsert['tuple']])), 'item');
+        $upserts = array_values(array_filter($upserts, fn (array $upsert): bool => ! isset($conflicting[$upsert['tuple']])));
+
+        // Written as the model would write them: only what it lets be filled, through its casts and mutators.
+        [$insertRows, $inserts] = $this->fastWrites($model, $inserts, $upsertKeys, true, $errors);
+        [$upsertRows, $upserts] = $this->fastWrites($model, $upserts, $upsertKeys, false, $errors);
+
+        $pending = [...array_column($inserts, 'item'), ...array_column($upserts, 'item'), ...$oneByOne];
 
         // One statement takes its columns from the first row: rows with other columns would be written askew.
         if (! $this->sameColumns($insertRows) || ! $this->sameColumns($upsertRows)) {
@@ -251,12 +340,51 @@ class DataTableImporter
             return $pending;
         }
 
-        $updated = count(array_filter($upserts, fn (array $upsert): bool => $upsert['updated']));
+        $counts['updated'] += count($upserts);
+        $counts['created'] += count($inserts);
 
-        $counts['updated'] += $updated;
-        $counts['created'] += count($inserts) + count($upserts) - $updated;
+        return $oneByOne;
+    }
 
-        return [];
+    /**
+     * The rows to write for $candidates, and the candidates they are for: one the model refuses to fill (a
+     * MassAssignmentException...) fails its own row.
+     *
+     * @return array{0: array<int, array>, 1: array<int, array>}
+     */
+    protected function fastWrites(Model $model, array $candidates, array $upsertKeys, bool $forInsert, array &$errors): array
+    {
+        $rows = [];
+        $kept = [];
+
+        foreach ($candidates as $candidate) {
+            try {
+                $attributes = $this->fastAttributes($model, $candidate['row'], $candidate['item']['forced'], $upsertKeys, $forInsert);
+            } catch (Throwable $exception) {
+                $errors[] = $this->saveError($candidate['item']['line'], $candidate['item']['raw'], $exception);
+
+                continue;
+            }
+
+            $rows[] = $forInsert ? $this->withInsertDefaults($model, $attributes) : $attributes;
+            $kept[] = $candidate;
+        }
+
+        return [$rows, $kept];
+    }
+
+    /**
+     * A blank key matches no record: looked up, it would be "where key is null", any record without one.
+     */
+    protected function hasBlankKey(array $unique): bool
+    {
+        foreach ($unique as $value) {
+            if (blank($value)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function tuple(array $values, array $keys): string
@@ -285,11 +413,103 @@ class DataTableImporter
 
         $found = [];
 
-        foreach ($query->toBase()->get($columns) as $record) {
+        // select() rather than get($columns), which a query() with its own select() would ignore.
+        foreach ($query->toBase()->select($columns)->get() as $record) {
             $found[$this->tuple((array) $record, $keys)] = true;
         }
 
         return $found;
+    }
+
+    /**
+     * The tuples of the $upserts that share another unique index's value with a record of another key. Values
+     * are compared case and space insensitively, as a collation may; a record the database matched in some
+     * other way (accents...) can't be told apart, so every row checked on that index is left to save().
+     *
+     * @param  array<int, array{row: array, tuple: string}>  $upserts
+     * @return array<string, true>
+     */
+    protected function otherUniqueConflicts(Model $model, array $upserts, array $upsertKeys): array
+    {
+        $conflicting = [];
+        $normalizedKeys = $this->normalizedColumns($upsertKeys);
+
+        foreach ($this->uniqueIndexes as $columns) {
+            if ($this->normalizedColumns($columns) === $normalizedKeys) {
+                continue;
+            }
+
+            $rows = array_filter($upserts, fn (array $upsert): bool => array_diff($columns, array_keys($upsert['row'])) === [] && ! $this->hasBlankKey(array_intersect_key($upsert['row'], array_flip($columns))));
+
+            if ($rows === []) {
+                continue;
+            }
+
+            $query = $model->newQueryWithoutScopes()->where(function (Builder $query) use ($rows, $columns): void {
+                foreach ($rows as $row) {
+                    $query->orWhere(array_intersect_key($row['row'], array_flip($columns)));
+                }
+            });
+
+            $owners = [];
+
+            foreach ($query->toBase()->select(array_values(array_unique([...$columns, ...$upsertKeys])))->get() as $record) {
+                $owners[$this->looseTuple((array) $record, $columns)][] = $this->tuple((array) $record, $upsertKeys);
+            }
+
+            $matched = [];
+
+            foreach ($rows as $row) {
+                $value = $this->looseTuple($row['row'], $columns);
+                $matched[$value] = true;
+
+                if (array_diff($owners[$value] ?? [], [$row['tuple']]) !== []) {
+                    $conflicting[$row['tuple']] = true;
+                }
+            }
+
+            if (array_diff_key($owners, $matched) !== []) {
+                foreach ($rows as $row) {
+                    $conflicting[$row['tuple']] = true;
+                }
+            }
+        }
+
+        return $conflicting;
+    }
+
+    protected function looseTuple(array $values, array $keys): string
+    {
+        return json_encode(array_map(static fn (string $key): string => mb_strtolower(trim((string) $values[$key])), $keys));
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function normalizedColumns(array $columns): array
+    {
+        $columns = array_map(strtolower(...), $columns);
+        sort($columns);
+
+        return $columns;
+    }
+
+    /**
+     * What a fast upsert writes for $row: what the model would save, filled (only its fillable attributes, but
+     * all of what fillUsing() forced) and through its casts and mutators, with the upsert keys as the file has
+     * them. A record updated gets none of the model's default attributes: they are no value of the file's.
+     */
+    protected function fastAttributes(Model $model, array $row, array $forced, array $upsertKeys, bool $forInsert): array
+    {
+        $record = $model->newInstance();
+
+        if (! $forInsert) {
+            $record->setRawAttributes([]);
+        }
+
+        $record->fill(array_diff_key($row, $forced))->forceFill($forced);
+
+        return [...$record->getAttributes(), ...array_intersect_key($row, array_flip($upsertKeys))];
     }
 
     protected function sameColumns(array $rows): bool
@@ -300,6 +520,32 @@ class DataTableImporter
     }
 
     /**
+     * The table's unique indexes, but for a partial one ("where deleted_at is null"): ON CONFLICT can't use it.
+     *
+     * @return array<int, array<int, string>>
+     */
+    protected function uniqueIndexes(Model $model): array
+    {
+        return collect($model->getConnection()->getSchemaBuilder()->getIndexes($model->getTable()))
+            ->filter(fn (array $index): bool => ($index['unique'] || $index['primary']) && ! $this->isPartialIndex($model, $index['name']))
+            ->map(fn (array $index): array => $index['columns'])
+            ->values()
+            ->all();
+    }
+
+    protected function isPartialIndex(Model $model, string $index): bool
+    {
+        $connection = $model->getConnection();
+        $table = $connection->getTablePrefix().Str::afterLast($model->getTable(), '.');
+
+        return (bool) match ($connection->getDriverName()) {
+            'pgsql' => $connection->scalar('select i.indpred is not null from pg_index i join pg_class ic on ic.oid = i.indexrelid join pg_class tc on tc.oid = i.indrelid where lower(ic.relname) = lower(?) and tc.relname = ?', [$index, $table]),
+            'sqlite' => $connection->scalar('select "partial" from pragma_index_list(?) where lower(name) = lower(?)', [$table, $index]),
+            default => false,
+        };
+    }
+
+    /**
      * fast-upsert relies on the database's own ON CONFLICT/ON DUPLICATE KEY
      * handling, which only works correctly when $upsertKeys actually matches
      * a real unique constraint. Without one, "upsert" silently degrades into
@@ -307,24 +553,16 @@ class DataTableImporter
      */
     protected function assertUpsertKeysHaveAUniqueConstraint(Model $model, array $upsertKeys): void
     {
-        $normalizedKeys = collect($upsertKeys)->map(fn (string $column) => strtolower($column))->sort()->values()->all();
+        $normalizedKeys = $this->normalizedColumns($upsertKeys);
 
-        $hasUniqueConstraint = collect($model->getConnection()->getSchemaBuilder()->getIndexes($model->getTable()))
-            ->contains(function (array $index) use ($normalizedKeys): bool {
-                if (! $index['unique'] && ! $index['primary']) {
-                    return false;
-                }
-
-                $columns = collect($index['columns'])->map(fn (string $column) => strtolower($column))->sort()->values()->all();
-
-                return $columns === $normalizedKeys;
-            });
+        $hasUniqueConstraint = collect($this->uniqueIndexes)
+            ->contains(fn (array $columns): bool => $this->normalizedColumns($columns) === $normalizedKeys);
 
         if (! $hasUniqueConstraint) {
             throw new LogicException(sprintf(
                 'Upserting [%s] requires a unique database constraint on [%s], but none was found. '.
-                'Add a unique index covering exactly those columns, or use upsert(fast: false) instead, '.
-                'otherwise rows may be silently duplicated rather than updated.',
+                'Add a unique index covering exactly those columns (a partial one, with a where clause, can\'t be used), '.
+                'or use upsert(fast: false) instead, otherwise rows may be silently duplicated rather than updated.',
                 $model::class,
                 implode(', ', $upsertKeys),
             ));
@@ -336,7 +574,11 @@ class DataTableImporter
         $cast = [];
 
         foreach ($mappedRow as $field => $value) {
-            $importField = $config->findField($field);
+            if (! array_key_exists($field, $this->fields)) {
+                $this->fields[$field] = $config->findField($field);
+            }
+
+            $importField = $this->fields[$field];
             $cast[$field] = $importField ? $importField->cast($value) : $value;
         }
 
@@ -352,9 +594,9 @@ class DataTableImporter
      * $forced holds the attributes fillUsing() added: they come from the developer, not the file, and
      * are typically scope columns like team_id that a model rightly keeps out of $fillable.
      */
-    protected function save(DataTableBuilder $builder, ImportConfiguration $config, array $row, array $forced, ?array $upsertKeysOverride): bool
+    protected function save(Builder $scope, ImportConfiguration $config, array $row, array $forced, ?array $upsertKeysOverride): bool
     {
-        $model = $builder->query()->getModel();
+        $model = $scope->getModel();
 
         if ($config->strategy() !== UpsertStrategy::Upsert) {
             $this->persist($model->newInstance(), $row, $forced);
@@ -370,11 +612,7 @@ class DataTableImporter
         if ($byPrimaryKey && blank($row[$primaryKey] ?? null)) {
             unset($row[$primaryKey], $forced[$primaryKey]);
 
-            if ($config->isFastUpsert()) {
-                $model->newQuery()->insert([$this->withTimestamps($model, $row)]);
-            } else {
-                $this->persist($model->newInstance(), $row, $forced);
-            }
+            $this->create($model, $config, $row, $forced, $upsertKeys);
 
             return false;
         }
@@ -385,11 +623,18 @@ class DataTableImporter
             throw new LogicException('The configured upsert key(s) ['.implode(', ', $upsertKeys).'] were not present in this row after column mapping.');
         }
 
-        $query = $builder->query();
+        if ($this->hasBlankKey($unique)) {
+            $this->create($model, $config, $row, $forced, $upsertKeys);
+
+            return false;
+        }
+
+        $query = clone $scope;
         $key = $query->where(array_combine(array_map($query->qualifyColumn(...), array_keys($unique)), $unique))
             ->value($model->getQualifiedKeyName());
 
-        if ($key === null && $model->newQuery()->where($unique)->exists()) {
+        // Without scopes: a soft-deleted record (or one a global scope hides) holds its key all the same.
+        if ($key === null && $model->newQueryWithoutScopes()->where($unique)->exists()) {
             throw new LogicException('A record with the same ['.implode(', ', array_keys($unique)).'] already exists outside of this data table, so it was not overwritten.');
         }
 
@@ -398,16 +643,24 @@ class DataTableImporter
             throw new LogicException(__('No record with [:key] :value is listed in this table.', ['key' => $primaryKey, 'value' => $row[$primaryKey]]));
         }
 
-        if ($config->isFastUpsert()) {
-            $model->newQuery()->upsert([$this->withTimestamps($model, $row)], $upsertKeys, $config->upsertColumns());
-
-            return $key !== null;
-        }
-
         if ($key === null) {
-            $this->persist($model->newInstance(), $row, $forced);
+            $this->create($model, $config, $row, $forced, $upsertKeys);
 
             return false;
+        }
+
+        // By the key found rather than an upsert, which on MySQL may update a record matched by another unique index.
+        if ($config->isFastUpsert()) {
+            $attributes = array_diff_key($this->fastAttributes($model, $row, $forced, $upsertKeys, forInsert: false), $unique);
+            $columns = $config->upsertColumns();
+
+            $attributes = $columns === null ? $attributes : array_intersect_key($attributes, array_flip($columns));
+
+            if ($attributes !== [] || $model->usesTimestamps()) {
+                $model->newQuery()->whereKey($key)->update($attributes);
+            }
+
+            return true;
         }
 
         $this->persist($model->newQuery()->whereKey($key)->firstOrFail(), array_diff_key($row, $unique), array_diff_key($forced, $unique));
@@ -415,11 +668,27 @@ class DataTableImporter
         return true;
     }
 
-    /**
-     * The timestamps a model sets on save, for a row written without the model (fast upsert).
-     */
-    protected function withTimestamps(Model $model, array $row): array
+    protected function create(Model $model, ImportConfiguration $config, array $row, array $forced, array $upsertKeys): void
     {
+        if ($config->isFastUpsert()) {
+            $model->newQuery()->insert([$this->withInsertDefaults($model, $this->fastAttributes($model, $row, $forced, $upsertKeys, forInsert: true))]);
+        } else {
+            $this->persist($model->newInstance(), $row, $forced);
+        }
+    }
+
+    /**
+     * The unique ids (HasUuids, HasUlids) and timestamps a model sets on create, for a row inserted without the
+     * model (fast upsert).
+     */
+    protected function withInsertDefaults(Model $model, array $row): array
+    {
+        if ($model->usesUniqueIds()) {
+            foreach ($model->uniqueIds() as $column) {
+                $row[$column] ??= $model->newUniqueId();
+            }
+        }
+
         if ($model->usesTimestamps()) {
             $now = $model->freshTimestamp();
             $row[$model->getCreatedAtColumn()] ??= $now;

@@ -5,6 +5,7 @@ namespace Datalogix\DataTable\Concerns;
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Support\RelationPath;
 use Illuminate\Database\Eloquent\Builder;
+use InvalidArgumentException;
 use LogicException;
 
 trait InteractsWithSort
@@ -15,7 +16,14 @@ trait InteractsWithSort
 
     public function sort(string $column, string $direction = 'asc'): static
     {
-        $this->sorts[$column] = $direction === 'desc' ? 'desc' : 'asc';
+        $direction = strtolower($direction);
+
+        // Like an unknown search mode: 'descending' or a typo is an error, not a silent ascending sort.
+        if (! in_array($direction, ['asc', 'desc'], true)) {
+            throw new InvalidArgumentException("The sort direction [{$direction}] for [{$column}] must be [asc] or [desc].");
+        }
+
+        $this->sorts[$column] = $direction;
 
         return $this;
     }
@@ -35,6 +43,23 @@ trait InteractsWithSort
         return $this->sorts;
     }
 
+    /**
+     * $sorts without the columns this table can't sort by: a URL, or a session saved before a column stopped
+     * being sortable, can name any. What is left may be empty, and then the table sorts by its default.
+     *
+     * @param  array<string, string>  $sorts
+     * @return array<string, string>
+     */
+    public function allowedSorts(array $sorts): array
+    {
+        // A state built by hand may carry anything as a direction: only asc and desc are sorts.
+        return array_filter(
+            $sorts,
+            fn (mixed $direction, int|string $column): bool => in_array($direction, ['asc', 'desc'], true) && $this->canSortBy((string) $column),
+            ARRAY_FILTER_USE_BOTH,
+        );
+    }
+
     protected function canSortBy(string $sortColumn): bool
     {
         foreach ($this->columns() as $column) {
@@ -49,14 +74,21 @@ trait InteractsWithSort
     protected function applySort(Builder $query, DataTableState $state): void
     {
         $this->assertDefaultSortsAreSortable();
+        $this->assertSortableColumnsCanSort($query);
 
-        $sorts = $state->sorts !== [] ? $state->sorts : $this->sorts();
+        $sorts = $this->allowedSorts($state->sorts) ?: $this->sorts();
+
+        // The table's sort, the user's above all, replaces any order the query came with (Post::latest()...).
+        if ($sorts !== []) {
+            $query->reorder();
+        }
+
+        // Searched through Scout with no sort to follow: the most relevant hits first, as the engine ranked them.
+        if ($sorts === [] && $this->scoutKeys !== null) {
+            $this->applyScoutRelevanceSort($query);
+        }
 
         foreach ($sorts as $sortColumn => $sortDirection) {
-            if (! $this->canSortBy($sortColumn)) {
-                continue;
-            }
-
             $relationPath = RelationPath::resolve($query->getModel(), $sortColumn);
 
             $query->orderBy(
@@ -122,6 +154,21 @@ trait InteractsWithSort
         }
 
         $query->orderBy($model->getQualifiedKeyName());
+    }
+
+    /**
+     * A column sortable through a to-many relation has no single value per row to sort by: refused as the table is
+     * built, rather than offering a header that throws once clicked.
+     */
+    protected function assertSortableColumnsCanSort(Builder $query): void
+    {
+        foreach ($this->columns() as $column) {
+            $relationPath = $column->sortColumn() === null ? null : RelationPath::resolve($query->getModel(), $column->sortColumn());
+
+            if ($relationPath !== null && ! $relationPath->isSingle()) {
+                throw new LogicException("The data table can't sort by [{$column->sortColumn()}]: [{$relationPath->relation}] doesn't hold a single record per row. Remove ->sortable() from the [{$column->name()}] column.");
+            }
+        }
     }
 
     protected function assertDefaultSortsAreSortable(): void

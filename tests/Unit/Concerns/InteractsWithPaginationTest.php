@@ -30,7 +30,19 @@ class InteractsWithPaginationTest extends TestCase
             ->for(Post::class)
             ->perPageOptions([0, -1, '10', 20]);
 
-        $this->assertSame([1, 1, 10, 20], $builder->availablePerPageOptions());
+        // Only whole numbers of at least 1, each once, smallest first, with the default page size (15) among them.
+        $this->assertSame([10, 15, 20], $builder->availablePerPageOptions());
+    }
+
+    public function test_per_page_options_are_deduplicated_sorted_and_include_the_default(): void
+    {
+        $builder = DataTableBuilder::make(key: 'pagination-options-sorted')
+            ->for(Post::class)
+            ->perPage(25)
+            ->perPageOptions([50, 10, 50]);
+
+        $this->assertSame([10, 25, 50], $builder->availablePerPageOptions());
+        $this->assertSame([], DataTableBuilder::make(key: 'pagination-options-none')->perPageOptions([])->availablePerPageOptions());
     }
 
     public function test_has_per_page_options_is_false_with_only_one_option(): void

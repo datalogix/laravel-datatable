@@ -57,7 +57,7 @@ $hasPinnableColumns = $builder->hasColumnPinnable();
             <tk:table.row.expanded
                 wire:key="row-{{ $recordKey }}-expanded"
                 :colspan="$builder->colspan()"
-                :attributes="TALLKit::attributes(['x-bind:colspan' => $builder->hasColumnResizable() ? 'columnColspan()' : null])"
+                :attributes="TALLKit::attributesMerge(['x-bind:colspan' => $builder->hasColumnResizable() ? 'columnColspan()' : null])"
             >
                 @if ($isExpanded)
                     {!! $builder->buildRowExpansion($row) !!}
@@ -77,7 +77,7 @@ $hasPinnableColumns = $builder->hasColumnPinnable();
         <tk:table.row>
             <tk:table.cell
                 :colspan="$builder->colspan()"
-                :attributes="TALLKit::attributes(['x-bind:colspan' => $builder->hasColumnResizable() ? 'columnColspan()' : null])"
+                :attributes="TALLKit::attributesMerge(['x-bind:colspan' => $builder->hasColumnResizable() ? 'columnColspan()' : null])"
                 :label="$builder->getEmptyMessage()"
                 align="center"
             />

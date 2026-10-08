@@ -175,4 +175,61 @@ class DataTableStatusStoreTest extends TestCase
 
         Log::shouldNotHaveReceived('warning');
     }
+
+    public function test_a_status_put_back_after_a_download_cut_short_can_be_claimed_again(): void
+    {
+        DataTableStatusStore::start('export', 'export-unclaim');
+        DataTableStatusStore::finish('export', 'export-unclaim', ['disk' => 'local', 'path' => 'x.csv']);
+
+        $claimed = DataTableStatusStore::claim('export', 'export-unclaim');
+        DataTableStatusStore::unclaim('export', 'export-unclaim', $claimed);
+
+        $this->assertSame($claimed, DataTableStatusStore::claim('export', 'export-unclaim'));
+    }
+
+    public function test_a_write_that_cannot_get_the_lock_in_time_still_never_overwrites_a_cancel(): void
+    {
+        DataTableStatusStore::start('export', 'export-locked');
+        DataTableStatusStore::cancel('export', 'export-locked');
+
+        $lock = Cache::lock('datatable-status:export-locked:lock', 10);
+        $lock->get();
+        DataTableStatusStore::$lockWaitSeconds = 0;
+
+        try {
+            $this->assertFalse(DataTableStatusStore::update('export', 'export-locked', ['processed' => 5]));
+            $this->assertTrue(DataTableStatusStore::isCancelled('export', 'export-locked'));
+        } finally {
+            DataTableStatusStore::$lockWaitSeconds = 5;
+            $lock->release();
+        }
+    }
+
+    public function test_a_cancel_that_cannot_get_the_lock_in_time_still_goes_in(): void
+    {
+        DataTableStatusStore::start('export', 'export-cancel-locked');
+
+        $lock = Cache::lock('datatable-status:export-cancel-locked:lock', 10);
+        $lock->get();
+        DataTableStatusStore::$lockWaitSeconds = 0;
+
+        try {
+            DataTableStatusStore::cancel('export', 'export-cancel-locked');
+        } finally {
+            DataTableStatusStore::$lockWaitSeconds = 5;
+            $lock->release();
+        }
+
+        $this->assertTrue(DataTableStatusStore::isCancelled('export', 'export-cancel-locked'));
+    }
+
+    public function test_a_job_still_processing_when_handed_out_again_after_its_timeout_was_abandoned(): void
+    {
+        config(['queue.connections.database.retry_after' => 700]);
+        DataTableStatusStore::start('export', 'export-dead');
+        DataTableStatusStore::update('export', 'export-dead', ['processed' => 10]);
+
+        $this->assertTrue(DataTableStatusStore::looksAbandoned('export', 'export-dead', 'database', timeout: 600));
+        $this->assertFalse(DataTableStatusStore::looksAbandoned('export', 'export-dead', 'database', timeout: 900));
+    }
 }

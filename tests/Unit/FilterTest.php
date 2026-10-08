@@ -8,11 +8,8 @@ use Datalogix\DataTable\Filters\InputFilter;
 use Datalogix\DataTable\Filters\LikeMode;
 use Datalogix\DataTable\Filters\SelectFilter;
 use Datalogix\DataTable\Tests\Fixtures\Post;
-use Datalogix\DataTable\Tests\Support\OverrideFlags;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Query\Builder as QueryBuilder;
-use Illuminate\Database\Query\Grammars\MySqlGrammar;
 use Illuminate\Database\Query\Grammars\PostgresGrammar;
 use Illuminate\View\ComponentAttributeBag;
 use InvalidArgumentException;
@@ -106,7 +103,7 @@ class FilterTest extends TestCase
 
     public function test_apply_filters_out_non_scalar_items_from_an_array_value_before_where_in(): void
     {
-        $filter = SelectFilter::make('slug')->options(['a' => 'A', 'b' => 'B']);
+        $filter = SelectFilter::make('slug')->options(['a' => 'A', 'b' => 'B'])->multiple();
         $state = DataTableState::fromArray(['filters' => ['slug' => ['a', ['nested' => true], 'b', new stdClass]]]);
 
         $query = Post::query();
@@ -190,9 +187,19 @@ class FilterTest extends TestCase
         $this->assertSame(['%foo%', '\\'], $query->getBindings());
     }
 
+    public function test_an_input_filter_matches_what_contains_the_value_by_default_like_a_filterable_column(): void
+    {
+        $query = Post::query();
+
+        InputFilter::make('title')->apply($query, DataTableState::fromArray(['filters' => ['title' => 'foo']]));
+
+        $this->assertStringContainsString('like', strtolower($query->toSql()));
+        $this->assertContains('%foo%', $query->getBindings());
+    }
+
     public function test_apply_uses_a_plain_where_when_neither_like_nor_full_text_are_configured(): void
     {
-        $filter = InputFilter::make('title');
+        $filter = InputFilter::make('title')->like(null);
         $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
 
         $query = Post::query();
@@ -243,23 +250,6 @@ class FilterTest extends TestCase
             $this->assertSame(['Ada%'], $query->getBindings());
             $this->assertSame('Like', $query->getQuery()->wheres[0]['type']);
         });
-    }
-
-    public function test_like_falls_back_to_a_plain_like_where_laravel_has_no_where_like_of_its_own(): void
-    {
-        OverrideFlags::$missingMethods = [QueryBuilder::class.'::whereLike'];
-
-        try {
-            $this->withQueryGrammar(MySqlGrammar::class, function () {
-                $query = Post::query();
-                InputFilter::make('title')->like(LikeMode::Any)->apply($query, DataTableState::fromArray(['filters' => ['title' => 'foo']]));
-
-                $this->assertSame('Basic', $query->getQuery()->wheres[0]['type']);
-                $this->assertSame('like', $query->getQuery()->wheres[0]['operator']);
-            });
-        } finally {
-            OverrideFlags::$missingMethods = [];
-        }
     }
 
     public function test_like_null_clears_the_like_mode_falling_back_to_a_plain_where(): void
@@ -379,5 +369,13 @@ class FilterTest extends TestCase
     {
         $this->assertSame(LikeMode::StartsWith, (fn () => $this->likeMode)->call(InputFilter::make('title')->like('startsWith')));
         $this->assertSame(FullTextMode::Boolean, (fn () => $this->fullTextMode)->call(InputFilter::make('title')->fullText('boolean')));
+    }
+
+    public function test_label_and_placeholder_set_and_their_getters_read(): void
+    {
+        $filter = InputFilter::make('title')->label('Heading')->placeholder('Type...');
+
+        $this->assertSame('Heading', $filter->getLabel());
+        $this->assertSame('Type...', $filter->getPlaceholder());
     }
 }

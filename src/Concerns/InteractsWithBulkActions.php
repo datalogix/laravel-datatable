@@ -25,9 +25,18 @@ trait InteractsWithBulkActions
         return $this->bulkActions;
     }
 
+    /**
+     * Whether the user has a bulk action to run: with all of them hidden, the selection would lead nowhere.
+     */
     public function hasBulkActions(): bool
     {
-        return $this->bulkActions() !== [];
+        foreach ($this->bulkActions as $bulkAction) {
+            if ($bulkAction->isVisible()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function findBulkAction(string $name): ?BulkAction

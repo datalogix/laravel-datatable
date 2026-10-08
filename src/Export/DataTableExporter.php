@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Export;
 
+use Closure;
 use Datalogix\DataTable\Columns\Column;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
@@ -16,13 +17,14 @@ class DataTableExporter
         ?DataTableState $state = null,
         ?array $recordKeys = null,
         ?array $columns = null,
+        ?Closure $onChunkWritten = null,
     ): void {
         $columns = $this->resolveColumns($builder, $config, $columns);
 
         $writer->open();
 
         try {
-            $writer->writeHeader(array_map(static fn (Column $column): string => __($column->label()), $columns));
+            $writer->writeHeader(array_map(static fn (Column $column): string => __($column->getLabel()), $columns));
 
             // In the order the table shows them, sort included: by offset, chunk after chunk, on the table's own
             // ORDER BY (whose primary key tiebreaker keeps the pages from overlapping, see applyStableSort()).
@@ -33,8 +35,22 @@ class DataTableExporter
                 $query->orderBy($query->getModel()->getQualifiedKeyName());
             }
 
-            foreach ($query->lazy($config->getChunkSize()) as $row) {
+            $chunkSize = $config->getChunkSize();
+            $written = 0;
+
+            foreach ($query->lazy($chunkSize) as $row) {
                 $writer->writeRow($this->rowValues($columns, $row));
+
+                // How far it got, once per chunk: a job reports its progress there, and stops if it was cancelled.
+                $written++;
+
+                if ($onChunkWritten && $written % $chunkSize === 0) {
+                    $onChunkWritten($written);
+                }
+            }
+
+            if ($onChunkWritten && $written % $chunkSize !== 0) {
+                $onChunkWritten($written);
             }
         } finally {
             $writer->close();

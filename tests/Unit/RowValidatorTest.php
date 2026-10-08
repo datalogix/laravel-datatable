@@ -36,7 +36,34 @@ class RowValidatorTest extends TestCase
         $messages = $validator->validate($config, ['title' => '']);
 
         $this->assertCount(1, $messages);
-        $this->assertSame('The title field is required.', $messages[0]);
+        $this->assertSame('The Title field is required.', $messages[0]);
+    }
+
+    public function test_messages_name_each_field_by_its_label(): void
+    {
+        $config = new ImportConfiguration;
+        $config->field('first_name', fn ($field) => $field->required()->label('Nome'));
+
+        $this->assertSame(['The Nome field is required.'], (new RowValidator)->validate($config, ['first_name' => '']));
+    }
+
+    public function test_the_rules_are_read_once_per_configuration(): void
+    {
+        $config = new ImportConfiguration;
+        $config->field('title', fn ($field) => $field->required());
+
+        $validator = new RowValidator;
+        $validator->validate($config, ['title' => '']);
+
+        // Changed after the first row: the import goes on with the rules it started with.
+        $config->field('title', fn ($field) => $field->required(false));
+
+        $this->assertCount(1, $validator->validate($config, ['title' => '']));
+
+        $other = new ImportConfiguration;
+        $other->field('title');
+
+        $this->assertSame([], $validator->validate($other, ['title' => '']));
     }
 
     public function test_it_can_report_multiple_failing_fields(): void

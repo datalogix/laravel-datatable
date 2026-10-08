@@ -7,6 +7,10 @@ use Illuminate\Support\Collection;
 
 class BulkAction extends BaseAction
 {
+    protected bool|Closure $visible = true;
+
+    protected bool $keepSelection = false;
+
     public static function delete(): static
     {
         return static::make(name: 'delete', label: 'Delete Selected', icon: 'trash')->variant('danger');
@@ -19,6 +23,44 @@ class BulkAction extends BaseAction
     public function needsRecordsToConfirm(): bool
     {
         return $this->confirm instanceof Closure || $this->authorizeUsing !== null;
+    }
+
+    /**
+     * Like Action::visible(), for the bulk bar: a closure gets the action, and runs on every render.
+     */
+    public function visible(bool|Closure $visible = true): static
+    {
+        $this->visible = $visible;
+
+        return $this;
+    }
+
+    public function hidden(bool|Closure $hidden = true): static
+    {
+        $this->visible = is_bool($hidden) ? ! $hidden : fn (self $action) => ! $hidden($action);
+
+        return $this;
+    }
+
+    public function isVisible(): bool
+    {
+        return $this->visible instanceof Closure ? (bool) ($this->visible)($this) : $this->visible;
+    }
+
+    /**
+     * Leaves the rows selected once the action has run, for another action on them; by default the
+     * selection is cleared.
+     */
+    public function keepSelection(bool $keepSelection = true): static
+    {
+        $this->keepSelection = $keepSelection;
+
+        return $this;
+    }
+
+    public function keepsSelection(): bool
+    {
+        return $this->keepSelection;
     }
 
     public function getConfirmMessage(Collection $records): ?string

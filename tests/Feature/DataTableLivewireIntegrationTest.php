@@ -24,21 +24,22 @@ class DataTableLivewireIntegrationTest extends TestCase
             ->assertSee('Import');
     }
 
-    public function test_exporting_through_the_live_component_produces_a_downloadable_response(): void
+    public function test_exporting_through_the_live_component_sends_the_browser_to_the_file(): void
     {
         Post::create(['title' => 'First post', 'slug' => 'first-post']);
 
-        Livewire::test(PostsTable::class)
-            ->call('exportDataTable', 'posts', 'csv', null, ['title'])
-            ->assertReturned(null);
+        $test = Livewire::test(PostsTable::class)->call('exportDataTable', 'posts', 'csv', null, ['title']);
+
+        $this->assertStringContainsString('First post', $this->followDownload($test)->streamedContent());
     }
 
     public function test_uploading_a_disallowed_file_type_is_rejected_before_it_touches_the_disk(): void
     {
+        // Under the file input's name, where the modal shows it.
         Livewire::test(PostsTable::class)
             ->set('dataTableImportFile', File::create('malicious.php', 10))
-            ->call('runDataTableImport', 'posts')
-            ->assertHasErrors('file');
+            ->call('prepareDataTableImport', 'posts')
+            ->assertHasErrors('dataTableImportFile');
     }
 
     public function test_importing_only_dispatches_fields_that_were_actually_registered(): void
@@ -47,6 +48,7 @@ class DataTableLivewireIntegrationTest extends TestCase
 
         Livewire::test(PostsTable::class)
             ->set('dataTableImportFile', File::createWithContent('posts.csv', "Name,Is Admin\nHello,1\n"))
+            ->call('prepareDataTableImport', 'posts')
             ->set('dataTableImportMapping', ['Name' => 'title', 'Is Admin' => 'is_admin'])
             ->call('runDataTableImport', 'posts');
 
@@ -98,6 +100,7 @@ class DataTableLivewireIntegrationTest extends TestCase
 
         $test = Livewire::test(PostsTable::class)
             ->set('dataTableImportFile', File::createWithContent('posts.csv', "Name\nHello\n"))
+            ->call('prepareDataTableImport', 'posts')
             ->set('dataTableImportMapping', ['Name' => 'title'])
             ->call('runDataTableImport', 'posts');
 
@@ -113,6 +116,7 @@ class DataTableLivewireIntegrationTest extends TestCase
     {
         Livewire::test(PostsTable::class)
             ->set('dataTableImportFile', File::createWithContent('posts.csv', "Name\nHello world\n"))
+            ->call('prepareDataTableImport', 'posts')
             ->set('dataTableImportMapping', ['Name' => 'title'])
             ->call('runDataTableImport', 'posts');
 
@@ -143,7 +147,7 @@ class DataTableLivewireIntegrationTest extends TestCase
         $test = Livewire::test(PostsExportAsyncTable::class)
             ->call('exportDataTable', 'posts', 'csv');
 
-        $exportId = $test->get('dataTableExportId');
+        $exportId = $test->get('dataTableExportJobs.posts.id');
 
         $this->assertNotNull($exportId);
         $this->assertSame('finished', DataTableStatusStore::get('export', $exportId)['status'] ?? null);

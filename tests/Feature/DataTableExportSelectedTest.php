@@ -24,7 +24,9 @@ class DataTableExportSelectedTest extends TestCase
         $html = html_entity_decode($test->html(), ENT_QUOTES);
         $modal = $test->instance()->dataTableModalName('export', $test->instance()->posts());
 
-        $this->assertStringContainsString("\$wire.prepareDataTableExport('posts', allMatching ? null : selectedIds, exportLayout).then(() => \$dispatch('modal-show', { name: '{$modal}' }))", $html);
+        $this->assertStringContainsString("\$wire.\$set('dataTableExportRecordKeys', allMatching ? null : selectedIds, false); \$wire.\$set('dataTableExportColumnOrder', exportLayout ?? [], false); \$wire.openDataTableExport('posts').then(() => \$dispatch('modal-show', { name: '{$modal}' }))", $html);
+        // Only this table's call lights the button up: the key is the call's only argument.
+        $this->assertStringContainsString("wire:target=\"openDataTableExport('posts')\"", $html);
     }
 
     public function test_preparing_the_export_of_a_selection_keeps_its_keys_for_the_modal(): void
@@ -36,7 +38,7 @@ class DataTableExportSelectedTest extends TestCase
             ->call('prepareDataTableExport', 'posts', [$first->id, $second->id])
             ->assertSet('dataTableExportRecordKeys', [$first->id, $second->id])
             ->assertSee('Only the 2 selected rows are exported.')
-            ->call('prepareDataTableExport', 'posts')
+            ->call('prepareDataTableExport', 'posts', null)
             ->assertSet('dataTableExportRecordKeys', null)
             ->assertDontSee('selected rows are exported');
     }
@@ -45,7 +47,9 @@ class DataTableExportSelectedTest extends TestCase
     {
         $html = html_entity_decode(Livewire::test(ExportSelectedPostsTable::class)->html(), ENT_QUOTES);
 
-        $this->assertStringContainsString("\$wire.exportDataTable('posts', \$wire.dataTableExportFormat, \$wire.dataTableExportRecordKeys, \$wire.dataTableExportColumnOrder.filter((name) => \$wire.dataTableExportColumns.includes(name)), \$wire.dataTableExportDelimiter)", $html);
+        // The format, rows, columns and separator go along as the modal's properties.
+        $this->assertStringContainsString("\$wire.runDataTableExport('posts')", $html);
+        $this->assertStringContainsString("wire:target=\"runDataTableExport('posts')\"", $html);
     }
 
     public function test_preparing_the_export_of_more_rows_than_the_selection_limit_is_refused(): void
@@ -57,14 +61,14 @@ class DataTableExportSelectedTest extends TestCase
             ->assertStatus(422);
     }
 
-    public function test_resetting_the_export_forgets_the_selection(): void
+    public function test_closing_a_background_export_keeps_the_selection_the_form_was_opened_for(): void
     {
         $post = Post::create(['title' => 'First']);
 
         Livewire::test(ExportSelectedPostsTable::class)
             ->call('prepareDataTableExport', 'posts', [$post->id])
-            ->call('resetDataTableExport')
-            ->assertSet('dataTableExportRecordKeys', null);
+            ->call('resetDataTableExport', 'posts')
+            ->assertSet('dataTableExportRecordKeys', [$post->id]);
     }
 
     public function test_the_bulk_bar_has_no_export_when_the_table_is_not_exportable_or_the_user_may_not(): void
@@ -81,9 +85,8 @@ class DataTableExportSelectedTest extends TestCase
 
         $test = Livewire::test(ExportSelectedPostsTable::class)->call('exportDataTable', 'posts', 'csv', [$first->id, $third->id], null);
 
-        $content = base64_decode($test->effects['download']['content']);
-
-        $this->assertSame('text/csv; charset=UTF-8', $test->effects['download']['contentType']);
+        $response = $this->followDownload($test)->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
+        $content = $response->streamedContent();
 
         $this->assertStringContainsString('First', $content);
         $this->assertStringContainsString('Third', $content);
@@ -98,7 +101,7 @@ class DataTableExportSelectedTest extends TestCase
 
         Livewire::test(ExportSelectedPostsTable::class)
             ->call('exportDataTable', 'posts', 'csv', null, null)
-            ->assertNotSet('dataTableExportId', null);
+            ->assertNotSet('dataTableExportJobs.posts.id', null);
     }
 }
 

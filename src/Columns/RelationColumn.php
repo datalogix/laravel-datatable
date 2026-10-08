@@ -29,13 +29,33 @@ class RelationColumn extends Column
     }
 
     /**
-     * What to show of each related record: ->attribute('name') lists the names of the tags.
+     * What to show of each related record: ->attribute('name') lists the names of the tags, and what sortable(),
+     * searchable() and filterable() match, called before or after it ("tags.name").
      */
     public function attribute(?string $attribute): static
     {
+        $previous = $this->queryColumn();
         $this->attribute = $attribute;
+        $current = $this->queryColumn();
+
+        if ($this->sortColumn === $previous) {
+            $this->sortColumn = $current;
+        }
+
+        if ($this->searchColumn === $previous) {
+            $this->searchColumn = $current;
+        }
+
+        if ($this->filter?->getColumn() === $previous) {
+            $this->filter->column($current);
+        }
 
         return $this;
+    }
+
+    public function queryColumn(): string
+    {
+        return $this->attribute === null ? $this->name() : $this->name().'.'.$this->attribute;
     }
 
     /**

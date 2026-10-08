@@ -26,6 +26,30 @@ class InteractsWithDataTableBulkActionsTest extends TestCase
         $this->assertSame('Untouched post', Post::sole()->title);
     }
 
+    public function test_running_a_bulk_action_without_keys_takes_the_selection_the_bulk_bar_set(): void
+    {
+        $first = Post::create(['title' => 'First post']);
+        Post::create(['title' => 'Untouched post']);
+
+        Livewire::test(PostsActionsTable::class)
+            ->set('dataTableBulkRecordKeys', [$first->id])
+            ->call('runBulkAction', 'actionsTable', 'delete')
+            ->assertReturned(1);
+
+        $this->assertSame('Untouched post', Post::sole()->title);
+    }
+
+    public function test_a_bulk_action_without_keys_and_no_selection_set_is_not_found(): void
+    {
+        Post::create(['title' => 'First post']);
+
+        Livewire::test(PostsActionsTable::class)
+            ->call('runBulkAction', 'actionsTable', 'delete')
+            ->assertNotFound();
+
+        $this->assertSame(1, Post::count());
+    }
+
     public function test_running_an_unknown_bulk_action_throws_a_logic_exception(): void
     {
         $post = Post::create(['title' => 'First post']);
@@ -134,14 +158,15 @@ class InteractsWithDataTableBulkActionsTest extends TestCase
         $html = html_entity_decode(Livewire::test(PostsActionsTable::class)->html(), ENT_QUOTES);
 
         $this->assertStringContainsString(
-            "askConfirm('Are you sure you want to delete these records?', () => \$wire.runBulkAction('actionsTable', 'delete', selectedIds, allMatching).then(resetSelection), false)",
+            "askConfirm('Are you sure you want to delete these records?', () => (\$wire.\$set('dataTableBulkRecordKeys', selectedIds, false), \$wire.\$set('dataTableBulkAllMatching', allMatching, false), \$wire.runBulkAction('actionsTable', 'delete')).then(resetSelection), false)",
             $html,
         );
         $this->assertStringContainsString(
-            "askConfirm(null, () => \$wire.runBulkAction('actionsTable', 'export', selectedIds, allMatching).then(resetSelection), false)",
+            "askConfirm(null, () => (\$wire.\$set('dataTableBulkRecordKeys', selectedIds, false), \$wire.\$set('dataTableBulkAllMatching', allMatching, false), \$wire.runBulkAction('actionsTable', 'export')).then(resetSelection), false)",
             $html,
         );
         $this->assertStringNotContainsString('getBulkActionConfirmMessage', $html);
+        $this->assertStringContainsString('wire:target="runBulkAction(\'actionsTable\', \'delete\')"', $html);
     }
 
     public function test_a_bulk_action_with_a_confirm_or_authorize_closure_asks_the_server_first(): void
@@ -149,9 +174,10 @@ class InteractsWithDataTableBulkActionsTest extends TestCase
         $html = html_entity_decode(Livewire::test(PostsAuthorizedActionsTable::class)->html(), ENT_QUOTES);
 
         $this->assertStringContainsString(
-            "\$wire.getBulkActionConfirmMessage('actionsTable', 'archive', selectedIds, allMatching).then((message) => askConfirm(message, () => \$wire.runBulkAction('actionsTable', 'archive', selectedIds, allMatching).then(resetSelection), false))",
+            "(\$wire.\$set('dataTableBulkRecordKeys', selectedIds, false), \$wire.\$set('dataTableBulkAllMatching', allMatching, false), \$wire.getBulkActionConfirmMessage('actionsTable', 'archive')).then((message) => askConfirm(message, () => (\$wire.\$set('dataTableBulkRecordKeys', selectedIds, false), \$wire.\$set('dataTableBulkAllMatching', allMatching, false), \$wire.runBulkAction('actionsTable', 'archive')).then(resetSelection), false))",
             $html,
         );
+        $this->assertStringContainsString('wire:target="runBulkAction(\'actionsTable\', \'archive\'), getBulkActionConfirmMessage(\'actionsTable\', \'archive\')"', $html);
     }
 
     public function test_select_all_runs_the_bulk_action_on_every_matching_record_across_pages(): void

@@ -10,13 +10,8 @@
 /.gitattributes export-ignore
 /.github export-ignore
 /.gitignore export-ignore
-/.styleci.yml export-ignore
 /CHANGELOG.md export-ignore
 /README.md export-ignore
-/RELEASE.md export-ignore
-/UPGRADE.md export-ignore
 /composer.lock export-ignore
-/package-lock.json export-ignore
-/package.json export-ignore
 /phpunit.xml.dist export-ignore
 /tests export-ignore

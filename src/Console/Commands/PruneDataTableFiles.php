@@ -2,8 +2,10 @@
 
 namespace Datalogix\DataTable\Console\Commands;
 
+use Datalogix\DataTable\Support\DataTableStatusStore;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class PruneDataTableFiles extends Command
 {
@@ -14,12 +16,14 @@ class PruneDataTableFiles extends Command
     public function handle(): int
     {
         $this->pruneDirectory(
+            'export',
             (string) config('datatable.export.disk', 'local'),
             'datatable-exports',
             (int) config('datatable.export.job_status.ttl', 3600),
         );
 
         $this->pruneDirectory(
+            'import',
             (string) config('datatable.import.disk', 'local'),
             'datatable-imports',
             (int) config('datatable.import.job_status.ttl', 3600),
@@ -28,7 +32,12 @@ class PruneDataTableFiles extends Command
         return self::SUCCESS;
     }
 
-    protected function pruneDirectory(string $disk, string $directory, int $ttl): void
+    /**
+     * Every file is named after its job ("<id>.csv", "<id>-errors.csv"): one whose job still has a status (an
+     * upload waiting in a busy queue, an export being written, a report the modal still offers) is kept however
+     * old it is.
+     */
+    protected function pruneDirectory(string $type, string $disk, string $directory, int $ttl): void
     {
         $storage = Storage::disk($disk);
 
@@ -39,9 +48,18 @@ class PruneDataTableFiles extends Command
         $cutoff = now()->subSeconds($ttl)->getTimestamp();
 
         foreach ($storage->files($directory) as $file) {
-            if ($storage->lastModified($file) < $cutoff) {
-                $storage->delete($file);
+            if ($storage->lastModified($file) >= $cutoff) {
+                continue;
             }
+
+            $id = Str::before(pathinfo($file, PATHINFO_FILENAME), '-errors');
+
+            // Kept while its job's status lives: still being written, waiting in the queue, or offered for download.
+            if (DataTableStatusStore::get($type, $id) !== null) {
+                continue;
+            }
+
+            $storage->delete($file);
         }
     }
 }

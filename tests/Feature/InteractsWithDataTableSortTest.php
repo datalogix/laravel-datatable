@@ -195,4 +195,32 @@ class InteractsWithDataTableSortTest extends TestCase
             ->call('sortNamedDataTableBy', 'posts', 'title', true)
             ->assertSet('dataTableStates.posts.sorts', ['slug' => 'desc', 'title' => 'asc']);
     }
+
+    public function test_a_sort_query_that_is_not_a_string_is_ignored(): void
+    {
+        Livewire::withQueryParams(['sort' => ['posts' => ['a']]])
+            ->test(PostsTable::class)
+            ->assertOk()
+            ->assertSet('dataTableStates.posts.sorts', []);
+    }
+
+    public function test_a_click_on_a_column_that_is_not_sortable_changes_nothing(): void
+    {
+        Livewire::test(PostsTable::class)
+            ->call('sortNamedDataTableBy', 'posts', 'title')
+            ->call('sortNamedDataTableBy', 'posts', 'slug')
+            ->assertSet('dataTableStates.posts.sorts', ['title' => 'asc'])
+            ->assertSet('sort', ['posts' => 'title~asc']);
+    }
+
+    public function test_going_back_to_a_url_without_the_sort_puts_the_default_back(): void
+    {
+        Livewire::test(PostsTable::class)
+            ->call('sortNamedDataTableBy', 'posts', 'title')
+            // What Livewire does on Back: the URL-bound property gets the value the earlier URL had.
+            ->set('sort', null)
+            ->assertSet('dataTableStates.posts.sorts', [])
+            ->set('sort', ['posts' => 'title~desc'])
+            ->assertSet('dataTableStates.posts.sorts', ['title' => 'desc']);
+    }
 }

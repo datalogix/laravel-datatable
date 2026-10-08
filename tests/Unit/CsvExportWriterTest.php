@@ -101,4 +101,20 @@ class CsvExportWriterTest extends TestCase
 
         $this->assertSame("Name\n", file_get_contents($path));
     }
+
+    public function test_it_guards_formula_like_headings_and_cells_but_not_numbers(): void
+    {
+        $path = $this->tempFile();
+        $writer = new CsvExportWriter($path);
+
+        $writer->open();
+        $writer->writeHeader(['=Name', 'Total']);
+        $writer->writeRow(['=HYPERLINK("http://evil")', -12.5]);
+        $writer->close();
+
+        $rows = iterator_to_array(Reader::from($path, 'r'), false);
+
+        $this->assertSame(["'=Name", 'Total'], $rows[0]);
+        $this->assertSame(["'=HYPERLINK(\"http://evil\")", '-12.5'], $rows[1]);
+    }
 }

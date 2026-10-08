@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Tests\Unit;
 
+use BadMethodCallException;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
@@ -345,14 +346,14 @@ class ColumnTest extends TestCase
         $column = TextColumn::make('title', 'Custom Label');
 
         $this->assertSame('title', $column->name());
-        $this->assertSame('Custom Label', $column->label());
+        $this->assertSame('Custom Label', $column->getLabel());
     }
 
     public function test_make_derives_a_default_label_from_the_name_when_none_is_given(): void
     {
         $column = TextColumn::make('user.full_name');
 
-        $this->assertSame(Str::headline(str_replace('.', ' ', 'user.full_name')), $column->label());
+        $this->assertSame(Str::headline(str_replace('.', ' ', 'user.full_name')), $column->getLabel());
     }
 
     public function test_a_column_follows_the_table_for_dragging_and_resizing_until_it_says_otherwise(): void
@@ -487,5 +488,43 @@ class ColumnTest extends TestCase
         $html = $column->build(['title' => 'hello']);
 
         $this->assertStringNotContainsString('tk:copyable', $html);
+    }
+
+    public function test_hidden_and_visible_set_the_visibility_instead_of_an_attribute(): void
+    {
+        $column = TextColumn::make('title')->hidden();
+
+        $this->assertTrue($column->isHidden());
+        $this->assertArrayNotHasKey('hidden', $column->attributes());
+        $this->assertFalse($column->visible()->isHidden());
+        $this->assertTrue($column->visible(false)->isHidden());
+        $this->assertFalse($column->hidden(false)->isHidden());
+    }
+
+    public function test_a_camel_case_call_is_a_misspelt_method_not_an_attribute(): void
+    {
+        $this->expectException(BadMethodCallException::class);
+        $this->expectExceptionMessage('TextColumn::hideColumn()');
+
+        TextColumn::make('title')->hideColumn();
+    }
+
+    public function test_a_lowercase_call_still_sets_an_attribute(): void
+    {
+        $this->assertSame(['class' => 'w-10'], TextColumn::make('title')->class('w-10')->attributes());
+    }
+
+    public function test_label_sets_and_get_label_reads(): void
+    {
+        $this->assertSame('Heading', TextColumn::make('title')->label('Heading')->getLabel());
+    }
+
+    public function test_with_attribute_sets_any_html_attribute_and_the_error_says_so(): void
+    {
+        $this->assertSame(['aria-label' => 'Total'], TextColumn::make('title')->withAttribute('aria-label', 'Total')->attributes());
+
+        $this->expectExceptionMessage("set one like that through ->withAttribute('aria-label', ...)");
+
+        TextColumn::make('title')->ariaLabel('Total');
     }
 }

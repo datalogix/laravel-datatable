@@ -17,11 +17,13 @@
             columnFilterModels: {{ Js::from($builder->columnFilterModels()) }},
             clearColumnFilter(model) {
                 const current = this.$wire.$get(model)
+                const isEmpty = (value) => value === null || value === undefined || value === '' || (typeof value === 'object' && Object.values(value).every(isEmpty))
 
-                if (current === null || current === undefined || current === '' || (Array.isArray(current) && ! current.length)) return
+                if (isEmpty(current)) return
 
-                // '' and [] (not null) so a filter's default value is not put back.
-                this.$wire.$set(model, Array.isArray(current) ? [] : '')
+                // '', [] or a range with both ends '' (not null) so a filter's default value is not put back. A range
+                // keeps its ends: its inputs write into them, which they can't do in a string or an empty array.
+                this.$wire.$set(model, Array.isArray(current) ? [] : (typeof current === 'object' ? Object.fromEntries(Object.keys(current).map((end) => [end, ''])) : ''))
             },
             // A column filter can only be reached through its column, so hiding the column clears the filter (left applied, it would silently narrow the table). The table only announces what the user does, so filters that arrive hidden (URL, ->hide()) are left alone.
             columnVisibilityChanged(change) {
@@ -31,7 +33,12 @@
             },
             ready: false,
             init() {
-                this.$nextTick(() => this.table = Alpine.$data(this.$root.querySelector('[data-tallkit-table-container]')))
+                // Without selection, expansion or column features the table has no x-data, and Alpine.$data() would hand back this very scope.
+                this.$nextTick(() => {
+                    const container = this.$root.querySelector('[data-tallkit-table-container]')
+
+                    this.table = container?.hasAttribute('x-data') ? Alpine.$data(container) : null
+                })
             },
             confirmMessage: null,
             confirmCallback: null,
@@ -55,11 +62,14 @@
         @include('datatable::header', ['builder' => $builder])
         @include('datatable::search', ['builder' => $builder])
 
+        {{-- The table announces ready and column-toggled on the <table> itself, without bubbling: passed on to this component as table-*. --}}
         <tk:table
-            :attributes="TALLKit::attributes([
+            :attributes="TALLKit::attributesMerge([
                 'container:x-init' => $builder->hasBulkActions()
                     ? str_replace('__STATE_WATCH_PATH__', $builder->name ? 'dataTableStates.' . $builder->name : 'dataTableStates', '$watch(\'$wire.__STATE_WATCH_PATH__\', () => resetSelection())')
                     : null,
+                'x-on:ready' => '$dispatch(\'table-ready\')',
+                'x-on:column-toggled' => '$dispatch(\'table-column-visibility\', $event.detail)',
             ], $builder->attributesBag())"
             :row-selection="$builder->hasBulkActions()"
             :draggable="$builder->hasColumnDraggable()"
@@ -76,6 +86,7 @@
                 @include('datatable::columns', ['builder' => $builder])
             </tk:table.columns>
             @include('datatable::rows', ['builder' => $builder])
+            @include('datatable::summary', ['builder' => $builder])
         </tk:table>
 
         @include('datatable::pagination', ['builder' => $builder])

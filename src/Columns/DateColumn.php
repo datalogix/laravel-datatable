@@ -2,16 +2,44 @@
 
 namespace Datalogix\DataTable\Columns;
 
+use Datalogix\DataTable\Filters\DateRangeFilter;
+use Datalogix\DataTable\Filters\Filter;
 use DateTimeInterface;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Throwable;
 
 class DateColumn extends Column
 {
+    /**
+     * Days as the column shows them: in its timezone, and a date() matched as it is stored.
+     */
+    protected function defaultFilter(string $name): ?Filter
+    {
+        return DateRangeFilter::make(name: $name)
+            ->timezone($this->timezone)
+            ->dateOnly($this->dateOnly);
+    }
+
     protected ?string $format = null;
 
     protected ?string $timezone = null;
 
+    /**
+     * Whether the value is a date without a time: set by date()/dateTime(), or else worked out per row.
+     */
+    protected ?bool $dateOnly = null;
+
+    /**
+     * The row being rendered, so the model's casts can say whether the value is a date or a date-time.
+     */
+    protected mixed $currentRow = null;
+
+    /**
+     * Without format(), the `date.format`/`date.datetime_format` config, or else the app locale's own
+     * short format: 02/01/2026 in pt_BR, 01/02/2026 in en.
+     */
     public function format(string $format): static
     {
         $this->format = $format;
@@ -20,13 +48,46 @@ class DateColumn extends Column
     }
 
     /**
+     * A date without a time: shown with the date format, never moved to another timezone (that could change
+     * its day). Without date()/dateTime(), the model's cast decides ("date" or "datetime"), or else the value
+     * itself ("2026-01-01" is a date, "2026-01-01 00:00:00" a date-time).
+     */
+    public function date(): static
+    {
+        return $this->setDateOnly(true);
+    }
+
+    /**
+     * A date with a time, even at midnight: moved to the display timezone and shown with its time.
+     */
+    public function dateTime(): static
+    {
+        return $this->setDateOnly(false);
+    }
+
+    protected function setDateOnly(bool $dateOnly): static
+    {
+        $this->dateOnly = $dateOnly;
+
+        if ($this->filter instanceof DateRangeFilter) {
+            $this->filter->dateOnly($dateOnly);
+        }
+
+        return $this;
+    }
+
+    /**
      * Shows date-times in this timezone (the user's own, say) instead of the one they are stored in; the
-     * `date.timezone` config sets it for every DateColumn. A date without a time (midnight) is left alone:
-     * shifting it would move it to another day.
+     * `date.timezone` config sets it for every DateColumn. A date (see date()) is left alone: shifting it
+     * would move it to another day.
      */
     public function timezone(?string $timezone): static
     {
         $this->timezone = $timezone;
+
+        if ($this->filter instanceof DateRangeFilter) {
+            $this->filter->timezone($timezone);
+        }
 
         return $this;
     }
@@ -37,25 +98,52 @@ class DateColumn extends Column
     }
 
     /**
-     * Without format(), the `date.format`/`date.datetime_format` config, or else the app locale's own
-     * short format: 02/01/2026 in pt_BR, 01/02/2026 in en.
+     * Only the earliest and the latest date (and the count) make sense under a date column.
      */
+    protected function allowedSummaries(): array
+    {
+        return ['min', 'max', 'count'];
+    }
+
+    public function formatSummary(string $function, mixed $value, mixed $row = null): string
+    {
+        $this->currentRow = $row;
+
+        try {
+            return parent::formatSummary($function, $value, $row);
+        } finally {
+            $this->currentRow = null;
+        }
+    }
+
+    public function build(mixed $row): string
+    {
+        $this->currentRow = $row;
+
+        try {
+            return parent::build($row);
+        } finally {
+            $this->currentRow = null;
+        }
+    }
+
     protected function render(mixed $value): string
     {
         if (blank($value)) {
             return '';
         }
 
-        if (($date = $this->localDate($value)) === null) {
+        if (($date = $this->localDate($value, $this->currentRow)) === null) {
             return is_scalar($value) ? e($value) : '';
         }
 
         [$date, $dateOnly] = $date;
         $format = $this->format ?? config($dateOnly ? 'datatable.date.format' : 'datatable.date.datetime_format');
 
-        return e($format !== null
-            ? $date->format($format)
-            : $date->locale(app()->getLocale())->isoFormat($dateOnly ? 'L' : 'L LTS'));
+        $date = $date->locale(app()->getLocale());
+
+        // translatedFormat(): "d M Y" names the month in the app's language, as the default format does.
+        return e($format !== null ? $date->translatedFormat($format) : $date->isoFormat($dateOnly ? 'L' : 'L LTS'));
     }
 
     /**
@@ -65,7 +153,7 @@ class DateColumn extends Column
     {
         $value = $this->value($row);
 
-        if ($this->exporter !== null || blank($value) || ($date = $this->localDate($value)) === null) {
+        if ($this->exporter !== null || blank($value) || ($date = $this->localDate($value, $row)) === null) {
             return parent::exportValue($row);
         }
 
@@ -75,9 +163,42 @@ class DateColumn extends Column
     }
 
     /**
+     * Whether $value, read from $row, is a date without a time.
+     */
+    protected function isDateOnly(mixed $value, mixed $row): bool
+    {
+        if ($this->dateOnly !== null) {
+            return $this->dateOnly;
+        }
+
+        // The cast of the column on its own model: "author.born_on" is the author's cast.
+        $model = $row;
+        $attribute = $this->name();
+
+        while ($model instanceof Model && str_contains($attribute, '.')) {
+            [$relation, $attribute] = explode('.', $attribute, 2);
+            $model = $model->getRelationValue($relation);
+        }
+
+        if ($model instanceof Model && ($cast = $model->getCasts()[$attribute] ?? null) !== null) {
+            $cast = strtolower(Str::before((string) $cast, ':'));
+
+            if (in_array($cast, ['date', 'immutable_date'], true)) {
+                return true;
+            }
+
+            if (in_array($cast, ['datetime', 'immutable_datetime', 'timestamp', 'custom_datetime'], true)) {
+                return false;
+            }
+        }
+
+        return is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/', trim($value)) === 1;
+    }
+
+    /**
      * @return array{0: Carbon, 1: bool}|null The date, moved to the display timezone unless it is date-only, and whether it is.
      */
-    protected function localDate(mixed $value): ?array
+    protected function localDate(mixed $value, mixed $row = null): ?array
     {
         try {
             $date = $value instanceof DateTimeInterface ? Carbon::instance($value) : Carbon::parse($value);
@@ -85,7 +206,7 @@ class DateColumn extends Column
             return null;
         }
 
-        $dateOnly = $date->isStartOfDay();
+        $dateOnly = $this->isDateOnly($value, $row);
 
         if (! $dateOnly && ($timezone = $this->getTimezone()) !== null) {
             $date = $date->copy()->setTimezone($timezone);

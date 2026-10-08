@@ -1,4 +1,3 @@
-@props(['builder'])
 <tk:modal
     name="{{ $livewire->dataTableModalName('confirm', $builder) }}"
     title="Are you sure?"

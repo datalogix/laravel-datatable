@@ -6,5 +6,6 @@
     :$label
     :$value
     :$placeholder
-    :options="$options ?? $filter->getOptions()"
+    :options="$options ?? $filter->selectOptions()"
+    :multiple="isset($filter) && method_exists($filter, 'isMultiple') && $filter->isMultiple()"
 />

@@ -7,6 +7,7 @@ use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Import\ColumnMapping;
 use Datalogix\DataTable\Import\DataTableImporter;
 use Datalogix\DataTable\Import\ImportResult;
+use Datalogix\DataTable\Import\Readers\ImportReader;
 use Datalogix\DataTable\Tests\Fixtures\ArrayImportReader;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
@@ -612,5 +613,30 @@ class DataTableImporterTest extends TestCase
             ->importable(function ($config) use ($fieldCallback) {
                 $config->field('title', $fieldCallback);
             });
+    }
+
+    public function test_rows_keyed_by_their_place_in_the_file_are_reported_by_it_in_file_order(): void
+    {
+        $builder = $this->builder(fn ($field) => $field->required());
+        $config = $builder->importConfiguration();
+        $reader = new class implements ImportReader
+        {
+            public function header(): array
+            {
+                return ['Name'];
+            }
+
+            public function chunks(int $size): \Generator
+            {
+                yield [7 => ['Name' => ''], 9 => ['Name' => 'Fine'], 'More!2' => ['Name' => '']];
+            }
+        };
+
+        $rows = [];
+        (new DataTableImporter)->run($builder, $config, $reader, new ColumnMapping(['Name' => 'title'], array_keys($config->fields())), onRowError: function ($error) use (&$rows): void {
+            $rows[] = $error->rowNumber;
+        });
+
+        $this->assertSame([7, 'More!2'], $rows);
     }
 }

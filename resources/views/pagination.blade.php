@@ -44,7 +44,7 @@
                 <span aria-hidden="true">·</span>
                 <span>
                     {{ $rows->total() }}
-                    {!! trans_choice('pagination.results', $rows->total()) !!}
+                    {{ trans_choice('result|results', $rows->total()) }}
                 </span>
             </div>
         @endif
@@ -56,7 +56,7 @@
                 rel="prev"
                 action="pageNamedDataTableBy({{ Js::from($builder->key) }}, {{ Js::from($currentPage - 1) }})"
                 icon="chevron-left"
-                tooltip="pagination.previous"
+                tooltip="Previous page"
             />
             <tk:button
                 :aria-disabled="!$hasMorePages"
@@ -65,7 +65,7 @@
                 rel="next"
                 action="pageNamedDataTableBy({{ Js::from($builder->key) }}, {{ Js::from($currentPage + 1) }})"
                 icon="chevron-right"
-                tooltip="pagination.next"
+                tooltip="Next page"
             />
         </div>
     </div>

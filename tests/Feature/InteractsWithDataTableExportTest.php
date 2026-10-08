@@ -4,6 +4,7 @@ namespace Datalogix\DataTable\Tests\Feature;
 
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\Http\DataTableDownloadController;
 use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Tests\Fixtures\FlatNameExportablePostsTable;
@@ -11,9 +12,11 @@ use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsExportAsyncTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 use InvalidArgumentException;
 use Livewire\Component;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
@@ -71,7 +74,7 @@ class InteractsWithDataTableExportTest extends TestCase
 
         $test = Livewire::test(PostsTable::class)->call('exportDataTable', 'posts', 'csv', null, ['slug', 'title'], ',');
 
-        $lines = preg_split('/\R/', ltrim(base64_decode($test->effects['download']['content']), "\u{FEFF}"));
+        $lines = preg_split('/\R/', ltrim($this->followDownload($test)->streamedContent(), "\u{FEFF}"));
 
         $this->assertSame(['Slug,Title', 'hello,Hello'], array_slice($lines, 0, 2));
     }
@@ -96,7 +99,7 @@ class InteractsWithDataTableExportTest extends TestCase
     {
         Livewire::test(PostsTable::class)
             ->call('refreshDataTableExportStatus')
-            ->assertSet('dataTableExportStatus', null);
+            ->assertSet('dataTableExportJobs', []);
     }
 
     public function test_refreshing_the_export_status_pulls_the_current_status_for_the_active_id(): void
@@ -106,7 +109,7 @@ class InteractsWithDataTableExportTest extends TestCase
         DataTableStatusStore::finish('export', $exportId, ['path' => 'foo.csv']);
 
         $test->call('refreshDataTableExportStatus')
-            ->assertSet('dataTableExportStatus', ['status' => 'finished', 'path' => 'foo.csv']);
+            ->assertSet('dataTableExportJobs.posts.status', ['status' => 'finished', 'path' => 'foo.csv']);
     }
 
     public function test_downloading_the_export_without_a_finished_export_throws_a_logic_exception(): void
@@ -115,10 +118,10 @@ class InteractsWithDataTableExportTest extends TestCase
         $this->expectExceptionMessage('No finished export is available for download.');
 
         Livewire::test(PostsTable::class)
-            ->call('downloadDataTableExport');
+            ->call('downloadDataTableExport', 'posts');
     }
 
-    public function test_downloading_a_finished_export_returns_it_and_resets_the_export_state(): void
+    public function test_downloading_a_finished_export_sends_the_browser_to_it_and_forgets_the_job(): void
     {
         Storage::fake('local');
         Storage::disk('local')->put('datatable-exports/export.csv', "title\nHello\n");
@@ -131,17 +134,25 @@ class InteractsWithDataTableExportTest extends TestCase
         ]);
 
         $test->call('refreshDataTableExportStatus');
-        $test->call('downloadDataTableExport');
+        $test->call('downloadDataTableExport', 'posts');
 
-        $test->assertSet('dataTableExportId', null);
-        $test->assertSet('dataTableExportStatus', null);
+        $test->assertSet('dataTableExportJobs', []);
+
+        $url = $test->effects['redirect'];
+
+        $this->assertStringContainsString('/datatable/download/export/'.$exportId.'?expires=', $url);
+        $this->assertSame("title\nHello\n", $this->get($url)->assertDownload('export.csv')->streamedContent());
+        $this->get($url)->assertNotFound();
+
+        // Without the signature, or another job's, the route refuses.
+        $this->get('/datatable/download/export/'.$exportId)->assertForbidden();
     }
 
     public function test_the_export_modal_polls_while_the_export_runs(): void
     {
         [$test] = $this->startAsyncExport();
 
-        $this->assertStringContainsString('wire:poll.2s="refreshDataTableExportStatus"', $test->html());
+        $this->assertStringContainsString("wire:poll.2s=\"refreshDataTableExportStatus('posts')\"", $test->html());
     }
 
     public function test_the_export_modal_stops_polling_once_the_export_finished_or_failed(): void
@@ -164,10 +175,9 @@ class InteractsWithDataTableExportTest extends TestCase
         [$test] = $this->startAsyncExport();
 
         $test->call('refreshDataTableExportStatus')
-            ->assertSet('dataTableExportStatus', ['status' => 'processing'])
+            ->assertSet('dataTableExportJobs.posts.status', ['status' => 'processing'])
             ->call('resetDataTableExport')
-            ->assertSet('dataTableExportId', null)
-            ->assertSet('dataTableExportStatus', null);
+            ->assertSet('dataTableExportJobs', []);
     }
 
     public function test_exporting_more_selected_records_than_the_limit_is_refused(): void
@@ -187,9 +197,9 @@ class InteractsWithDataTableExportTest extends TestCase
 
         $ids = collect(['A', 'B', 'C'])->map(fn ($title) => Post::create(['title' => $title])->id)->all();
 
-        Livewire::test(PostsTable::class)
-            ->call('exportDataTable', 'posts', 'csv', $ids, ['title'])
-            ->assertFileDownloaded();
+        $test = Livewire::test(PostsTable::class)->call('exportDataTable', 'posts', 'csv', $ids, ['title']);
+
+        $this->assertSame(3, substr_count($this->followDownload($test)->streamedContent(), "\n") - 1);
     }
 
     public function test_the_export_modal_only_offers_the_columns_that_are_exported(): void
@@ -205,7 +215,7 @@ class InteractsWithDataTableExportTest extends TestCase
     {
         $html = html_entity_decode(Livewire::test(PostsTable::class)->html(), ENT_QUOTES);
 
-        $this->assertStringContainsString("\$wire.exportDataTable('posts', \$wire.dataTableExportFormat, \$wire.dataTableExportRecordKeys, \$wire.dataTableExportColumnOrder.filter((name) => \$wire.dataTableExportColumns.includes(name)), \$wire.dataTableExportDelimiter)", $html);
+        $this->assertStringContainsString("\$wire.runDataTableExport('posts')", $html);
     }
 
     public function test_preparing_the_export_preselects_the_separator_of_the_locale(): void
@@ -224,9 +234,9 @@ class InteractsWithDataTableExportTest extends TestCase
         $semicolon = Livewire::test(PostsTable::class)->call('exportDataTable', 'posts', 'csv', null, ['title', 'slug'], ';');
         $unknown = Livewire::test(PostsTable::class)->call('exportDataTable', 'posts', 'csv', null, ['title', 'slug'], '|');
 
-        $this->assertStringContainsString('Hello;hello', base64_decode($semicolon->effects['download']['content']));
+        $this->assertStringContainsString('Hello;hello', $this->followDownload($semicolon)->streamedContent());
         // Only "," and ";" can be picked: anything else is the default.
-        $this->assertStringContainsString('Hello,hello', base64_decode($unknown->effects['download']['content']));
+        $this->assertStringContainsString('Hello,hello', $this->followDownload($unknown)->streamedContent());
     }
 
     public function test_the_separator_is_only_offered_for_a_csv(): void
@@ -251,14 +261,14 @@ class InteractsWithDataTableExportTest extends TestCase
     {
         $this->expectException(CannotUpdateLockedPropertyException::class);
 
-        Livewire::test(PostsTable::class)->set('dataTableExportId', 'someone-elses-export');
+        Livewire::test(PostsTable::class)->set('dataTableExportJobs.posts.id', 'someone-elses-export');
     }
 
     public function test_the_client_cannot_overwrite_the_export_status(): void
     {
         $this->expectException(CannotUpdateLockedPropertyException::class);
 
-        Livewire::test(PostsTable::class)->set('dataTableExportStatus', ['status' => 'finished']);
+        Livewire::test(PostsTable::class)->set('dataTableExportJobs', ['posts' => ['id' => 'x', 'status' => ['status' => 'finished']]]);
     }
 
     public function test_a_table_with_an_empty_name_is_exported_under_its_key_rather_than_a_nameless_file(): void
@@ -266,12 +276,44 @@ class InteractsWithDataTableExportTest extends TestCase
         Carbon::setTestNow(Carbon::create(2026, 9, 23, 10, 30, 0));
 
         try {
-            Livewire::test(FlatNameExportablePostsTable::class)
-                ->call('exportDataTable', 'flatTable', 'csv')
-                ->assertFileDownloaded('flattable-2026-09-23-103000.csv');
+            $test = Livewire::test(FlatNameExportablePostsTable::class)->call('exportDataTable', 'flatTable', 'csv');
+
+            $this->followDownload($test)->assertDownload('flattable-2026-09-23-103000.csv');
         } finally {
             Carbon::setTestNow();
         }
+    }
+
+    public function test_a_configured_separator_other_than_comma_or_semicolon_is_offered_and_kept(): void
+    {
+        config(['datatable.export.csv.delimiter' => "\t"]);
+
+        $test = Livewire::test(PostsTable::class)->call('prepareDataTableExport', 'posts');
+
+        $this->assertSame([',', ';', "\t"], array_keys($test->instance()->availableDataTableExportDelimiterOptions()));
+        $this->assertSame('Tab', $test->instance()->availableDataTableExportDelimiterOptions()["\t"]);
+        $test->assertSet('dataTableExportDelimiter', "\t");
+
+        config(['datatable.export.csv.delimiter' => '#']);
+
+        $this->assertSame('Configured (#)', Livewire::test(PostsTable::class)->instance()->availableDataTableExportDelimiterOptions()['#']);
+    }
+
+    public function test_opening_the_export_reads_the_rows_and_layout_the_page_set(): void
+    {
+        $post = Post::create(['title' => 'First']);
+
+        Livewire::test(PostsTable::class)
+            ->set('dataTableExportRecordKeys', [$post->id])
+            ->set('dataTableExportColumnOrder', ['slug'])
+            ->call('openDataTableExport', 'posts')
+            ->assertSet('dataTableExportRecordKeys', [$post->id])
+            ->assertSet('dataTableExportColumns', ['slug'])
+            ->set('dataTableExportRecordKeys', null)
+            ->set('dataTableExportColumnOrder', [])
+            ->call('openDataTableExport', 'posts')
+            ->assertSet('dataTableExportRecordKeys', null)
+            ->assertSet('dataTableExportColumns', ['title', 'slug']);
     }
 
     /**
@@ -287,7 +329,7 @@ class InteractsWithDataTableExportTest extends TestCase
         $test = Livewire::test(PostsExportAsyncTable::class)
             ->call('exportDataTable', 'posts', 'csv');
 
-        return [$test, $test->get('dataTableExportId')];
+        return [$test, $test->get('dataTableExportJobs.posts.id')];
     }
 
     public function test_exporting_with_an_unsupported_format_throws_an_invalid_argument_exception(): void
@@ -335,6 +377,99 @@ class InteractsWithDataTableExportTest extends TestCase
 
         Livewire::test(ExportThrowingPostsTable::class)
             ->call('exportDataTable', 'posts', 'xlsx');
+    }
+
+    public function test_refreshing_a_table_without_a_background_export_changes_nothing(): void
+    {
+        [$test] = $this->startAsyncExport();
+
+        $test->call('refreshDataTableExportStatus', 'missing')
+            ->assertSet('dataTableExportJobs.posts.status', null);
+    }
+
+    public function test_the_download_url_is_relative_and_works_whatever_scheme_urls_are_forced_to(): void
+    {
+        Post::create(['title' => 'Hello']);
+
+        $test = Livewire::test(PostsTable::class)->call('exportDataTable', 'posts', 'csv', null, ['title']);
+        $url = $test->effects['redirect'];
+
+        $this->assertStringStartsWith('/datatable/download/export/', $url);
+
+        // Behind a proxy that isn't trusted the app builds https URLs, while the request arrives over http.
+        URL::forceScheme('https');
+
+        $this->get($url)->assertOk();
+    }
+
+    public function test_only_whoever_started_the_export_can_download_it(): void
+    {
+        $this->actingAs(new class extends User
+        {
+            protected $attributes = ['id' => 1];
+        });
+        Post::create(['title' => 'Hello']);
+
+        $url = Livewire::test(PostsTable::class)->call('exportDataTable', 'posts', 'csv', null, ['title'])->effects['redirect'];
+
+        $this->actingAs(new class extends User
+        {
+            protected $attributes = ['id' => 2];
+        });
+
+        $this->get($url)->assertForbidden();
+    }
+
+    public function test_a_finished_export_whose_file_or_status_is_gone_says_so_instead_of_failing(): void
+    {
+        Storage::fake('local');
+        [$test, $exportId] = $this->startAsyncExport();
+
+        DataTableStatusStore::finish('export', $exportId, ['path' => 'datatable-exports/pruned.csv', 'filename' => 'x.csv']);
+
+        $test->call('refreshDataTableExportStatus')
+            ->call('downloadDataTableExport', 'posts')
+            ->assertSet('dataTableExportJobs.posts.status.status', 'failed')
+            ->assertSet('dataTableExportJobs.posts.status.message', ['The export file is no longer available. Start the export again.', []]);
+
+        $this->assertArrayNotHasKey('redirect', $test->effects);
+    }
+
+    public function test_a_download_url_whose_file_is_gone_leaves_the_status_for_another_try(): void
+    {
+        Storage::fake('local');
+        DataTableStatusStore::start('export', 'gone', queued: false);
+        DataTableStatusStore::finish('export', 'gone', ['path' => 'datatable-exports/gone.csv']);
+
+        $this->get(DataTableDownloadController::url('export', 'gone'))->assertNotFound();
+
+        $this->assertSame('finished', DataTableStatusStore::get('export', 'gone')['status']);
+    }
+
+    public function test_reopening_the_modal_shows_the_export_as_it_is_now(): void
+    {
+        [$test, $exportId] = $this->startAsyncExport();
+
+        DataTableStatusStore::finish('export', $exportId, ['path' => 'x.csv']);
+        $test->call('refreshDataTableExportStatus');
+        DataTableStatusStore::forget('export', $exportId);
+
+        $test->call('openDataTableExport', 'posts')
+            ->assertSet('dataTableExportJobs.posts.status.status', 'failed');
+    }
+
+    public function test_the_modal_button_exports_with_what_was_picked_in_the_modal(): void
+    {
+        Post::create(['title' => 'Hello', 'slug' => 'hello']);
+
+        $test = Livewire::test(PostsTable::class)
+            ->call('prepareDataTableExport', 'posts', null, ['slug', 'title'])
+            ->set('dataTableExportColumns', ['title', 'slug'])
+            ->set('dataTableExportDelimiter', ';')
+            ->call('runDataTableExport', 'posts');
+
+        // In the order of the modal's list (the user's layout), with the separator picked.
+        $this->assertStringContainsString("Slug;Title\nhello;Hello", ltrim($this->followDownload($test)->streamedContent(), "\u{FEFF}"));
     }
 }
 

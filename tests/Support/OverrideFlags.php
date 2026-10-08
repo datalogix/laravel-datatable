@@ -30,7 +30,4 @@ class OverrideFlags
     public static array $unavailableClasses = [];
 
     public static bool $runShutdownCallbacksImmediately = false;
-
-    /** @var array<int, string> "Class::method" entries method_exists() reports as missing. */
-    public static array $missingMethods = [];
 }

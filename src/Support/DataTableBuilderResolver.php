@@ -41,6 +41,8 @@ class DataTableBuilderResolver
             && ! $method->isStatic()
             && $type instanceof ReflectionNamedType
             && ! $type->isBuiltin()
+            // ?DataTableBuilder would let null through to a TypeError further on.
+            && ! $type->allowsNull()
             && is_a($type->getName(), DataTableBuilder::class, true);
     }
 }

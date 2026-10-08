@@ -39,4 +39,13 @@ trait InteractsWithExport
     {
         return $this->exportConfiguration() !== null;
     }
+
+    /**
+     * Whether the current user gets the export: the table is exportable and its authorize() callback lets them.
+     * What the views check before offering it, so nobody is shown a button that only answers 403.
+     */
+    public function canExport(): bool
+    {
+        return $this->isExportable() && $this->exportConfiguration()->authorized($this);
+    }
 }

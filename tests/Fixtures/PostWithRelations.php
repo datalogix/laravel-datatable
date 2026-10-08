@@ -75,8 +75,12 @@ class PostWithRelations extends Model
         return $prefix.$this->title;
     }
 
+    public static int $summaryCalls = 0;
+
     public function summary(): string
     {
+        self::$summaryCalls++;
+
         return (string) $this->title;
     }
 }

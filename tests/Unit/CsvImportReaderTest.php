@@ -24,6 +24,14 @@ class CsvImportReaderTest extends TestCase
         parent::tearDown();
     }
 
+    /**
+     * The chunks as plain lists: the reader keys each row by its line in the file.
+     */
+    protected function chunks(CsvImportReader $reader, int $size): array
+    {
+        return array_map('array_values', iterator_to_array($reader->chunks($size), false));
+    }
+
     protected function makeCsv(string $contents): string
     {
         $path = tempnam(sys_get_temp_dir(), 'csv-import-');
@@ -48,7 +56,7 @@ class CsvImportReaderTest extends TestCase
 
         $reader = new CsvImportReader($path);
 
-        $chunks = iterator_to_array($reader->chunks(2));
+        $chunks = $this->chunks($reader, 2);
 
         $this->assertCount(2, $chunks);
         $this->assertCount(2, $chunks[0]);
@@ -61,7 +69,7 @@ class CsvImportReaderTest extends TestCase
 
         $reader = new CsvImportReader($path);
 
-        $chunks = iterator_to_array($reader->chunks(2));
+        $chunks = $this->chunks($reader, 2);
 
         $this->assertCount(2, $chunks);
         $this->assertCount(2, $chunks[0]);
@@ -74,7 +82,7 @@ class CsvImportReaderTest extends TestCase
 
         $reader = new CsvImportReader($path);
 
-        $chunks = iterator_to_array($reader->chunks(10));
+        $chunks = $this->chunks($reader, 10);
 
         $this->assertCount(0, $chunks);
     }
@@ -100,7 +108,7 @@ class CsvImportReaderTest extends TestCase
 
         $this->expectException(SyntaxError::class);
 
-        iterator_to_array($reader->chunks(10));
+        $this->chunks($reader, 10);
     }
 
     public function test_a_semicolon_separated_file_saved_by_excel_is_split_into_its_columns(): void
@@ -108,7 +116,7 @@ class CsvImportReaderTest extends TestCase
         $reader = new CsvImportReader($this->makeCsv(CsvDialect::BOM."Título;Slug\nOlá;ola\n"));
 
         $this->assertSame(['Título', 'Slug'], $reader->header());
-        $this->assertSame([['Título' => 'Olá', 'Slug' => 'ola']], iterator_to_array($reader->chunks(10))[0]);
+        $this->assertSame([['Título' => 'Olá', 'Slug' => 'ola']], $this->chunks($reader, 10)[0]);
     }
 
     public function test_a_windows_1252_file_is_converted_to_utf8(): void
@@ -116,14 +124,14 @@ class CsvImportReaderTest extends TestCase
         $reader = new CsvImportReader($this->makeCsv("T\xEDtulo,Pre\xE7o\nOl\xE1,\x80 10\n"));
 
         $this->assertSame(['Título', 'Preço'], $reader->header());
-        $this->assertSame(['Título' => 'Olá', 'Preço' => '€ 10'], iterator_to_array($reader->chunks(10))[0][0]);
+        $this->assertSame(['Título' => 'Olá', 'Preço' => '€ 10'], $this->chunks($reader, 10)[0][0]);
     }
 
     public function test_a_utf8_file_is_read_as_is(): void
     {
         $reader = new CsvImportReader($this->makeCsv("Título,Preço\nOlá,€ 10\n"));
 
-        $this->assertSame(['Título' => 'Olá', 'Preço' => '€ 10'], iterator_to_array($reader->chunks(10))[0][0]);
+        $this->assertSame(['Título' => 'Olá', 'Preço' => '€ 10'], $this->chunks($reader, 10)[0][0]);
     }
 
     public function test_a_character_split_between_two_read_blocks_is_still_read_as_utf8(): void
@@ -135,7 +143,7 @@ class CsvImportReaderTest extends TestCase
                 $padding = str_repeat('a', 65536 - 6 - $bytesBefore);
                 $reader = new CsvImportReader($this->makeCsv("Title\n{$padding}{$character}\n"));
 
-                $this->assertSame($padding.$character, iterator_to_array($reader->chunks(10))[0][0]['Title'], "{$character} / {$bytesBefore}");
+                $this->assertSame($padding.$character, $this->chunks($reader, 10)[0][0]['Title'], "{$character} / {$bytesBefore}");
             }
         }
     }
@@ -145,13 +153,56 @@ class CsvImportReaderTest extends TestCase
         $padding = str_repeat('a', 200000);
         $reader = new CsvImportReader($this->makeCsv("Title\n{$padding}\nOl\xE1\n"));
 
-        $this->assertSame('Olá', iterator_to_array($reader->chunks(10))[0][1]['Title']);
+        $this->assertSame('Olá', $this->chunks($reader, 10)[0][1]['Title']);
     }
 
     public function test_a_file_ending_in_the_middle_of_a_character_is_not_utf8(): void
     {
         $reader = new CsvImportReader($this->makeCsv("Title\nab\xC3"));
 
-        $this->assertSame('abÃ', iterator_to_array($reader->chunks(10))[0][0]['Title']);
+        $this->assertSame('abÃ', $this->chunks($reader, 10)[0][0]['Title']);
+    }
+
+    public function test_the_empty_cells_excel_leaves_at_the_end_of_the_header_are_dropped(): void
+    {
+        $reader = new CsvImportReader($this->makeCsv("name;email;;\nAda;ada@example.com;;\n"));
+
+        $this->assertSame(['name', 'email'], $reader->header());
+        $this->assertSame([['name' => 'Ada', 'email' => 'ada@example.com']], $this->chunks($reader, 10)[0]);
+    }
+
+    public function test_the_apostrophe_an_export_put_before_a_formula_is_taken_off_again(): void
+    {
+        $reader = new CsvImportReader($this->makeCsv("note,other\n'=SUM(A1),'plain\n"));
+
+        $this->assertSame([['note' => '=SUM(A1)', 'other' => "'plain"]], $this->chunks($reader, 10)[0]);
+
+        // Only the apostrophe an export would have put there: one before a number or plain text is the value's own.
+        $reader = new CsvImportReader($this->makeCsv("a,b,c\n'-5,'+5511999999999,'@x\n"));
+
+        $this->assertSame([['a' => "'-5", 'b' => "'+5511999999999", 'c' => '@x']], $this->chunks($reader, 10)[0]);
+    }
+
+    public function test_an_empty_file_has_no_header(): void
+    {
+        $this->expectException(SyntaxError::class);
+
+        (new CsvImportReader($this->makeCsv('')))->header();
+    }
+
+    public function test_blank_lines_before_the_header_are_skipped_and_rows_are_keyed_by_their_line(): void
+    {
+        $reader = new CsvImportReader($this->makeCsv("\n\nname;email\nAda;ada@example.com\n\nBob;bob@example.com\n"));
+
+        $this->assertSame(['name', 'email'], $reader->header());
+        $this->assertSame([4 => ['name' => 'Ada', 'email' => 'ada@example.com'], 6 => ['name' => 'Bob', 'email' => 'bob@example.com']], iterator_to_array($reader->chunks(10), false)[0]);
+    }
+
+    public function test_an_exported_header_that_looks_like_a_formula_comes_back_as_it_was(): void
+    {
+        $reader = new CsvImportReader($this->makeCsv("'-Discount,'=Total,'abc\n5,10,x\n"));
+
+        $this->assertSame(['-Discount', '=Total', "'abc"], $reader->header());
+        $this->assertSame([['-Discount' => '5', '=Total' => '10', "'abc" => 'x']], $this->chunks($reader, 10)[0]);
     }
 }

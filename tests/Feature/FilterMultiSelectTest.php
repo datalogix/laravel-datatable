@@ -11,7 +11,7 @@ class FilterMultiSelectTest extends TestCase
 {
     public function test_an_array_value_is_applied_as_a_where_in(): void
     {
-        $filter = SelectFilter::make('slug')->options(['a' => 'A', 'b' => 'B']);
+        $filter = SelectFilter::make('slug')->options(['a' => 'A', 'b' => 'B'])->multiple();
         $state = DataTableState::fromArray(['filters' => ['slug' => ['a', 'b']]]);
 
         $query = Post::query();
@@ -23,7 +23,7 @@ class FilterMultiSelectTest extends TestCase
 
     public function test_an_empty_array_value_applies_no_filter(): void
     {
-        $filter = SelectFilter::make('slug');
+        $filter = SelectFilter::make('slug')->options(['a' => 'A'])->multiple();
         $state = DataTableState::fromArray(['filters' => ['slug' => []]]);
 
         $query = Post::query();
@@ -34,7 +34,7 @@ class FilterMultiSelectTest extends TestCase
 
     public function test_a_value_the_select_never_offered_applies_no_filter(): void
     {
-        $filter = SelectFilter::make('slug')->options(['a' => 'A', 'b' => 'B']);
+        $filter = SelectFilter::make('slug')->options(['a' => 'A', 'b' => 'B'])->multiple();
 
         $query = Post::query();
         $filter->apply($query, DataTableState::fromArray(['filters' => ['slug' => 'z']]));
@@ -44,7 +44,7 @@ class FilterMultiSelectTest extends TestCase
 
     public function test_only_offered_values_of_an_array_reach_the_where_in(): void
     {
-        $filter = SelectFilter::make('slug')->options(['a' => 'A', 'b' => 'B']);
+        $filter = SelectFilter::make('slug')->options(['a' => 'A', 'b' => 'B'])->multiple();
 
         $query = Post::query();
         $filter->apply($query, DataTableState::fromArray(['filters' => ['slug' => ['a', 'z', 'b']]]));
@@ -54,7 +54,7 @@ class FilterMultiSelectTest extends TestCase
 
     public function test_numeric_option_keys_match_the_strings_the_browser_sends(): void
     {
-        $filter = SelectFilter::make('is_admin')->options([0 => 'No', 1 => 'Yes']);
+        $filter = SelectFilter::make('is_admin')->options([0 => 'No', 1 => 'Yes'])->multiple();
 
         $query = Post::query();
         $filter->apply($query, DataTableState::fromArray(['filters' => ['is_admin' => '1']]));
@@ -64,7 +64,7 @@ class FilterMultiSelectTest extends TestCase
 
     public function test_grouped_options_are_offered_values_too(): void
     {
-        $filter = SelectFilter::make('slug')->options(['Drafts' => ['a' => 'A'], 'Published' => ['b' => 'B']]);
+        $filter = SelectFilter::make('slug')->options(['Drafts' => ['a' => 'A'], 'Published' => ['b' => 'B']])->multiple();
 
         $query = Post::query();
         $filter->apply($query, DataTableState::fromArray(['filters' => ['slug' => ['b', 'Drafts']]]));
@@ -74,7 +74,7 @@ class FilterMultiSelectTest extends TestCase
 
     public function test_a_non_scalar_value_applies_no_filter(): void
     {
-        $filter = SelectFilter::make('slug')->options(['a' => 'A']);
+        $filter = SelectFilter::make('slug')->options(['a' => 'A'])->multiple();
 
         $query = Post::query();
         $filter->apply($query, new DataTableState(filters: ['slug' => new \stdClass]));
@@ -85,7 +85,7 @@ class FilterMultiSelectTest extends TestCase
     public function test_a_query_callback_only_receives_offered_values(): void
     {
         $received = 'not called';
-        $filter = SelectFilter::make('slug')->options(['a' => 'A'])->query(function ($query, $value) use (&$received) {
+        $filter = SelectFilter::make('slug')->options(['a' => 'A'])->multiple()->query(function ($query, $value) use (&$received) {
             $received = $value;
         });
 

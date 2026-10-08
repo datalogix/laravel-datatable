@@ -40,9 +40,9 @@ class ImportErrorReportWriterTest extends TestCase
 
     public function test_it_has_not_written_anything_before_the_first_error(): void
     {
-        $writer = new ImportErrorReportWriter($this->destination, ['Name']);
+        new ImportErrorReportWriter($this->destination, ['Name']);
 
-        $this->assertFalse($writer->wasWritten());
+        $this->assertFileDoesNotExist($this->destination);
     }
 
     public function test_the_first_write_error_call_lazily_opens_the_writer_and_writes_the_header_row(): void
@@ -51,8 +51,6 @@ class ImportErrorReportWriterTest extends TestCase
 
         $writer->writeError(new ImportRowError(2, ['Name' => 'Hello', 'Slug' => 'hello'], ['Some error.']));
         $writer->close();
-
-        $this->assertTrue($writer->wasWritten());
 
         $reader = Reader::from($this->destination, 'r');
         $reader->setHeaderOffset(0);
@@ -85,13 +83,25 @@ class ImportErrorReportWriterTest extends TestCase
         $this->assertSame(CsvDialect::BOM.'row,errors,Name', $lines[0]);
     }
 
+    public function test_the_report_columns_never_repeat_a_column_of_the_file(): void
+    {
+        $writer = new ImportErrorReportWriter($this->destination, ['row', '_row', 'errors']);
+
+        $writer->writeError(new ImportRowError(2, ['row' => 'a', '_row' => 'b', 'errors' => 'c'], ['Some error.']));
+        $writer->close();
+
+        $reader = Reader::from($this->destination, 'r');
+        $reader->setHeaderOffset(0);
+
+        $this->assertSame(['__row', '_errors', 'row', '_row', 'errors'], $reader->getHeader());
+    }
+
     public function test_close_without_any_prior_write_error_call_is_a_safe_no_op(): void
     {
         $writer = new ImportErrorReportWriter($this->destination, ['Name']);
 
         $writer->close();
 
-        $this->assertFalse($writer->wasWritten());
         $this->assertFileDoesNotExist($this->destination);
     }
 

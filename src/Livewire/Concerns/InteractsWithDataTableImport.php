@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Livewire\Concerns;
 
 use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\Http\DataTableDownloadController;
 use Datalogix\DataTable\Import\ColumnMapping;
 use Datalogix\DataTable\Import\ImportConfiguration;
 use Datalogix\DataTable\Import\ImportErrorReportWriter;
@@ -11,9 +12,9 @@ use Datalogix\DataTable\Import\Readers\ImportReaderFactory;
 use Datalogix\DataTable\Jobs\ImportDataTableJob;
 use Datalogix\DataTable\Support\AuthContext;
 use Datalogix\DataTable\Support\DataTableStatusStore;
-use Datalogix\DataTable\Support\DiskDownload;
 use Datalogix\DataTable\Support\MountStateSnapshot;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -22,19 +23,30 @@ use Livewire\Attributes\Locked;
 use Livewire\WithFileUploads;
 use LogicException;
 use OpenSpout\Common\Exception\OpenSpoutException;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 trait InteractsWithDataTableImport
 {
     use WithFileUploads;
 
-    protected const IMPORT_FORMAT_LABELS = ['csv' => 'CSV', 'xlsx' => 'XLSX'];
-
     public $dataTableImportFile = null;
 
+    /**
+     * The table whose import modal was opened last (see openDataTableImport()): the one the file being sent
+     * is for. The file input is the component's, so without it a file sent in one table's modal would be
+     * ready to go in another's.
+     */
+    #[Locked]
+    public ?string $dataTableImportUploadTable = null;
+
+    /**
+     * Read from the file on the server: the client sees them, it doesn't get to change them (a header the
+     * table left out, like the primary key, put back in).
+     */
+    #[Locked]
     public array $dataTableImportHeader = [];
 
+    #[Locked]
     public array $dataTableImportFields = [];
 
     /**
@@ -47,17 +59,19 @@ trait InteractsWithDataTableImport
     public array $dataTableImportMapping = [];
 
     /**
-     * Server-set only: whoever holds a finished job's id can download its file, so the client must not be able to point it elsewhere.
+     * The import of each table, by table key: its job id and its last known status. Every table has its own, so
+     * sending a file in a second table doesn't lose the first one's import (like $dataTableExportJobs).
+     *
+     * Server-set only: whoever holds a finished job's id can download its error report.
+     *
+     * @var array<string, array{id: string, status: array<string, mixed>|null}>
      */
     #[Locked]
-    public ?string $dataTableImportId = null;
-
-    #[Locked]
-    public ?array $dataTableImportStatus = null;
+    public array $dataTableImportJobs = [];
 
     /**
-     * The key of the table the file being mapped, or the background import, belongs to: the import properties
-     * are the component's, so with two importable tables only that one's modal shows them.
+     * The key of the table the file being mapped belongs to: one file is mapped at a time, so with two importable
+     * tables only that one's modal shows the mapping.
      */
     #[Locked]
     public ?string $dataTableImportTable = null;
@@ -75,9 +89,52 @@ trait InteractsWithDataTableImport
      */
     public function availableDataTableImportFormatOptions(): array
     {
-        return array_intersect_key(self::IMPORT_FORMAT_LABELS, array_flip($this->availableDataTableImportFormats()));
+        $formats = $this->availableDataTableImportFormats();
+
+        return array_combine($formats, array_map('strtoupper', $formats));
     }
 
+    /**
+     * Called as $key's import modal opens. A file sent in another table's modal isn't this one's: it is let go,
+     * along with a mapping made for another table. Imports already running stay on show in their own modals.
+     */
+    public function openDataTableImport(string $key): void
+    {
+        $builder = $this->resolveDataTableBuilder($key);
+        $config = $this->requireImportConfiguration($builder, $key);
+
+        if (! $config->authorized($builder)) {
+            abort(403);
+        }
+
+        if ($this->dataTableImportUploadTable !== $builder->key) {
+            $this->dataTableImportFile = null;
+        }
+
+        // An import shows as it is now, not as it was when the modal was last open.
+        $this->refreshDataTableImportStatus($builder->key);
+
+        if ($this->dataTableImportTable !== $builder->key) {
+            $this->forgetDataTableImportMapping();
+        }
+
+        $this->dataTableImportUploadTable = $builder->key;
+    }
+
+    /**
+     * Whether $builder's modal has a file ready to be mapped: one sent in that modal, or sent before any import
+     * modal was opened.
+     */
+    public function hasDataTableImportFile(DataTableBuilder $builder): bool
+    {
+        return $this->dataTableImportFile !== null
+            && ($this->dataTableImportUploadTable === null || $this->dataTableImportUploadTable === $builder->key);
+    }
+
+    /**
+     * Reads the header of the file just sent in $key's modal and moves the modal on to mapping its columns to
+     * the table's fields, guessed from their names.
+     */
     public function prepareDataTableImport(string $key): void
     {
         $builder = $this->resolveDataTableBuilder($key);
@@ -85,6 +142,10 @@ trait InteractsWithDataTableImport
 
         if (! $config->authorized($builder)) {
             abort(403);
+        }
+
+        if ($this->dataTableImportFile !== null && ! $this->hasDataTableImportFile($builder)) {
+            throw new LogicException("The file was sent in data table [{$this->dataTableImportUploadTable}]'s import modal, not [{$key}]'s.");
         }
 
         ImportErrorReportWriter::assertSupported();
@@ -102,12 +163,27 @@ trait InteractsWithDataTableImport
 
         try {
             $header = $reader->header();
-        } catch (CsvException|OpenSpoutException $exception) {
-            throw new LogicException("The uploaded file could not be read as a valid [{$extension}] file.", previous: $exception);
+        } catch (CsvException|OpenSpoutException) {
+            $header = [];
+        }
+
+        // An empty, broken or header-less file: said under the file field, not as an error page.
+        if (array_filter($header, static fn (mixed $name): bool => trim((string) $name) !== '') === []) {
+            throw ValidationException::withMessages([
+                'dataTableImportFile' => __('The file could not be read as a valid :format file.', [
+                    'format' => strtoupper($extension),
+                ]),
+            ]);
         }
 
         // Rows are read by header name: two columns by one name can't both be read (the job would fail on it).
         $duplicates = array_unique(array_diff_assoc($header, array_unique($header)));
+
+        if (in_array('', array_map('trim', $header), true)) {
+            throw ValidationException::withMessages([
+                'dataTableImportFile' => __('Every column of the file needs a name in its first row.'),
+            ]);
+        }
 
         if ($duplicates !== []) {
             throw ValidationException::withMessages([
@@ -115,6 +191,8 @@ trait InteractsWithDataTableImport
             ]);
         }
 
+        // A new file of this table: a finished import of it makes way for the new mapping.
+        unset($this->dataTableImportJobs[$builder->key]);
         $this->dataTableImportTable = $builder->key;
         $this->dataTableImportHeader = $this->filterDataTableImportHeader($header, $config);
         $this->dataTableImportFields = array_map(
@@ -200,9 +278,12 @@ trait InteractsWithDataTableImport
 
         ImportErrorReportWriter::assertSupported();
 
-        // The mapping on hand was made for another table's fields.
-        if ($this->dataTableImportTable !== null && $this->dataTableImportTable !== $builder->key) {
-            throw new LogicException("The file being imported was prepared for data table [{$this->dataTableImportTable}], not [{$key}].");
+        // Only a file prepared for this table: prepareDataTableImport() read its header (leaving out what the
+        // table doesn't import, like the primary key) and the mapping is for this table's fields.
+        if ($this->dataTableImportTable !== $builder->key) {
+            throw new LogicException($this->dataTableImportTable === null
+                ? "No file was prepared for data table [{$key}]: call prepareDataTableImport() first."
+                : "The file being imported was prepared for data table [{$this->dataTableImportTable}], not [{$key}].");
         }
 
         $this->validateDataTableImportFile();
@@ -213,14 +294,15 @@ trait InteractsWithDataTableImport
 
         $this->validateDataTableImportMapping($config);
 
-        $sync = $config->asyncThreshold() !== null
-            && $this->countDataTableImportRows($extension, $config->asyncThreshold()) < $config->asyncThreshold();
+        $sync = $config->asyncThreshold() === null
+            || $this->countDataTableImportRows($extension, $config->asyncThreshold()) < $config->asyncThreshold();
 
         $disk = config('datatable.import.disk', 'local');
-        $path = $this->dataTableImportFile->storeAs('datatable-imports', Str::uuid().'.'.$extension, $disk);
         $importId = (string) Str::uuid();
+        // Named after the import, so datatable:prune-files can tell an upload still waiting in the queue.
+        $path = $this->dataTableImportFile->storeAs('datatable-imports', $importId.'.'.$extension, $disk);
 
-        DataTableStatusStore::start('import', $importId);
+        DataTableStatusStore::start('import', $importId, queued: ! $sync);
 
         $job = new ImportDataTableJob(
             componentName: $this->getName(),
@@ -232,6 +314,7 @@ trait InteractsWithDataTableImport
             columnMapping: $this->dataTableImportMappingByHeader(),
             importId: $importId,
             auth: AuthContext::capture(),
+            locale: app()->getLocale(),
         );
 
         if ($sync) {
@@ -244,16 +327,13 @@ trait InteractsWithDataTableImport
             dispatch($job);
         }
 
-        $this->dataTableImportId = $importId;
-        $this->dataTableImportTable = $builder->key;
-        $this->dataTableImportStatus = null;
+        $this->dataTableImportJobs[$builder->key] = ['id' => $importId, 'status' => null];
         $this->dataTableImportFile = null;
-        $this->dataTableImportHeader = [];
-        $this->dataTableImportFields = [];
-        $this->dataTableImportMapping = [];
+        $this->dataTableImportUploadTable = null;
+        $this->forgetDataTableImportMapping();
 
         if ($sync) {
-            $this->refreshDataTableImportStatus();
+            $this->refreshDataTableImportStatus($builder->key);
         }
     }
 
@@ -280,43 +360,106 @@ trait InteractsWithDataTableImport
         return $count;
     }
 
-    public function refreshDataTableImportStatus(): void
+    /**
+     * Reads the status of $key's import again, or of every table's when no key is given.
+     */
+    public function refreshDataTableImportStatus(?string $key = null): void
     {
-        if ($this->dataTableImportId) {
-            $this->dataTableImportStatus = DataTableStatusStore::get('import', $this->dataTableImportId);
+        foreach ($key === null ? array_keys($this->dataTableImportJobs) : [$key] as $tableKey) {
+            if (! isset($this->dataTableImportJobs[$tableKey])) {
+                continue;
+            }
+
+            // Gone from the cache (expired, evicted, or never picked up by a worker): said, instead of polling forever.
+            $this->dataTableImportJobs[$tableKey]['status'] = DataTableStatusStore::get('import', $this->dataTableImportJobs[$tableKey]['id'])
+                ?? ['status' => 'failed', 'message' => ['The import is no longer being tracked. Check the table before importing the file again.', []]];
         }
     }
 
-    public function downloadDataTableImportErrors(): StreamedResponse
+    /**
+     * The status of $builder's import: null right after it started, until it is first read.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function dataTableImportStatus(DataTableBuilder $builder): ?array
     {
-        $status = $this->dataTableImportId ? DataTableStatusStore::get('import', $this->dataTableImportId) : null;
-        $path = $status['errorReportPath'] ?? null;
+        return $this->dataTableImportJobs[$builder->key]['status'] ?? null;
+    }
 
-        if (! $path) {
+    /**
+     * Sends the browser to a short-lived signed URL that streams $key's error report once (see downloadDataTableExport()).
+     */
+    public function downloadDataTableImportErrors(string $key): void
+    {
+        $id = $this->dataTableImportJobs[$key]['id'] ?? null;
+
+        if ($id === null) {
             throw new LogicException('No import error report is available for this data table.');
         }
 
-        $disk = $status['errorReportDisk'] ?? config('datatable.import.disk', 'local');
+        $status = DataTableStatusStore::get('import', $id);
 
-        // Handed out once and then deleted, like a finished export: the status forgets the path so the
-        // modal drops its download button instead of offering a file that is gone.
-        $status = Arr::except($status, ['status', 'errorReportPath', 'errorReportDisk']);
+        // The status is gone (expired): the modal says so instead of a download that fails.
+        if ($status === null) {
+            $this->refreshDataTableImportStatus($key);
 
-        DataTableStatusStore::finish('import', $this->dataTableImportId, $status);
+            return;
+        }
 
-        $this->dataTableImportStatus = ['status' => 'finished', ...$status];
+        if (empty($status['errorReportPath'])) {
+            throw new LogicException('No import error report is available for this data table.');
+        }
 
-        return DiskDownload::once($disk, $path, 'import-errors.csv');
+        // The file is gone (pruned): the modal says so instead of a download that fails.
+        if (! Storage::disk($status['errorReportDisk'] ?? config('datatable.import.disk', 'local'))->exists($status['errorReportPath'])) {
+            $this->dataTableImportJobs[$key]['status'] = [...Arr::except($status, ['errorReportPath', 'errorReportDisk']), 'errorReportGone' => true];
+
+            return;
+        }
+
+        // The modal drops its download button: the report is handed out once.
+        $this->dataTableImportJobs[$key]['status'] = Arr::except($status, ['errorReportPath', 'errorReportDisk']);
+
+        $this->redirect(DataTableDownloadController::url('import', $id));
     }
 
-    public function resetDataTableImport(): void
+    /**
+     * Stops $key's running import at its next chunk: what it saved stays saved, unless the import is atomic().
+     * One already finished or failed is only forgotten.
+     */
+    public function cancelDataTableImport(string $key): void
     {
-        $this->dataTableImportFile = null;
+        if (($id = $this->dataTableImportJobs[$key]['id'] ?? null) !== null) {
+            DataTableStatusStore::cancel('import', $id);
+        }
+
+        $this->resetDataTableImport($key);
+    }
+
+    /**
+     * Forgets $key's import (the job itself goes on) and the file being mapped for it, or every table's when no
+     * key is given.
+     */
+    public function resetDataTableImport(?string $key = null): void
+    {
+        if ($key === null) {
+            $this->dataTableImportJobs = [];
+        } else {
+            unset($this->dataTableImportJobs[$key]);
+        }
+
+        if ($key === null || $this->dataTableImportTable === $key || $this->dataTableImportUploadTable === $key) {
+            $this->dataTableImportFile = null;
+            $this->dataTableImportUploadTable = null;
+            $this->forgetDataTableImportMapping();
+        }
+    }
+
+    protected function forgetDataTableImportMapping(): void
+    {
         $this->dataTableImportHeader = [];
         $this->dataTableImportFields = [];
         $this->dataTableImportMapping = [];
-        $this->dataTableImportId = null;
-        $this->dataTableImportStatus = null;
         $this->dataTableImportTable = null;
     }
 
@@ -327,9 +470,8 @@ trait InteractsWithDataTableImport
     public function dataTableImportStep(DataTableBuilder $builder): string
     {
         return match (true) {
-            $this->dataTableImportTable !== $builder->key => 'upload',
-            $this->dataTableImportId !== null => 'job',
-            $this->dataTableImportHeader !== [] => 'mapping',
+            isset($this->dataTableImportJobs[$builder->key]) => 'job',
+            $this->dataTableImportTable === $builder->key && $this->dataTableImportHeader !== [] => 'mapping',
             default => 'upload',
         };
     }
@@ -405,9 +547,10 @@ trait InteractsWithDataTableImport
 
     protected function validateDataTableImportFile(): void
     {
+        // Under the file input's own name, where its error shows.
         Validator::make(
-            ['file' => $this->dataTableImportFile],
-            ['file' => [
+            ['dataTableImportFile' => $this->dataTableImportFile],
+            ['dataTableImportFile' => [
                 'required',
                 'file',
                 'mimes:'.implode(',', $this->availableDataTableImportFormats()),

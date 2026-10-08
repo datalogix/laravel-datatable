@@ -65,7 +65,7 @@ class DataTableJobAuthContextTest extends TestCase
         $this->actingAs($this->user);
 
         $test = Livewire::test(PostsTableScopedToUser::class)->call('exportDataTable', 'posts', 'csv');
-        $exportId = $test->get('dataTableExportId');
+        $exportId = $test->get('dataTableExportJobs.posts.id');
         $job = Bus::dispatched(ExportDataTableJob::class)->first();
 
         $this->simulateWorker();
@@ -114,10 +114,11 @@ class DataTableJobAuthContextTest extends TestCase
 
         $test = Livewire::test(PostsTableScopedToUser::class)
             ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nAda imported\n"))
+            ->call('prepareDataTableImport', 'posts')
             ->set('dataTableImportMapping', ['title' => 'title'])
             ->call('runDataTableImport', 'posts');
 
-        $importId = $test->get('dataTableImportId');
+        $importId = $test->get('dataTableImportJobs.posts.id');
 
         Bus::assertDispatched(ImportDataTableJob::class, fn (ImportDataTableJob $job) => $job->auth === ['guard' => 'web', 'id' => $this->user->id]);
 

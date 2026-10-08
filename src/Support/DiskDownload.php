@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Support;
 
+use Closure;
 use Illuminate\Support\Facades\Storage;
 use LogicException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -16,8 +17,14 @@ class DiskDownload
     /**
      * Streams a file the jobs left on a disk and deletes it once sent. Read through the disk rather than
      * a local path, since the export/import disk may be remote (S3...), where path() is only the object key.
+     *
+     * $claim takes the file for this request once it could be opened (false: someone else took it, and the
+     * stream is closed again); a download the user doesn't get to the end of (the connection dropped) keeps the
+     * file and calls $unclaim, so that it can be asked for again.
+     *
+     * @param  (Closure(): bool)|null  $claim
      */
-    public static function once(string $disk, string $path, string $filename): StreamedResponse
+    public static function once(string $disk, string $path, string $filename, ?Closure $claim = null, ?Closure $unclaim = null): StreamedResponse
     {
         $storage = Storage::disk($disk);
 
@@ -27,12 +34,37 @@ class DiskDownload
 
         $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
 
-        return response()->streamDownload(
-            function () use ($storage, $path): void {
-                $stream = $storage->readStream($path);
+        // Opened before the response starts: a stream that can't be opened is an error the user can be told
+        // about, instead of a download that breaks after its headers went out.
+        $stream = $storage->readStream($path);
 
-                fpassthru($stream);
-                fclose($stream);
+        if (! is_resource($stream)) {
+            throw new LogicException("The file [{$path}] on the [{$disk}] disk could not be read.");
+        }
+
+        if ($claim && ! $claim()) {
+            fclose($stream);
+
+            throw new LogicException("The file [{$path}] on the [{$disk}] disk was handed out already.");
+        }
+
+        return response()->streamDownload(
+            function () use ($storage, $path, $stream, $unclaim): void {
+                // Run to the end even when the user goes away, to tell a download they got from one they didn't.
+                $ignoredAbort = ignore_user_abort(true);
+
+                try {
+                    fpassthru($stream);
+                    fclose($stream);
+                } finally {
+                    ignore_user_abort((bool) $ignoredAbort);
+                }
+
+                if (connection_aborted()) {
+                    $unclaim && $unclaim();
+
+                    return;
+                }
 
                 $storage->delete($path);
             },

@@ -20,10 +20,11 @@ trait InteractsWithImport
     {
         ImportReaderFactory::assertAnySupported();
 
+        // The model straight from the base query: query() would run modifyQueryUsing() every time a field is read.
         $this->importConfiguration = new ImportConfiguration(
             fn (): array => $this->columns(),
-            fn (): ?string => isset($this->baseQuery) ? $this->query()->getModel()->getKeyName() : null,
-            fn (): ?Model => isset($this->baseQuery) ? $this->query()->getModel() : null,
+            fn (): ?string => isset($this->baseQuery) ? $this->baseQuery->getModel()->getKeyName() : null,
+            fn (): ?Model => isset($this->baseQuery) ? $this->baseQuery->getModel() : null,
         );
 
         match (true) {
@@ -43,5 +44,14 @@ trait InteractsWithImport
     public function isImportable(): bool
     {
         return $this->importConfiguration() !== null;
+    }
+
+    /**
+     * Whether the current user gets the import: the table is importable and its authorize() callback lets them.
+     * What the views check before offering it, so nobody is shown a button that only answers 403.
+     */
+    public function canImport(): bool
+    {
+        return $this->isImportable() && $this->importConfiguration()->authorized($this);
     }
 }

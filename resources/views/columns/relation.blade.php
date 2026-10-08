@@ -7,7 +7,8 @@ $remaining = $column->remaining($value);
 @if ($items->isNotEmpty() || $remaining > 0)
     <span class="inline-flex flex-wrap items-center gap-1">
         @foreach ($items as $item)
-            <tk:badge :label="$item" />
+            {{-- Slot text, like the badge column: the data isn't translated. --}}
+            <tk:badge>{{ $item }}</tk:badge>
         @endforeach
 
         @if ($remaining > 0)

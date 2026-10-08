@@ -5,7 +5,6 @@ namespace Datalogix\DataTable\Tests\Unit;
 use Datalogix\DataTable\Import\Readers\XlsxImportReader;
 use DateInterval;
 use DateTimeImmutable;
-use LogicException;
 use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Style;
@@ -27,6 +26,14 @@ class XlsxImportReaderTest extends TestCase
         $this->files = [];
 
         parent::tearDown();
+    }
+
+    /**
+     * The chunks as plain lists: the reader keys each row by its number in the sheet.
+     */
+    protected function chunks(XlsxImportReader $reader, int $size): array
+    {
+        return array_map('array_values', iterator_to_array($reader->chunks($size), false));
     }
 
     protected function makeXlsx(array $rows): string
@@ -58,22 +65,27 @@ class XlsxImportReaderTest extends TestCase
         $this->assertSame(['Name', 'Slug'], $reader->header());
     }
 
-    public function test_header_throws_a_logic_exception_when_duplicate_column_names_exist(): void
+    public function test_header_returns_duplicate_names_for_the_import_to_refuse_under_the_file_field(): void
     {
         $path = $this->makeXlsx([
             ['Name', 'Name'],
             ['A', 'B'],
         ]);
 
+        $this->assertSame(['Name', 'Name'], (new XlsxImportReader($path))->header());
+    }
+
+    public function test_the_empty_cells_excel_leaves_at_the_end_of_the_header_are_dropped(): void
+    {
+        $path = $this->makeXlsx([
+            ['Name', 'Email', '', ''],
+            ['Ada', 'ada@example.com', 'x', ''],
+        ]);
+
         $reader = new XlsxImportReader($path);
 
-        try {
-            $reader->header();
-            $this->fail('Expected a LogicException to be thrown.');
-        } catch (LogicException $exception) {
-            $this->assertStringContainsString('duplicate column names', $exception->getMessage());
-            $this->assertStringContainsString('Name', $exception->getMessage());
-        }
+        $this->assertSame(['Name', 'Email'], $reader->header());
+        $this->assertSame([['Name' => 'Ada', 'Email' => 'ada@example.com']], $this->chunks($reader, 10)[0]);
     }
 
     public function test_chunks_right_pads_a_row_with_fewer_cells_than_the_header(): void
@@ -85,7 +97,7 @@ class XlsxImportReaderTest extends TestCase
 
         $reader = new XlsxImportReader($path);
 
-        $chunks = iterator_to_array($reader->chunks(10));
+        $chunks = $this->chunks($reader, 10);
 
         $this->assertCount(1, $chunks);
         $this->assertSame([
@@ -104,7 +116,7 @@ class XlsxImportReaderTest extends TestCase
 
         $reader = new XlsxImportReader($path);
 
-        $chunks = iterator_to_array($reader->chunks(10));
+        $chunks = $this->chunks($reader, 10);
 
         $this->assertCount(1, $chunks);
         $this->assertSame([
@@ -121,7 +133,7 @@ class XlsxImportReaderTest extends TestCase
 
         $reader = new XlsxImportReader($path);
 
-        $chunks = iterator_to_array($reader->chunks(10));
+        $chunks = $this->chunks($reader, 10);
 
         $this->assertCount(0, $chunks);
     }
@@ -138,7 +150,7 @@ class XlsxImportReaderTest extends TestCase
 
         $reader = new XlsxImportReader($path);
 
-        $chunks = iterator_to_array($reader->chunks(2));
+        $chunks = $this->chunks($reader, 2);
 
         $this->assertCount(2, $chunks);
         $this->assertCount(2, $chunks[0]);
@@ -156,7 +168,7 @@ class XlsxImportReaderTest extends TestCase
 
         $reader = new XlsxImportReader($path);
 
-        $chunks = iterator_to_array($reader->chunks(2));
+        $chunks = $this->chunks($reader, 2);
 
         $this->assertCount(2, $chunks);
         $this->assertCount(2, $chunks[0]);
@@ -180,7 +192,78 @@ class XlsxImportReaderTest extends TestCase
 
         $this->assertSame(
             ['Title' => 'Hello', 'Published' => '2026-01-02', 'Updated' => '2026-01-02 13:45:10', 'Duration' => '01:30:00'],
-            iterator_to_array($reader->chunks(10))[0][0],
+            $this->chunks($reader, 10)[0][0],
         );
+    }
+
+    public function test_a_date_in_the_header_is_read_as_its_text(): void
+    {
+        $path = $this->makeXlsx([
+            new Row([Cell::fromValue('Name'), Cell::fromValue(new DateTimeImmutable('2026-01-01'), (new Style)->setFormat('dd/mm/yyyy'))]),
+            ['Ada', 10],
+        ]);
+
+        $this->assertSame(['Name', '2026-01-01'], (new XlsxImportReader($path))->header());
+    }
+
+    public function test_sheets_that_go_on_with_the_same_header_are_read_and_others_end_the_import(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'xlsx-import-').'.xlsx';
+        $this->files[] = $path;
+
+        $writer = new XlsxWriter;
+        $writer->openToFile($path);
+        $writer->addRow(Row::fromValues(['Name']));
+        $writer->addRow(Row::fromValues(['A']));
+        $writer->addNewSheetAndMakeItCurrent();
+        $writer->addRow(Row::fromValues(['Name']));
+        $writer->addRow(Row::fromValues(['B']));
+        $writer->addNewSheetAndMakeItCurrent();
+        $writer->addRow(Row::fromValues(['Notes']));
+        $writer->addRow(Row::fromValues(['not a row']));
+        $writer->close();
+
+        $rows = array_merge(...$this->chunks(new XlsxImportReader($path), 10));
+
+        $this->assertSame([['Name' => 'A'], ['Name' => 'B']], $rows);
+    }
+
+    public function test_rows_are_keyed_by_their_number_in_the_sheet(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'xlsx-import-').'.xlsx';
+        $this->files[] = $path;
+
+        $writer = new XlsxWriter;
+        $writer->openToFile($path);
+        $writer->addRow(Row::fromValues(['Name']));
+        $writer->addRow(Row::fromValues(['ann']));
+        $writer->addRow(Row::fromValues(['bob']));
+        $writer->addNewSheetAndMakeItCurrent();
+        $writer->getCurrentSheet()->setName('More');
+        $writer->addRow(Row::fromValues(['Name']));
+        $writer->addRow(Row::fromValues(['cid']));
+        $writer->close();
+
+        $chunk = iterator_to_array((new XlsxImportReader($path))->chunks(10), false)[0];
+
+        $this->assertSame([2, 3, 'More!2'], array_keys($chunk));
+    }
+
+    public function test_rows_after_blank_rows_keep_their_number_in_the_sheet(): void
+    {
+        $path = $this->makeXlsx([
+            [],
+            ['Name'],
+            ['ann'],
+            [],
+            [],
+            ['bob'],
+        ]);
+
+        $reader = new XlsxImportReader($path);
+        $chunk = iterator_to_array($reader->chunks(10), false)[0];
+
+        $this->assertSame(['Name'], $reader->header());
+        $this->assertSame([3 => ['Name' => 'ann'], 6 => ['Name' => 'bob']], $chunk);
     }
 }

@@ -4,6 +4,7 @@ namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Columns\DateColumn;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 
 class DateColumnTest extends TestCase
@@ -44,12 +45,40 @@ class DateColumnTest extends TestCase
         $this->assertSame('02/01/2024 03:04:05', $column->build(['created_at' => '2024-01-02 03:04:05']));
     }
 
-    public function test_a_carbon_instance_at_start_of_day_uses_the_date_only_format(): void
+    public function test_a_carbon_instance_at_midnight_is_still_a_date_time(): void
     {
         $column = DateColumn::make('created_at');
         $value = Carbon::create(2024, 1, 2, 0, 0, 0);
 
-        $this->assertSame('02/01/2024', $column->build(['created_at' => $value]));
+        $this->assertSame('02/01/2024 00:00:00', $column->build(['created_at' => $value]));
+        $this->assertSame('02/01/2024', DateColumn::make('created_at')->date()->build(['created_at' => $value]));
+    }
+
+    public function test_a_date_time_at_midnight_utc_is_moved_to_the_display_timezone(): void
+    {
+        $column = DateColumn::make('created_at')->timezone('America/Sao_Paulo');
+
+        $this->assertSame('31/12/2025 21:00:00', $column->build(['created_at' => Carbon::create(2026, 1, 1, 0, 0, 0, 'UTC')]));
+    }
+
+    public function test_a_plain_date_string_is_a_date_and_date_time_forces_the_time(): void
+    {
+        $this->assertSame('02/01/2024', DateColumn::make('day')->timezone('America/Sao_Paulo')->build(['day' => '2024-01-02']));
+        $this->assertSame('02/01/2024 00:00:00', DateColumn::make('day')->dateTime()->build(['day' => '2024-01-02']));
+    }
+
+    public function test_the_models_cast_says_whether_the_value_is_a_date_or_a_date_time(): void
+    {
+        $model = new class extends Model
+        {
+            protected $casts = ['born_on' => 'date', 'seen_at' => 'datetime:Y-m-d'];
+        };
+
+        $model->setRawAttributes(['born_on' => '2024-01-02 00:00:00', 'seen_at' => '2024-01-02 00:00:00']);
+
+        $this->assertSame('02/01/2024', DateColumn::make('born_on')->timezone('America/Sao_Paulo')->build($model));
+        $this->assertSame('01/01/2024 21:00:00', DateColumn::make('seen_at')->timezone('America/Sao_Paulo')->build($model));
+        $this->assertSame('2024-01-02', DateColumn::make('born_on')->exportValue($model));
     }
 
     public function test_a_carbon_instance_not_at_start_of_day_uses_the_datetime_format(): void
@@ -95,6 +124,17 @@ class DateColumnTest extends TestCase
         $this->assertSame('2024-01-02', $column->build(['created_at' => '2024-01-02 03:04:05']));
     }
 
+    public function test_format_names_months_and_days_in_the_app_language(): void
+    {
+        $column = DateColumn::make('created_at')->format('d M Y');
+
+        app()->setLocale('pt_BR');
+        $this->assertSame('02 fev 2024', $column->build(['created_at' => '2024-02-02']));
+
+        app()->setLocale('en');
+        $this->assertSame('02 Feb 2024', $column->build(['created_at' => '2024-02-02']));
+    }
+
     public function test_the_default_format_follows_the_app_locale(): void
     {
         $column = DateColumn::make('created_at');
@@ -113,8 +153,8 @@ class DateColumnTest extends TestCase
 
         $column = DateColumn::make('created_at');
 
-        $this->assertSame('02 Jan 2024', $column->build(['created_at' => '2024-01-02']));
-        $this->assertSame('02 Jan 2024, 03:04', $column->build(['created_at' => '2024-01-02 03:04:05']));
+        $this->assertSame('02 jan 2024', $column->build(['created_at' => '2024-01-02']));
+        $this->assertSame('02 jan 2024, 03:04', $column->build(['created_at' => '2024-01-02 03:04:05']));
         $this->assertSame('2024', DateColumn::make('created_at')->format('Y')->build(['created_at' => '2024-01-02']));
     }
 
@@ -147,7 +187,8 @@ class DateColumnTest extends TestCase
         $column = DateColumn::make('created_at')->timezone('America/Sao_Paulo');
 
         $this->assertSame('2024-01-01 22:30:00', $column->exportValue(['created_at' => '2024-01-02 01:30:00']));
-        $this->assertSame('2024-01-02', DateColumn::make('created_at')->exportValue(['created_at' => new \DateTimeImmutable('2024-01-02')]));
+        $this->assertSame('2024-01-02', DateColumn::make('created_at')->date()->exportValue(['created_at' => new \DateTimeImmutable('2024-01-02')]));
+        $this->assertSame('2024-01-02', DateColumn::make('created_at')->exportValue(['created_at' => '2024-01-02']));
     }
 
     public function test_the_export_value_leaves_what_is_not_a_date_to_the_column_defaults(): void
@@ -157,5 +198,19 @@ class DateColumnTest extends TestCase
         $this->assertNull($column->exportValue(['created_at' => null]));
         $this->assertSame('not-a-date', $column->exportValue(['created_at' => 'not-a-date']));
         $this->assertSame('custom', DateColumn::make('created_at')->exportUsing(fn () => 'custom')->exportValue(['created_at' => '2024-01-02']));
+    }
+
+    public function test_a_dotted_name_reads_the_cast_of_the_related_model(): void
+    {
+        $author = new class extends Model
+        {
+            protected $casts = ['born_on' => 'date'];
+        };
+        $author->setRawAttributes(['born_on' => '2024-01-02 00:00:00']);
+
+        $post = new class extends Model {};
+        $post->setRelation('author', $author);
+
+        $this->assertSame('02/01/2024', DateColumn::make('author.born_on')->timezone('America/Sao_Paulo')->build($post));
     }
 }

@@ -125,4 +125,47 @@ class NumberColumnTest extends TestCase
         $this->assertSame('1 234,50', NumberColumn::make('amount')->decimals(2)->build(['amount' => 1234.5]));
         $this->assertStringContainsString('1 234,50', html_entity_decode(NumberColumn::make('amount')->currency('USD')->build(['amount' => 1234.5])));
     }
+
+    public function test_export_turns_a_decimal_string_into_a_number(): void
+    {
+        $column = NumberColumn::make('total');
+
+        $this->assertSame(-12.5, $column->exportValue(['total' => '-12.50']));
+        $this->assertSame(42, $column->exportValue(['total' => '42']));
+        $this->assertSame(0.5, $column->exportValue(['total' => '0.5']));
+        // A leading zero makes it a code (a zip code, "007"), kept as written.
+        $this->assertSame('007', $column->exportValue(['total' => '007']));
+        $this->assertSame('01310', $column->exportValue(['total' => '01310']));
+    }
+
+    public function test_export_keeps_a_string_a_float_cannot_hold_exactly(): void
+    {
+        $column = NumberColumn::make('total');
+
+        $this->assertSame('12345678901234567.89', $column->exportValue(['total' => '12345678901234567.89']));
+        $this->assertSame('99999999999999.999', $column->exportValue(['total' => '99999999999999.999']));
+        $this->assertSame('123456789012345678901', $column->exportValue(['total' => '123456789012345678901']));
+        $this->assertSame('1e999', $column->exportValue(['total' => '1e999']));
+        $this->assertSame('N/A', $column->exportValue(['total' => 'N/A']));
+    }
+
+    public function test_export_leaves_an_exporter_result_alone(): void
+    {
+        $column = NumberColumn::make('total')->exportUsing(fn ($value) => '10.00');
+
+        $this->assertSame('10.00', $column->exportValue(['total' => 3]));
+    }
+
+    public function test_text_from_format_using_or_a_value_that_is_no_number_is_shown_as_it_is(): void
+    {
+        $this->assertSame('R$ 10', NumberColumn::make('total')->formatUsing(fn ($value) => 'R$ '.$value)->build(['total' => 10]));
+        $this->assertSame('N/A', NumberColumn::make('total')->build(['total' => 'N/A']));
+        $this->assertSame('&lt;b&gt;', NumberColumn::make('total')->build(['total' => '<b>']));
+    }
+
+    public function test_an_integer_with_more_digits_than_a_spreadsheet_holds_stays_text(): void
+    {
+        $this->assertSame('123456789012345678', NumberColumn::make('id')->exportValue(['id' => '123456789012345678']));
+        $this->assertSame(123456789012345, NumberColumn::make('id')->exportValue(['id' => '123456789012345']));
+    }
 }

@@ -49,7 +49,8 @@ class InteractsWithDataTablePaginationTest extends TestCase
     {
         Livewire::test(PostsTable::class)
             ->call('pageNamedDataTableBy', 'posts', -5)
-            ->assertSet('page', ['posts' => 1]);
+            ->assertSet('dataTableStates.posts.page', 1)
+            ->assertSet('page', null);
     }
 
     public function test_setting_the_per_page_on_the_default_table_updates_the_property_and_resets_the_page(): void
@@ -60,7 +61,8 @@ class InteractsWithDataTablePaginationTest extends TestCase
         $test->set('dataTableStates.perPage', 30);
 
         $test->assertSet('perPage', 30);
-        $test->assertSet('page', 1);
+        $test->assertSet('dataTableStates.page', 1);
+        $test->assertSet('page', null);
     }
 
     public function test_setting_the_per_page_on_a_named_table_updates_only_that_tables_slice(): void
@@ -71,7 +73,8 @@ class InteractsWithDataTablePaginationTest extends TestCase
         $test->set('dataTableStates.first.perPage', 10);
 
         $test->assertSet('perPage', ['first' => 10]);
-        $test->assertSet('page', ['first' => 1]);
+        $test->assertSet('dataTableStates.first.page', 1);
+        $this->assertEmpty($test->get('page'));
     }
 
     public function test_an_invalid_per_page_value_clears_the_default_table_property(): void
@@ -125,7 +128,9 @@ class InteractsWithDataTablePaginationTest extends TestCase
         $test = Livewire::withQueryParams(['page' => ['first' => 99]])
             ->test(MultiplePostsTable::class);
 
-        $test->assertSet('page', ['first' => 1]);
+        // The first page is what no page in the URL means.
+        $test->assertSet('dataTableStates.first.page', 1);
+        $this->assertEmpty($test->get('page'));
     }
 
     public function test_a_page_number_provided_as_an_array_in_the_url_is_honored_for_the_derived_table_name(): void
@@ -198,5 +203,21 @@ class InteractsWithDataTablePaginationTest extends TestCase
         $this->assertStringContainsString('de 3 · ', $text);
         $this->assertStringContainsString('por página · 40 resultados', $text);
         $this->assertStringNotContainsString('Mostrando', $text);
+    }
+
+    public function test_going_back_to_a_url_without_the_page_or_per_page_puts_the_defaults_back(): void
+    {
+        $this->createPosts(40);
+
+        Livewire::test(PostsTable::class)
+            ->call('pageNamedDataTableBy', 'posts', 2)
+            ->set('dataTableStates.posts.perPage', 30)
+            // What Livewire does on Back: the URL-bound properties get the values the earlier URL had.
+            ->set('perPage', null)
+            ->assertSet('dataTableStates.posts.perPage', 15)
+            ->set('page', ['posts' => 2])
+            ->assertSet('dataTableStates.posts.page', 2)
+            ->set('page', null)
+            ->assertSet('dataTableStates.posts.page', 1);
     }
 }

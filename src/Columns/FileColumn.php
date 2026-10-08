@@ -24,6 +24,8 @@ class FileColumn extends Column
 
     protected string $disk = 'public';
 
+    protected bool $showSize = false;
+
     protected function configure(): static
     {
         return $this->view($this->resolveView());
@@ -36,13 +38,43 @@ class FileColumn extends Column
         return $this;
     }
 
-    public function url(mixed $value): ?string
+    /**
+     * Shows each file's size next to its name. Off by default: it asks the disk for every row on every render,
+     * one request per file on S3.
+     */
+    public function showSize(bool $showSize = true): static
     {
-        if (blank($value)) {
+        $this->showSize = $showSize;
+
+        return $this;
+    }
+
+    public function showsSize(): bool
+    {
+        return $this->showSize;
+    }
+
+    /**
+     * The files of a value: one path, or a list of them (an array cast).
+     *
+     * @return array<int, string>
+     */
+    public function files(mixed $value): array
+    {
+        return array_values(array_filter(
+            is_array($value) ? $value : [$value],
+            static fn (mixed $file): bool => is_string($file) && ! blank($file),
+        ));
+    }
+
+    public function resolveUrl(mixed $value): ?string
+    {
+        if (! is_string($value) || blank($value)) {
             return null;
         }
 
-        if (Str::startsWith($value, ['http://', 'https://', '//'])) {
+        // Schemes are case-insensitive: HTTPS:// is no path on the disk either.
+        if (Str::startsWith(strtolower($value), ['http://', 'https://', '//'])) {
             return $value;
         }
 
@@ -57,16 +89,19 @@ class FileColumn extends Column
 
     public function filename(mixed $value): ?string
     {
-        if (blank($value)) {
+        if (! is_string($value) || blank($value)) {
             return null;
         }
 
         return basename(parse_url($value, PHP_URL_PATH) ?: $value);
     }
 
-    public function size(mixed $value): ?string
+    /**
+     * The file's size, readable ("2 KB"), or null when it isn't a stored file (a URL, nothing, a missing file).
+     */
+    public function fileSize(mixed $value): ?string
     {
-        if (blank($value) || Str::startsWith($value, ['http://', 'https://', '//', 'data:'])) {
+        if (! is_string($value) || blank($value) || Str::startsWith(strtolower($value), ['http://', 'https://', '//', 'data:'])) {
             return null;
         }
 
@@ -77,9 +112,9 @@ class FileColumn extends Column
         }
     }
 
-    public function icon(mixed $value): string
+    public function resolveIcon(mixed $value): string
     {
-        $extension = Str::lower(pathinfo((string) $value, PATHINFO_EXTENSION));
+        $extension = Str::lower(pathinfo(is_string($value) ? $value : '', PATHINFO_EXTENSION));
 
         foreach (static::ICONS_BY_EXTENSION as $type => $extensions) {
             if (in_array($extension, $extensions, true)) {

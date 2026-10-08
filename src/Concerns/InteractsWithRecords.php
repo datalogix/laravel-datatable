@@ -6,6 +6,7 @@ use Datalogix\DataTable\DataTableState;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 trait InteractsWithRecords
 {
@@ -35,17 +36,18 @@ trait InteractsWithRecords
         return $this;
     }
 
+    /**
+     * A key name with its table ("posts.uuid") is read from the row by its attribute ("uuid").
+     */
     public function recordKey(mixed $row): mixed
     {
-        if ($row instanceof Model) {
-            if ($this->recordKeyName !== null) {
-                return data_get($row, $this->recordKeyName);
-            }
-
+        if ($row instanceof Model && $this->recordKeyName === null) {
             return $row->getKey();
         }
 
-        return data_get($row, $this->recordKeyName ?? 'id');
+        $attribute = Str::afterLast($this->recordKeyName ?? 'id', '.');
+
+        return $row instanceof Model ? $row->getAttribute($attribute) : data_get($row, $attribute);
     }
 
     public function resolveRecord(mixed $recordKey): mixed

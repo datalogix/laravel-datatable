@@ -25,8 +25,25 @@ class InteractsWithDataTableStateTest extends TestCase
         $test->assertSet('perPage', 30);
         $test->assertSet('filters', ['slug' => ['a']]);
         // page is forced back to 1 because search/perPage/filters replacements
-        // each reset the (bare) page as part of the same bulk update.
-        $test->assertSet('page', 1);
+        // each reset the (bare) page as part of the same bulk update; the URL drops a first page.
+        $test->assertSet('dataTableStates.page', 1);
+        $test->assertSet('page', null);
+    }
+
+    public function test_replacing_a_named_tables_whole_state_syncs_its_query_string_properties(): void
+    {
+        Livewire::test(PostsTable::class)
+            ->set('dataTableStates.posts', ['sorts' => [], 'page' => 3, 'perPage' => 30, 'search' => 'hello', 'filters' => []])
+            ->assertSet('search', ['posts' => 'hello'])
+            ->assertSet('perPage', ['posts' => 30])
+            ->assertSet('dataTableStates.posts.page', 1);
+    }
+
+    public function test_replacing_the_whole_states_array_syncs_each_named_table_in_it(): void
+    {
+        Livewire::test(PostsTable::class)
+            ->set('dataTableStates', ['posts' => ['sorts' => [], 'page' => 1, 'perPage' => 15, 'search' => 'hello', 'filters' => []]])
+            ->assertSet('search', ['posts' => 'hello']);
     }
 
     public function test_combining_search_sort_page_and_filters_produces_a_single_consistent_resolved_state(): void
@@ -72,10 +89,21 @@ class InteractsWithDataTableStateTest extends TestCase
     {
         Livewire::test(PostsTable::class)
             ->assertSeeHtml('wire:loading.flex.delay.short')
-            ->assertSeeHtml('wire:target="dataTableStates.posts.page,dataTableStates.posts.perPage,sortNamedDataTableBy,pageNamedDataTableBy,resetNamedDataTableFilters,runAction,runBulkAction"');
+            ->assertSeeHtml('wire:target="dataTableStates.posts.page,dataTableStates.posts.perPage"');
 
         Livewire::test(FlatNamePostsTable::class)
-            ->assertSeeHtml('wire:target="dataTableStates.page,dataTableStates.perPage,sortNamedDataTableBy,pageNamedDataTableBy,resetNamedDataTableFilters,runAction,runBulkAction"');
+            ->assertSeeHtml('wire:target="dataTableStates.page,dataTableStates.perPage"');
+    }
+
+    public function test_the_loading_overlay_for_actions_only_reacts_to_its_own_tables_calls(): void
+    {
+        $html = Livewire::test(MultiplePostsTable::class)->html();
+
+        // Each table intercepts the shared methods and keeps only the calls whose first argument is its key.
+        $this->assertSame(2, substr_count($html, '$wire.$intercept('));
+        $this->assertStringContainsString("action.params[0] !== 'firstTable'", $html);
+        $this->assertStringContainsString("action.params[0] !== 'secondTable'", $html);
+        $this->assertStringContainsString('\\u0022runAction\\u0022,\\u0022runBulkAction\\u0022', $html);
     }
 
     public function test_a_non_array_bulk_update_with_no_key_is_a_no_op(): void
@@ -112,6 +140,7 @@ class InteractsWithDataTableStateTest extends TestCase
 
         $test->set('dataTableStates.first.filters.slug', ['a']);
 
-        $test->assertSet('page', ['first' => 1, 'second' => 3]);
+        $test->assertSet('dataTableStates.first.page', 1);
+        $test->assertSet('page', ['second' => 3]);
     }
 }

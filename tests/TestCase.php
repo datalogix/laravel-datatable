@@ -7,6 +7,8 @@ use Datalogix\DataTable\Tests\Support\TallKitFacadeStub;
 use GrahamCampbell\TestBench\AbstractPackageTestCase;
 use Illuminate\Database\Query\Grammars\Grammar;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Testing\TestResponse;
+use Livewire\Features\SupportTesting\Testable;
 use Livewire\LivewireServiceProvider;
 
 abstract class TestCase extends AbstractPackageTestCase
@@ -48,6 +50,14 @@ abstract class TestCase extends AbstractPackageTestCase
         } finally {
             $connection->useDefaultQueryGrammar();
         }
+    }
+
+    /**
+     * The file a Livewire export or download call sent the browser to: it goes to a signed URL that streams it.
+     */
+    protected function followDownload(Testable $test): TestResponse
+    {
+        return $this->get($test->effects['redirect'] ?? $this->fail('The call did not send the browser to a download.'));
     }
 
     protected function getPackageProviders($app): array

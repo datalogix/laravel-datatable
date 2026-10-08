@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Str;
 use LogicException;
+use ReflectionFunction;
 
 trait InteractsWithView
 {
@@ -57,13 +58,30 @@ trait InteractsWithView
             ->toString();
     }
 
+    /**
+     * A closure gets the view's variables: a parameter named after one ($row, $value...) gets that one, any
+     * other the variable in its position ($value, $row, $column for a column), so fn ($v, $r) works too.
+     */
     protected function resolveViewData(array $data): array
     {
-        $extraData = is_callable($this->viewData)
-            ? ($this->viewData)(...$data)
-            : $this->viewData;
+        if (! $this->viewData instanceof Closure) {
+            return array_merge($data, $this->viewData);
+        }
 
-        return array_merge($data, $extraData);
+        $values = array_values($data);
+        $arguments = [];
+
+        foreach ((new ReflectionFunction($this->viewData))->getParameters() as $position => $parameter) {
+            if ($parameter->isVariadic()) {
+                array_push($arguments, ...array_slice($values, $position));
+
+                break;
+            }
+
+            $arguments[] = array_key_exists($parameter->getName(), $data) ? $data[$parameter->getName()] : ($values[$position] ?? null);
+        }
+
+        return array_merge($data, ($this->viewData)(...$arguments));
     }
 
     protected function makeView(array $data): View
