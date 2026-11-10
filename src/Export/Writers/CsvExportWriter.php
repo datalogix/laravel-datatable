@@ -37,7 +37,7 @@ class CsvExportWriter implements ExportWriter
 
     public function open(): void
     {
-        LocalPath::ensureDirectoryExists($this->destination);
+        LocalPath::ensureParentDirectoryExists($this->destination);
 
         // Opened here rather than by the Writer, which has no way to write a BOM into a stream it owns.
         $this->stream = fopen($this->destination, 'w+');

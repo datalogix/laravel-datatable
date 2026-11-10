@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Export\Writers;
 
 use Datalogix\DataTable\Support\LocalPath;
+use Datalogix\DataTable\Support\OpenSpoutOptions;
 use Datalogix\DataTable\Support\OptionalDependency;
 use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Cell\StringCell;
@@ -48,13 +49,10 @@ class XlsxExportWriter implements ExportWriter
 
     public function open(): void
     {
-        LocalPath::ensureDirectoryExists($this->destination);
+        LocalPath::ensureParentDirectoryExists($this->destination);
 
         // A sheet that fills up is followed by a new one here, with the header again, not by openspout on its own.
-        $options = new Options;
-        $options->SHOULD_CREATE_NEW_SHEETS_AUTOMATICALLY = false;
-
-        $this->writer = new XlsxWriter($options);
+        $this->writer = new XlsxWriter(OpenSpoutOptions::make(Options::class, ['SHOULD_CREATE_NEW_SHEETS_AUTOMATICALLY' => false]));
         $this->writer->openToFile($this->destination);
         $this->sheetRows = 0;
     }

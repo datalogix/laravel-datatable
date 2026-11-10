@@ -5,43 +5,46 @@ namespace Datalogix\DataTable\Tests\Unit;
 use Datalogix\DataTable\Support\LocalPath;
 use Datalogix\DataTable\Tests\Support\OverrideFlags;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
+use RuntimeException;
 
 class LocalPathTest extends TestCase
 {
-    public function test_ensure_directory_exists_is_a_no_op_for_a_generic_stream_wrapper_path(): void
+    public function test_ensure_parent_directory_exists_is_a_no_op_for_a_generic_stream_wrapper_path(): void
     {
         // s3:// is a stream-wrapper scheme other than file://, so this must
         // not attempt to touch the real local filesystem at all (no exception,
         // and no "bucket" directory materializes on the real disk).
-        LocalPath::ensureDirectoryExists('s3://bucket/nested/key.csv');
+        LocalPath::ensureParentDirectoryExists('s3://bucket/nested/key.csv');
 
         $this->assertDirectoryDoesNotExist(sys_get_temp_dir().'/bucket');
     }
 
-    public function test_ensure_directory_exists_still_processes_a_file_stream_wrapper_path(): void
+    public function test_ensure_parent_directory_exists_still_processes_a_file_stream_wrapper_path(): void
     {
         $root = sys_get_temp_dir().'/local-path-test-'.uniqid();
         $nestedFile = $root.'/nested/dir/file.csv';
 
         $this->assertDirectoryDoesNotExist($root.'/nested/dir');
 
-        LocalPath::ensureDirectoryExists('file://'.$nestedFile);
+        LocalPath::ensureParentDirectoryExists('file://'.$nestedFile);
 
         $this->assertDirectoryExists($root.'/nested/dir');
 
         File::deleteDirectory($root);
     }
 
-    public function test_ensure_directory_exists_creates_the_destination_directory_for_a_plain_local_path(): void
+    public function test_ensure_parent_directory_exists_creates_the_destination_directory_for_a_plain_local_path(): void
     {
         $root = sys_get_temp_dir().'/local-path-test-'.uniqid();
         $nestedFile = $root.'/nested/dir/file.csv';
 
         $this->assertDirectoryDoesNotExist($root.'/nested/dir');
 
-        LocalPath::ensureDirectoryExists($nestedFile);
+        LocalPath::ensureParentDirectoryExists($nestedFile);
 
         $this->assertDirectoryExists($root.'/nested/dir');
 
@@ -100,6 +103,87 @@ class LocalPathTest extends TestCase
         $this->assertSame($content, file_get_contents($localPath));
 
         @unlink($localPath);
+    }
+
+    public function test_materialize_fails_instead_of_importing_an_empty_file_when_the_remote_disk_gives_no_stream(): void
+    {
+        config(['filesystems.disks.unreadable.driver' => 's3']);
+        $disk = Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('readStream')->andReturnNull();
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The file [datatable-imports/x.csv] on the [unreadable] disk could not be read.');
+
+        LocalPath::materialize($disk, 'unreadable', 'datatable-imports/x.csv');
+    }
+
+    public function test_materialize_removes_its_temporary_file_when_the_copy_fails(): void
+    {
+        config(['filesystems.disks.broken.driver' => 's3']);
+
+        // A remote stream that breaks off midway, like a connection reset.
+        $wrapper = new class
+        {
+            public mixed $context;
+
+            public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool
+            {
+                return true;
+            }
+
+            public function stream_read(int $count): string
+            {
+                throw new RuntimeException('Connection reset.');
+            }
+
+            public function stream_eof(): bool
+            {
+                return false;
+            }
+
+            public function stream_stat(): array
+            {
+                return [];
+            }
+        };
+
+        stream_wrapper_register('broken-read', $wrapper::class);
+
+        try {
+            $disk = Mockery::mock(Filesystem::class);
+            $disk->shouldReceive('readStream')->andReturn(fopen('broken-read://source.csv', 'r'));
+
+            $before = glob(sys_get_temp_dir().'/datatable-*') ?: [];
+
+            try {
+                LocalPath::materialize($disk, 'broken', 'datatable-imports/source.csv');
+                $this->fail('The failed copy should have been rethrown.');
+            } catch (RuntimeException $exception) {
+                $this->assertSame('Connection reset.', $exception->getMessage());
+            }
+
+            $this->assertSame($before, glob(sys_get_temp_dir().'/datatable-*') ?: []);
+        } finally {
+            stream_wrapper_unregister('broken-read');
+        }
+    }
+
+    public function test_persist_fails_instead_of_finishing_without_a_file_when_the_remote_disk_refuses_the_write(): void
+    {
+        config(['filesystems.disks.unwritable.driver' => 's3']);
+        $disk = Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('put')->andReturnFalse();
+
+        $localFile = tempnam(sys_get_temp_dir(), 'local-path-persist-');
+
+        try {
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage('The file [datatable-exports/x.csv] could not be written to the [unwritable] disk.');
+
+            LocalPath::persist($disk, 'unwritable', 'datatable-exports/x.csv', $localFile);
+        } finally {
+            @unlink($localFile);
+        }
     }
 
     public function test_persist_is_a_no_op_for_a_local_disk(): void

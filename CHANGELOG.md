@@ -53,4 +53,8 @@ First release.
 - Fast upserts write what the model would (`$fillable`/`$guarded`, casts, mutators), never update a record through another unique index, and refuse a partial unique index; a blank upsert key is always a new record; a record hidden by a scope is reported as "outside of this data table". A throwing `castUsing()` fails its row only; values `fillUsing()` changes are forced too. XLSX rows are numbered by their line in the sheet, blank ones included. An interrupted download can be retried.
 - The CSV the package exports (`;`, BOM) is accepted back on import, its translated headers are matched automatically, its decimal commas are read back, and a date-time exported in the display timezone is imported back in it. XLSX cells come in as text, like a CSV's. Upsert keys are looked up as the model stores them; expression indexes never back a fast upsert. Download URLs keep the app's subdirectory.
 
+### Internals
+
+- `Support\QueueSetup` holds the job timeouts' defaults and the queue setup warnings; `DataTableStatusStore::lastHeartbeat()` is protected. `CsvDialect::decimalPoint()` is now `normalizeDecimal()`, the old name a deprecated alias; `LocalPath::ensureDirectoryExists()` is now `ensureParentDirectoryExists()`.
+
 [0.1.0]: https://github.com/datalogix/laravel-datatable/releases/tag/v0.1.0

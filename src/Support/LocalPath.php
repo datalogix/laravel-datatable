@@ -4,10 +4,24 @@ namespace Datalogix\DataTable\Support;
 
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\File;
+use RuntimeException;
+use Throwable;
 
 class LocalPath
 {
-    public static function ensureDirectoryExists(string $path): void
+    /**
+     * Temporary files not released yet, removed at shutdown if a fatal error skipped the caller's cleanup.
+     *
+     * @var array<string, true>
+     */
+    protected static array $temporaryFiles = [];
+
+    protected static bool $cleanupRegistered = false;
+
+    /**
+     * Creates the directory $path (a file) goes in. A stream wrapper's path (s3://) has none to create.
+     */
+    public static function ensureParentDirectoryExists(string $path): void
     {
         if (str_contains($path, '://') && ! str_starts_with($path, 'file://')) {
             return;
@@ -20,15 +34,6 @@ class LocalPath
     {
         return (config("filesystems.disks.{$disk}.driver") ?? 'local') === 'local';
     }
-
-    /**
-     * Temporary files not released yet, removed at shutdown if a fatal error skipped the caller's cleanup.
-     *
-     * @var array<string, true>
-     */
-    protected static array $temporaryFiles = [];
-
-    protected static bool $cleanupRegistered = false;
 
     /**
      * Guard against a leaked temporary file if an uncatchable fatal error happens between creating it and the
@@ -65,37 +70,57 @@ class LocalPath
         }
     }
 
+    /**
+     * A disk that doesn't throw (Laravel's default) gives no stream for a file it can't read: an error here, not
+     * an empty file to import.
+     */
     public static function materialize(Filesystem $storage, string $disk, string $path): string
     {
-        if (self::isLocalDisk($disk)) {
+        if (static::isLocalDisk($disk)) {
             return $storage->path($path);
         }
 
-        $local = tempnam(sys_get_temp_dir(), 'datatable-');
-        self::registerTemporaryFileCleanup($local);
-
         $stream = $storage->readStream($path);
 
-        file_put_contents($local, $stream);
+        if (! is_resource($stream)) {
+            throw new RuntimeException("The file [{$path}] on the [{$disk}] disk could not be read.");
+        }
 
-        if (is_resource($stream)) {
+        $local = tempnam(sys_get_temp_dir(), 'datatable-');
+        static::registerTemporaryFileCleanup($local);
+
+        try {
+            file_put_contents($local, $stream);
+        } catch (Throwable $exception) {
+            static::releaseTemporaryFile($local);
+
+            throw $exception;
+        } finally {
             fclose($stream);
         }
 
         return $local;
     }
 
+    /**
+     * Like materialize(), a write the disk refused is an error: not a finished export with no file behind it.
+     */
     public static function persist(Filesystem $storage, string $disk, string $destinationPath, string $localPath): void
     {
-        if (self::isLocalDisk($disk)) {
+        if (static::isLocalDisk($disk)) {
             return;
         }
 
-        $stream = fopen($localPath, 'r');
-        $storage->put($destinationPath, $stream);
+        $stream = @fopen($localPath, 'r');
 
-        if (is_resource($stream)) {
-            fclose($stream);
+        try {
+            if ($stream === false || $storage->put($destinationPath, $stream) === false) {
+                throw new RuntimeException("The file [{$destinationPath}] could not be written to the [{$disk}] disk.");
+            }
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
         }
     }
 }
