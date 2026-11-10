@@ -2,13 +2,14 @@
 
 namespace Datalogix\DataTable\Support;
 
+use Closure;
+use DateTimeInterface;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
 class DataTableStatusStore
@@ -27,13 +28,13 @@ class DataTableStatusStore
     {
         // Run in the request itself, nothing waits on a worker: no queue setup to warn about.
         if ($queued) {
-            self::warnIfTheWorkerCantShareIt($type);
+            QueueSetup::warnAboutUnsharedSetup($type);
         }
 
-        $ttl = self::queuedTtl($type);
+        $ttl = static::queuedTtl($type);
 
-        self::put($type, $id, ['status' => 'processing'], $ttl);
-        self::store($type)->put(self::key($id).':owner', self::currentOwner() ?? 'anyone', now()->addSeconds($ttl));
+        static::put($type, $id, ['status' => 'processing'], $ttl);
+        static::store($type)->put(static::key($id).':owner', static::currentOwner() ?? 'anyone', now()->addSeconds($ttl));
     }
 
     /**
@@ -42,10 +43,8 @@ class DataTableStatusStore
      */
     public static function currentOwner(): ?string
     {
-        $guard = Auth::getDefaultDriver();
-
-        if (($user = Auth::guard($guard)->id()) !== null) {
-            return "user:{$guard}:{$user}";
+        if (($user = AuthContext::capture()) !== null) {
+            return "user:{$user['guard']}:{$user['id']}";
         }
 
         return app()->bound('session') && app('session')->isStarted() ? 'session:'.hash('sha256', app('session')->getId()) : null;
@@ -58,10 +57,10 @@ class DataTableStatusStore
      */
     public static function isOwnedByCurrentOwner(string $type, string $id): bool
     {
-        $owner = self::store($type)->get(self::key($id).':owner');
+        $owner = static::store($type)->get(static::key($id).':owner');
 
         if (! is_string($owner) || ! str_starts_with($owner, 'user:')) {
-            return $owner === 'anyone' || ($owner !== null && $owner === self::currentOwner());
+            return $owner === 'anyone' || ($owner !== null && $owner === static::currentOwner());
         }
 
         [, $guard, $user] = explode(':', $owner, 3);
@@ -76,23 +75,23 @@ class DataTableStatusStore
     /**
      * Whether a job still marked as processing was left by a worker that died, asked when the queue hands the job
      * out again, retry_after after it handed it out. A run can't outlive its $timeout, which the worker enforces
-     * with pcntl: with retry_after above it (as warnIfTheWorkerCantShareIt() asks), the first run is over by then,
+     * with pcntl: with retry_after above it (as QueueSetup::warnAboutUnsharedSetup() asks), the first run is over by then,
      * whatever its last heartbeat. Otherwise it may still be at work, and only one that hasn't said it was alive
      * for retry_after is taken for dead.
      */
     public static function looksAbandoned(string $type, string $id, ?string $connection, ?int $timeout = null): bool
     {
-        if ((self::get($type, $id)['status'] ?? null) !== 'processing') {
+        if ((static::get($type, $id)['status'] ?? null) !== 'processing') {
             return false;
         }
 
-        $retryAfter = (int) (config('queue.connections.'.($connection ?? config('queue.default')).'.retry_after') ?? 90);
+        $retryAfter = QueueSetup::retryAfter($connection);
 
         if ($timeout !== null && $timeout > 0 && $retryAfter > $timeout && extension_loaded('pcntl')) {
             return true;
         }
 
-        $heartbeat = self::lastHeartbeat($type, $id);
+        $heartbeat = static::lastHeartbeat($type, $id);
 
         return $heartbeat === null || now()->getTimestamp() - $heartbeat >= $retryAfter;
     }
@@ -100,38 +99,14 @@ class DataTableStatusStore
     /**
      * When the job last said it was alive (see update()), as a timestamp; null when it never did.
      */
-    public static function lastHeartbeat(string $type, string $id): ?int
+    protected static function lastHeartbeat(string $type, string $id): ?int
     {
-        return self::store($type)->get(self::key($id).':heartbeat');
+        return static::store($type)->get(static::key($id).':heartbeat');
     }
 
     protected static function queuedTtl(string $type): int
     {
-        return max((int) config("datatable.{$type}.job_status.queued_ttl", 86400), self::ttl($type));
-    }
-
-    /**
-     * The job writes its status from the queue worker, another process: an "array" cache lives and dies
-     * with each process, so the page would wait for a status that never arrives.
-     */
-    protected static function warnIfTheWorkerCantShareIt(string $type): void
-    {
-        $store = config("datatable.{$type}.job_status.cache_store") ?? config('cache.default');
-        $connection = config("datatable.{$type}.queue.connection") ?? config('queue.default');
-
-        $driver = config("queue.connections.{$connection}.driver");
-
-        if (config("cache.stores.{$store}.driver") === 'array' && $driver !== 'sync') {
-            Log::warning("The DataTable {$type} status is kept in the [{$store}] cache store, which uses the array driver: the queued job runs in another process and its status will never reach the page. Set datatable.{$type}.job_status.cache_store to a shared store (redis, database, file...).");
-        }
-
-        // A job still running when retry_after runs out is handed to another worker as well.
-        $timeout = (int) config("datatable.{$type}.queue.timeout", $type === 'import' ? 900 : 600);
-        $retryAfter = config("queue.connections.{$connection}.retry_after");
-
-        if ($driver !== 'sync' && $retryAfter !== null && (int) $retryAfter <= $timeout) {
-            Log::warning("The DataTable {$type} job may run for up to {$timeout} seconds (datatable.{$type}.queue.timeout), but the [{$connection}] queue connection hands a job to another worker after {$retryAfter} seconds (retry_after): set retry_after above the timeout, or lower the timeout.");
-        }
+        return max((int) config("datatable.{$type}.job_status.queued_ttl", 86400), static::ttl($type));
     }
 
     /**
@@ -143,16 +118,16 @@ class DataTableStatusStore
      */
     public static function update(string $type, string $id, array $data, ?int $aliveFor = null): bool
     {
-        $ttl = self::ttl($type) + max(0, (int) $aliveFor);
+        $ttl = static::ttl($type) + max(0, (int) $aliveFor);
 
-        if (! self::putUnlessCancelled($type, $id, ['status' => 'processing', ...$data], $ttl)) {
+        if (! static::putUnlessCancelled($type, $id, ['status' => 'processing', ...$data], $ttl)) {
             return false;
         }
 
-        $expiresAt = now()->addSeconds(max(self::queuedTtl($type), $ttl));
+        $expiresAt = now()->addSeconds(max(static::queuedTtl($type), $ttl));
 
-        self::store($type)->put(self::key($id).':heartbeat', now()->getTimestamp() + max(0, (int) $aliveFor), $expiresAt);
-        self::keepOwner($type, $id, $expiresAt);
+        static::store($type)->put(static::key($id).':heartbeat', now()->getTimestamp() + max(0, (int) $aliveFor), $expiresAt);
+        static::keepOwner($type, $id, $expiresAt);
 
         return true;
     }
@@ -162,11 +137,11 @@ class DataTableStatusStore
      */
     public static function finish(string $type, string $id, array $data): bool
     {
-        if (! self::putUnlessCancelled($type, $id, ['status' => 'finished', ...$data])) {
+        if (! static::putUnlessCancelled($type, $id, ['status' => 'finished', ...$data])) {
             return false;
         }
 
-        self::keepOwner($type, $id, now()->addSeconds(self::ttl($type)));
+        static::keepOwner($type, $id, now()->addSeconds(static::ttl($type)));
 
         return true;
     }
@@ -174,13 +149,13 @@ class DataTableStatusStore
     /**
      * The owner lives as long as the status it guards: a status kept alive by the job must not outlive it.
      */
-    protected static function keepOwner(string $type, string $id, \DateTimeInterface $expiresAt): void
+    protected static function keepOwner(string $type, string $id, DateTimeInterface $expiresAt): void
     {
-        $store = self::store($type);
-        $owner = $store->get(self::key($id).':owner');
+        $store = static::store($type);
+        $owner = $store->get(static::key($id).':owner');
 
         if ($owner !== null) {
-            $store->put(self::key($id).':owner', $owner, $expiresAt);
+            $store->put(static::key($id).':owner', $owner, $expiresAt);
         }
     }
 
@@ -189,7 +164,7 @@ class DataTableStatusStore
      */
     public static function fail(string $type, string $id, ?array $message = null): void
     {
-        self::putUnlessCancelled($type, $id, array_filter(['status' => 'failed', 'message' => $message]));
+        static::putUnlessCancelled($type, $id, array_filter(['status' => 'failed', 'message' => $message]));
     }
 
     /**
@@ -199,23 +174,23 @@ class DataTableStatusStore
      */
     protected static function putUnlessCancelled(string $type, string $id, array $data, ?int $ttl = null): bool
     {
-        $written = self::exclusively($type, $id, static function () use ($type, $id, $data, $ttl): bool {
-            if (self::isStopped($type, $id)) {
+        $written = static::exclusively($type, $id, static function () use ($type, $id, $data, $ttl): bool {
+            if (static::isStopped($type, $id)) {
                 return false;
             }
 
-            self::put($type, $id, $data, $ttl);
+            static::put($type, $id, $data, $ttl);
 
             return true;
         });
 
         // Not had in time: written all the same rather than holding the job up, but never over a cancel.
         if ($written === null) {
-            if (self::isStopped($type, $id)) {
+            if (static::isStopped($type, $id)) {
                 return false;
             }
 
-            self::put($type, $id, $data, $ttl);
+            static::put($type, $id, $data, $ttl);
 
             return true;
         }
@@ -224,13 +199,18 @@ class DataTableStatusStore
     }
 
     /**
-     * The failure message of a status, in the current locale, or $default when it has none.
+     * Cancelled or failed: no write of the job's may land on it any more.
      */
     protected static function isStopped(string $type, string $id): bool
     {
-        return in_array(self::get($type, $id)['status'] ?? null, ['cancelled', 'failed'], true);
+        return in_array(static::get($type, $id)['status'] ?? null, ['cancelled', 'failed'], true);
     }
 
+    /**
+     * The failure message of a status, in the current locale, or $default when it has none.
+     *
+     * @param  array<string, mixed>|null  $status
+     */
     public static function failureMessage(?array $status, string $default): string
     {
         [$message, $replace] = $status['message'] ?? [$default, []];
@@ -246,27 +226,32 @@ class DataTableStatusStore
     {
         $cancel = static function () use ($type, $id): bool {
             // Kept as long as a queued job's status: one still waiting must find it when it starts.
-            if ((self::get($type, $id)['status'] ?? null) === 'processing') {
-                self::put($type, $id, ['status' => 'cancelled'], self::queuedTtl($type));
+            if ((static::get($type, $id)['status'] ?? null) === 'processing') {
+                static::put($type, $id, ['status' => 'cancelled'], static::queuedTtl($type));
             }
 
             return true;
         };
 
         // A lock not had in time is no reason to drop the user's cancel: it goes in without it.
-        if (self::exclusively($type, $id, $cancel) === null) {
+        if (static::exclusively($type, $id, $cancel) === null) {
             $cancel();
         }
     }
 
     public static function isCancelled(string $type, string $id): bool
     {
-        return (self::get($type, $id)['status'] ?? null) === 'cancelled';
+        return (static::get($type, $id)['status'] ?? null) === 'cancelled';
     }
 
+    /**
+     * The status and what the job wrote with it (processed, path, created...).
+     *
+     * @return array{status: 'processing'|'finished'|'failed'|'cancelled', message?: array{0: string, 1: array<string, string>}, ...}|null
+     */
     public static function get(string $type, string $id): ?array
     {
-        return self::store($type)->get(self::key($id));
+        return static::store($type)->get(static::key($id));
     }
 
     /**
@@ -276,15 +261,15 @@ class DataTableStatusStore
      */
     public static function claim(string $type, string $id): ?array
     {
-        return self::exclusively($type, $id, function () use ($type, $id): ?array {
-            $data = self::get($type, $id);
+        return static::exclusively($type, $id, static function () use ($type, $id): ?array {
+            $data = static::get($type, $id);
 
-            if (! $data || ($data['status'] ?? null) !== 'finished') {
+            if ($data === null || $data['status'] !== 'finished') {
                 return null;
             }
 
             // The owner stays until it expires: a second try is told the file is gone, not that it isn't theirs.
-            self::store($type)->forget(self::key($id));
+            static::store($type)->forget(static::key($id));
 
             return $data;
         });
@@ -295,7 +280,7 @@ class DataTableStatusStore
      */
     public static function unclaim(string $type, string $id, array $status): void
     {
-        self::put($type, $id, $status);
+        static::put($type, $id, $status);
     }
 
     /**
@@ -305,14 +290,14 @@ class DataTableStatusStore
      */
     public static function claimErrorReport(string $id): ?array
     {
-        return self::exclusively('import', $id, static function () use ($id): ?array {
-            $status = self::get('import', $id);
+        return static::exclusively('import', $id, static function () use ($id): ?array {
+            $status = static::get('import', $id);
 
             if (empty($status['errorReportPath'])) {
                 return null;
             }
 
-            self::put('import', $id, ['status' => 'finished', ...Arr::except($status, ['status', 'errorReportPath', 'errorReportDisk'])]);
+            static::put('import', $id, ['status' => 'finished', ...Arr::except($status, ['status', 'errorReportPath', 'errorReportDisk'])]);
 
             return $status;
         });
@@ -324,19 +309,19 @@ class DataTableStatusStore
      *
      * @template T
      *
-     * @param  \Closure(): T  $callback
+     * @param  Closure(): T  $callback
      * @return T|null
      */
-    public static function exclusively(string $type, string $id, \Closure $callback): mixed
+    public static function exclusively(string $type, string $id, Closure $callback): mixed
     {
-        $store = self::store($type)->getStore();
+        $store = static::store($type)->getStore();
 
         if (! $store instanceof LockProvider) {
             return $callback();
         }
 
         try {
-            return $store->lock(self::key($id).':lock', 10)->block(self::$lockWaitSeconds, $callback);
+            return $store->lock(static::key($id).':lock', 10)->block(static::$lockWaitSeconds, $callback);
         } catch (LockTimeoutException) {
             return null;
         }
@@ -344,16 +329,16 @@ class DataTableStatusStore
 
     public static function forget(string $type, string $id): void
     {
-        $store = self::store($type);
+        $store = static::store($type);
 
-        $store->forget(self::key($id));
-        $store->forget(self::key($id).':owner');
-        $store->forget(self::key($id).':heartbeat');
+        $store->forget(static::key($id));
+        $store->forget(static::key($id).':owner');
+        $store->forget(static::key($id).':heartbeat');
     }
 
     protected static function put(string $type, string $id, array $data, ?int $ttl = null): void
     {
-        self::store($type)->put(self::key($id), $data, now()->addSeconds($ttl ?? self::ttl($type)));
+        static::store($type)->put(static::key($id), $data, now()->addSeconds($ttl ?? static::ttl($type)));
     }
 
     protected static function ttl(string $type): int

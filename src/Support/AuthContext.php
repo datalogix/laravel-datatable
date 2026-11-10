@@ -26,6 +26,8 @@ class AuthContext
     /**
      * Runs $callback as the captured user, then puts the guard back the way it was: a queue worker is a
      * long-lived process, so the user must not leak into whatever job it runs next.
+     *
+     * @param  array{guard: string, id: mixed}|null  $context  What capture() gave.
      */
     public static function actingAs(?array $context, Closure $callback): mixed
     {
@@ -33,8 +35,10 @@ class AuthContext
             return $callback();
         }
 
-        $user = Auth::createUserProvider(config("auth.guards.{$context['guard']}.provider"))
-            ?->retrieveById($context['id']);
+        $provider = Auth::createUserProvider(config("auth.guards.{$context['guard']}.provider"))
+            ?? throw new RuntimeException("The [{$context['guard']}] guard has no user provider to find who started this job.");
+
+        $user = $provider->retrieveById($context['id']);
 
         if ($user === null) {
             throw new RuntimeException('The user who started this job no longer exists.');
@@ -50,7 +54,15 @@ class AuthContext
         try {
             return $callback();
         } finally {
-            $previousUser ? $guard->setUser($previousUser) : $guard->forgetUser();
+            if ($previousUser !== null) {
+                $guard->setUser($previousUser);
+            } elseif (method_exists($guard, 'forgetUser')) {
+                $guard->forgetUser();
+            } else {
+                // A guard that can't log out (only the Guard contract) is dropped: the next job gets a fresh one.
+                Auth::forgetGuards();
+            }
+
             Auth::shouldUse($previousDriver);
         }
     }

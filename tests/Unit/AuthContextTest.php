@@ -4,6 +4,8 @@ namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Support\AuthContext;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Contracts\Auth\Guard;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
@@ -112,5 +114,68 @@ class AuthContextTest extends TestCase
         $this->expectExceptionMessage('The user who started this job no longer exists.');
 
         AuthContext::actingAs(['guard' => 'web', 'id' => 999], fn () => null);
+    }
+
+    public function test_acting_as_fails_when_the_guard_has_no_user_provider(): void
+    {
+        config(['auth.guards.orphan' => ['driver' => 'session', 'provider' => 'missing']]);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('The [orphan] guard has no user provider to find who started this job.');
+
+        AuthContext::actingAs(['guard' => 'orphan', 'id' => 1], fn () => null);
+    }
+
+    public function test_acting_as_logs_the_user_out_of_a_guard_without_forget_user(): void
+    {
+        $user = $this->createUser('Ada');
+
+        Auth::extend('bare', fn () => new class implements Guard
+        {
+            public ?Authenticatable $current = null;
+
+            public function check()
+            {
+                return $this->current !== null;
+            }
+
+            public function guest()
+            {
+                return $this->current === null;
+            }
+
+            public function user()
+            {
+                return $this->current;
+            }
+
+            public function id()
+            {
+                return $this->current?->getAuthIdentifier();
+            }
+
+            public function validate(array $credentials = [])
+            {
+                return false;
+            }
+
+            public function hasUser()
+            {
+                return $this->current !== null;
+            }
+
+            public function setUser(Authenticatable $user)
+            {
+                $this->current = $user;
+
+                return $this;
+            }
+        });
+        config(['auth.guards.bare' => ['driver' => 'bare', 'provider' => 'users']]);
+
+        $seen = AuthContext::actingAs(['guard' => 'bare', 'id' => $user->id], fn () => auth()->user()?->name);
+
+        $this->assertSame('Ada', $seen);
+        $this->assertFalse(Auth::guard('bare')->hasUser());
     }
 }

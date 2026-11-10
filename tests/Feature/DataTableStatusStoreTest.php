@@ -3,8 +3,10 @@
 namespace Datalogix\DataTable\Tests\Feature;
 
 use Datalogix\DataTable\Support\DataTableStatusStore;
+use Datalogix\DataTable\Support\QueueSetup;
 use Datalogix\DataTable\Tests\Fixtures\NonLockingCacheStore;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
@@ -134,7 +136,7 @@ class DataTableStatusStoreTest extends TestCase
             'cache.stores.memory' => ['driver' => 'array'],
             'datatable.export.job_status.cache_store' => 'memory',
             'queue.default' => 'database',
-            'queue.connections.database' => ['driver' => 'database'],
+            'queue.connections.database' => ['driver' => 'database', 'retry_after' => 1000],
         ]);
 
         Log::spy();
@@ -166,7 +168,7 @@ class DataTableStatusStoreTest extends TestCase
             'cache.stores.shared' => ['driver' => 'file', 'path' => storage_path('framework/cache/data')],
             'datatable.export.job_status.cache_store' => 'shared',
             'queue.default' => 'database',
-            'queue.connections.database' => ['driver' => 'database'],
+            'queue.connections.database' => ['driver' => 'database', 'retry_after' => 1000],
         ]);
 
         Log::spy();
@@ -174,6 +176,23 @@ class DataTableStatusStoreTest extends TestCase
         DataTableStatusStore::start('export', 'some-id');
 
         Log::shouldNotHaveReceived('warning');
+    }
+
+    public function test_a_queue_connection_without_retry_after_is_warned_about_with_the_connector_default(): void
+    {
+        config([
+            'cache.stores.shared' => ['driver' => 'file', 'path' => storage_path('framework/cache/data')],
+            'datatable.export.job_status.cache_store' => 'shared',
+            'queue.default' => 'redis',
+            'queue.connections.redis' => ['driver' => 'redis'],
+        ]);
+
+        Log::spy();
+
+        DataTableStatusStore::start('export', 'some-id');
+
+        $this->assertSame(60, QueueSetup::retryAfter(null));
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message) => str_contains($message, 'after 60 seconds (retry_after)'));
     }
 
     public function test_a_status_put_back_after_a_download_cut_short_can_be_claimed_again(): void
@@ -241,5 +260,46 @@ class DataTableStatusStoreTest extends TestCase
         $this->assertFalse(DataTableStatusStore::update('export', 'export-failed', ['processed' => 10]));
         $this->assertFalse(DataTableStatusStore::finish('export', 'export-failed', ['path' => 'x.csv']));
         $this->assertSame('failed', DataTableStatusStore::get('export', 'export-failed')['status']);
+    }
+
+    public function test_a_job_that_says_how_long_it_will_be_silent_is_not_taken_for_dead_meanwhile(): void
+    {
+        config(['queue.connections.database.retry_after' => 90, 'datatable.import.job_status.ttl' => 200]);
+        Carbon::setTestNow(Carbon::create(2026, 10, 20, 10, 0, 0));
+
+        try {
+            DataTableStatusStore::start('import', 'atomic', queued: false);
+            DataTableStatusStore::update('import', 'atomic', ['processed' => 0], aliveFor: 900);
+
+            // Past retry_after and past the status ttl, but still inside what it said: alive, its status kept.
+            Carbon::setTestNow(now()->addSeconds(600));
+
+            $this->assertSame('processing', DataTableStatusStore::get('import', 'atomic')['status']);
+            $this->assertFalse(DataTableStatusStore::looksAbandoned('import', 'atomic', 'database'));
+
+            // Silent past what it said, and retry_after more: dead.
+            Carbon::setTestNow(now()->addSeconds(400));
+
+            $this->assertTrue(DataTableStatusStore::looksAbandoned('import', 'atomic', 'database'));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_an_error_report_is_handed_out_once_and_the_import_stays_finished(): void
+    {
+        DataTableStatusStore::finish('import', 'with-report', [
+            'created' => 1,
+            'errorCount' => 1,
+            'errorReportPath' => 'datatable-imports/with-report-errors.csv',
+            'errorReportDisk' => 'local',
+        ]);
+
+        $claimed = DataTableStatusStore::claimErrorReport('with-report');
+
+        $this->assertSame('datatable-imports/with-report-errors.csv', $claimed['errorReportPath']);
+        $this->assertSame('local', $claimed['errorReportDisk']);
+        $this->assertNull(DataTableStatusStore::claimErrorReport('with-report'));
+        $this->assertSame(['status' => 'finished', 'created' => 1, 'errorCount' => 1], DataTableStatusStore::get('import', 'with-report'));
     }
 }
