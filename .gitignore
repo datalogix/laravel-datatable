@@ -3,6 +3,7 @@
 .DS_Store
 Thumbs.db
 
+/.claude/
 /.codex/
 /.cursor/
 /.fleet/
@@ -11,17 +12,18 @@ Thumbs.db
 /.vscode/
 /.zed/
 
+/.env
+/.php-cs-fixer.cache
 /.phpunit.cache/
 /.phpunit.result.cache
 
-/vendor/
+/build/
+/coverage/
 /node_modules/
+/vendor/
 
 /composer.lock
 /composer.phar
 /clover.xml
 
 /phpunit.xml
-
-/package-lock.json
-/pnpm-lock.yaml
