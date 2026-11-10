@@ -1,9 +1,7 @@
 @php
-
-$draggable = $builder->hasColumnDraggable();
-$resizable = $builder->hasColumnResizable();
-$pinnable = $builder->hasColumnPinnable();
-
+    $draggable = $builder->hasColumnDraggable();
+    $resizable = $builder->hasColumnResizable();
+    $pinnable = $builder->hasColumnPinnable();
 @endphp
 <tk:table.columns.row>
     @if ($builder->hasRowExpansion())

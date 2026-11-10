@@ -1,7 +1,5 @@
 @php
-
-$hasNonDefaultState = $builder->hasNonDefaultState($state);
-
+    $hasNonDefaultState = $builder->hasNonDefaultState($state);
 @endphp
 @if ($hasNonDefaultState)
     <tk:button

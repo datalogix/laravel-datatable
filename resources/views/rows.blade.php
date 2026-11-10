@@ -1,19 +1,17 @@
 @php
-
-$columns = $builder->columns();
-$hasActions = $builder->hasActions();
-$hasBulkActions = $builder->hasBulkActions();
-$hasRowExpansion = $builder->hasRowExpansion();
-$hasPinnableColumns = $builder->hasColumnPinnable();
-
+    $columns = $builder->columns();
+    $hasActions = $builder->hasActions();
+    $hasBulkActions = $builder->hasBulkActions();
+    $hasRowExpansion = $builder->hasRowExpansion();
+    $hasPinnableColumns = $builder->hasColumnPinnable();
 @endphp
 <tk:table.rows>
     @forelse ($rows as $row)
         @php
             $recordKey = $builder->recordKey($row);
             $isExpanded = $hasRowExpansion && $livewire->isDataTableRowExpanded($builder->key, $recordKey);
-            $toggleRowCall = 'toggleDataTableRow(' . Js::from($builder->key) . ', ' . Js::from($recordKey) . ')';
-            $toggleRow = '$wire.' . $toggleRowCall;
+            $toggleRowCall = 'toggleDataTableRow('.Js::from($builder->key).', '.Js::from($recordKey).')';
+            $toggleRow = '$wire.'.$toggleRowCall;
         @endphp
         <tk:table.row
             wire:key="row-{{ $recordKey }}"
@@ -23,10 +21,7 @@ $hasPinnableColumns = $builder->hasColumnPinnable();
         >
             @if ($hasRowExpansion)
                 {{-- The table opens the row at once; the server then builds what goes in it. --}}
-                <tk:table.cell.expanded
-                    open:x-on:click="{{ $toggleRow }}"
-                    close:x-on:click="{{ $toggleRow }}"
-                />
+                <tk:table.cell.expanded open:x-on:click="{{ $toggleRow }}" close:x-on:click="{{ $toggleRow }}" />
             @endif
 
             @if ($hasBulkActions)
@@ -63,11 +58,7 @@ $hasPinnableColumns = $builder->hasColumnPinnable();
                     {!! $builder->buildRowExpansion($row) !!}
                 @else
                     {{-- The row opens at once; this fills it until the server has built what goes in it. --}}
-                    <div
-                        wire:loading.flex
-                        wire:target="{{ $toggleRowCall }}"
-                        class="justify-center p-2"
-                    >
+                    <div wire:loading.flex wire:target="{{ $toggleRowCall }}" class="justify-center p-2">
                         <tk:loading :variant="$builder->getLoadingIndicator() ?: true" />
                     </div>
                 @endif

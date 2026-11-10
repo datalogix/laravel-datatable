@@ -1,30 +1,28 @@
 @php
-
-$searchModel = $builder->name ? "dataTableStates.{$builder->name}.search" : 'dataTableStates.search';
-$actionsSlot = $actionsSlot ?? (isset($actions) ? $actions : null);
-$hasSearch = $builder->hasSearch();
-$hasFilters = $builder->hasFilters();
-$hasActionsSlot = $actionsSlot && $actionsSlot->isNotEmpty();
-$hasSettings = $builder->hasColumnToggle()
-    || $builder->hasColumnDraggable()
-    || $builder->hasColumnResizable()
-    || $builder->hasColumnPinnable()
-    || $builder->canImport()
-    || $builder->canExport();
-$hasNonDefaultState = $builder->hasNonDefaultState($state);
-
+    $searchModel = $builder->name ? "dataTableStates.{$builder->name}.search" : 'dataTableStates.search';
+    $actionsSlot = $actionsSlot ?? (isset($actions) ? $actions : null);
+    $hasSearch = $builder->hasSearch();
+    $hasFilters = $builder->hasFilters();
+    $hasActionsSlot = $actionsSlot && $actionsSlot->isNotEmpty();
+    $hasSettings = $builder->hasColumnToggle()
+        || $builder->hasColumnDraggable()
+        || $builder->hasColumnResizable()
+        || $builder->hasColumnPinnable()
+        || $builder->canImport()
+        || $builder->canExport();
+    $hasNonDefaultState = $builder->hasNonDefaultState($state);
 @endphp
 @if ($hasSearch || $hasFilters || $hasActionsSlot || $hasSettings || $hasNonDefaultState)
-    <div class="flex items-end gap-4 w-full">
+    <div class="flex w-full items-end gap-4">
         @if ($hasSearch || $hasFilters)
-            <div class="flex-1 flex **:data-tallkit-field:flex-1 flex-wrap gap-4">
+            <div class="flex flex-1 flex-wrap gap-4 **:data-tallkit-field:flex-1">
                 @if ($hasSearch)
                     @include('datatable::filters.input', [
                         'model' => $searchModel,
                         'attributes' => TALLKit::attributesMerge(['name' => 'search', 'type' => 'search', 'aria-label' => __('Search')]),
                         'label' => null,
                         'value' => null,
-                        'placeholder' => 'Search...'
+                        'placeholder' => 'Search...',
                     ])
                 @endif
 
@@ -39,9 +37,7 @@ $hasNonDefaultState = $builder->hasNonDefaultState($state);
         @if ($hasActionsSlot || $hasSettings || $hasNonDefaultState)
             <div class="ml-auto flex items-end gap-2">
                 @if ($hasActionsSlot)
-                    <div {{ $actionsSlot->attributes }}>
-                        {{ $actionsSlot }}
-                    </div>
+                    <div {{ $actionsSlot->attributes }}>{{ $actionsSlot }}</div>
                 @endif
 
                 @if ($hasNonDefaultState)

@@ -1,11 +1,7 @@
 @php
-
-$headerSlot = $headerSlot ?? (isset($header) ? $header : null);
-$hasHeader = $headerSlot && $headerSlot->isNotEmpty();
-
+    $headerSlot = $headerSlot ?? (isset($header) ? $header : null);
+    $hasHeader = $headerSlot && $headerSlot->isNotEmpty();
 @endphp
 @if ($hasHeader)
-    <div {{ $headerSlot->attributes }}>
-        {{ $headerSlot }}
-    </div>
+    <div {{ $headerSlot->attributes }}>{{ $headerSlot }}</div>
 @endif

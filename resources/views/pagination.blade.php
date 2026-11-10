@@ -42,13 +42,10 @@
                 @endif
                 <span>{{ __('per page') }}</span>
                 <span aria-hidden="true">·</span>
-                <span>
-                    {{ $rows->total() }}
-                    {{ trans_choice('result|results', $rows->total()) }}
-                </span>
+                <span> {{ $rows->total() }} {{ trans_choice('result|results', $rows->total()) }} </span>
             </div>
         @endif
-        <div class="flex items-center gap-2 justify-between">
+        <div class="flex items-center justify-between gap-2">
             <tk:button
                 :aria-disabled="$onFirstPage"
                 :aria-hidden="$onFirstPage"
@@ -59,9 +56,9 @@
                 tooltip="Previous page"
             />
             <tk:button
-                :aria-disabled="!$hasMorePages"
-                :aria-hidden="!$hasMorePages"
-                :disabled="!$hasMorePages"
+                :aria-disabled="! $hasMorePages"
+                :aria-hidden="! $hasMorePages"
+                :disabled="! $hasMorePages"
                 rel="next"
                 action="pageNamedDataTableBy({{ Js::from($builder->key) }}, {{ Js::from($currentPage + 1) }})"
                 icon="chevron-right"

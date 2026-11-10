@@ -1,9 +1,11 @@
 @if ($builder->hasFilterableColumns())
     {{-- The row goes away with its last visible filter; the empty cells left behind would still take up space. --}}
-    <tr {{ TALLKit::attributesMerge([
-        'hidden' => $builder->hasVisibleFilters() ? null : true,
-        'x-bind:hidden' => $builder->hasColumnToggle() ? '! '.Js::from(array_keys($builder->columnFilterModels())).'.some((name) => ! isColumnHidden(name))' : null,
-    ]) }}>
+    <tr {{
+        TALLKit::attributesMerge([
+            'hidden' => $builder->hasVisibleFilters() ? null : true,
+            'x-bind:hidden' => $builder->hasColumnToggle() ? '! '.Js::from(array_keys($builder->columnFilterModels())).'.some((name) => ! isColumnHidden(name))' : null,
+        ])
+    }}>
         @if ($builder->hasRowExpansion())
             <tk:table.column class="w-0" />
         @endif
