@@ -12,7 +12,7 @@
 
 - PHP ^8.2
 - Laravel 12 or 13
-- [Livewire](https://livewire.laravel.com/) ^4.2
+- [Livewire](https://livewire.laravel.com/) ^4.4.8
 - [Tallkit](https://github.com/datalogix/tallkit) ^0.2, which provides the `tk:` Blade components the bundled views are built with (`<tk:table.*>`, `<tk:input>`, `<tk:select>`, `<tk:button>`, `<tk:avatar.profile>`, `<tk:badge>`, ...). It is installed together with this package; the column drag and resize handles need the `handle` slot of `<tk:table.column>` that it added in 0.2.
 
 ## Installation

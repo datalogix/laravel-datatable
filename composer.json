@@ -1,6 +1,6 @@
 {
     "name": "datalogix/laravel-datatable",
-    "description": "A package to build dynamic tables with search, filters, sorting, pagination, and row actions for Laravel and Livewire.",
+    "description": "Server-driven data tables for Laravel and Livewire: columns, search, filters, sorting, pagination, row and bulk actions, row expansion, summaries, and CSV/XLSX export and import.",
     "keywords": [
         "laravel",
         "data-table",
@@ -10,10 +10,20 @@
         "pagination",
         "sorting",
         "filtering",
-        "search"
+        "search",
+        "livewire",
+        "tallkit",
+        "export",
+        "import",
+        "csv",
+        "xlsx"
     ],
     "homepage": "https://github.com/datalogix/laravel-datatable",
     "license": "MIT",
+    "support": {
+        "issues": "https://github.com/datalogix/laravel-datatable/issues",
+        "source": "https://github.com/datalogix/laravel-datatable"
+    },
     "type": "library",
     "authors": [
         {
@@ -25,24 +35,25 @@
         "php": "^8.2",
         "datalogix/tallkit": "^0.2",
         "laravel/framework": "^12.0|^13.0",
-        "livewire/livewire": "^4.2"
+        "livewire/livewire": "^4.4.8"
     },
     "require-dev": {
         "graham-campbell/testbench": "^6.3",
+        "larastan/larastan": "^3.14",
         "laravel/pint": "^1.30",
         "league/csv": "^9.27",
-        "openspout/openspout": "^4.0"
+        "openspout/openspout": "^4.19|^5.0"
     },
     "conflict": {
         "league/csv": "<9.27",
-        "openspout/openspout": "<4.0 || >=5.0"
+        "openspout/openspout": "<4.19 || >=6.0"
     },
     "suggest": {
-        "ext-intl": "Formats NumberColumn values for the app's locale; without it they fall back to number_format() (\".\" and \",\" unless config/datatable.php sets other separators).",
-        "datalogix/laravel-builder-macros": "Adds the whereLike macro (accent-insensitive matching where supported) used by search and filters; without it, Laravel's own whereLike() is used.",
+        "ext-intl": "Formats numbers for the app's locale (NumberColumn, summaries, counts) and reads decimal commas on CSV import; without it, numbers fall back to number_format() (\".\" and \",\" unless config/datatable.php sets other separators) and CSV decimals to \".\".",
+        "datalogix/laravel-builder-macros": "Required (^5.2) for search and filters to go through its whereLike macro; without it, or with an older version, Laravel's own whereLike() is used.",
         "laravel/scout": "Required to use Model::search()-driven global search via DataTableBuilder::searchUsingScout().",
         "league/csv": "Required (^9.27) to import/export DataTable data as CSV via DataTableBuilder::importable()/exportable().",
-        "openspout/openspout": "Required (^4.0) to import/export DataTable data as XLSX via DataTableBuilder::importable()/exportable()."
+        "openspout/openspout": "Required (^4.19 on PHP 8.2+, or ^5.0 on PHP 8.3+; 5.4+ needs PHP 8.4) to import/export DataTable data as XLSX via DataTableBuilder::importable()/exportable(). XLSX import also needs league/csv, for its error report."
     },
     "autoload": {
         "psr-4": {

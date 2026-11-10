@@ -9,7 +9,8 @@ First release.
 ### Tables
 
 - `DataTableBuilder` declared as a method of a Livewire component (plain or `#[Computed]`, with a `DataTableBuilder` return type) and rendered with `<x-datatable>`; several tables per component, each with its own state.
-- Built on the `tk:` components of [datalogix/tallkit](https://github.com/datalogix/tallkit) ^0.2; requires Laravel 12 or 13 and Livewire ^4.2.
+- A table method must take no required arguments: a key naming one (`tableFor(string $type)`) is refused like any other method that isn't a table, instead of an `ArgumentCountError`.
+- Built on the `tk:` components of [datalogix/tallkit](https://github.com/datalogix/tallkit) ^0.2; requires Laravel 12 or 13 and Livewire ^4.4.8 (earlier 4.x releases have known XSS and authorization-bypass advisories).
 - State (sorts, page, per-page, search, filters) kept in the URL and, by default, in the session (`persist_state`); a "Clear filters" button puts it back to the table's defaults.
 - Columns the user can show/hide, drag, resize and pin (`columnToggle()`, `columnDraggable()`, `columnResizable()`, `columnPinnable()`; drag, resize and pin can be set per column too), remembered in the browser; `sticky()` columns.
 - Row expansion built only for opened rows, row actions (inline or as a dropdown) and bulk actions with "select all matching", all checked server side with `authorize()` and a selection limit (`max_selection`).

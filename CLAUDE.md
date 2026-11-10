@@ -20,7 +20,7 @@ Test methods use the `test_` prefix, never the `#[Test]` attribute.
 
 ## What this is
 
-A Laravel 12/13 + Livewire ^4.3.4 package (`Datalogix\DataTable\`) for server-driven tables: columns, search, filters, sorts, pagination, row/bulk actions, row expansion, summaries, CSV/XLSX export and import. The views are built from the `tk:` Blade components of `datalogix/tallkit` (^0.2), which also owns the client-side column drag/resize/pin/visibility behaviour.
+A Laravel 12/13 + Livewire ^4.4.8 package (`Datalogix\DataTable\`) for server-driven tables: columns, search, filters, sorts, pagination, row/bulk actions, row expansion, summaries, CSV/XLSX export and import. The views are built from the `tk:` Blade components of `datalogix/tallkit` (^0.2), which also owns the client-side column drag/resize/pin/visibility behaviour.
 
 `league/csv`, `openspout/openspout`, `laravel/scout`, `ext-intl` and `datalogix/laravel-builder-macros` are optional: code reaching them goes through `Support/OptionalDependency` and the reader/writer factories, which fail with a clear message when the package is missing.
 
