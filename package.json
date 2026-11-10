@@ -1,5 +1,8 @@
 {
   "private": true,
+  "engines": {
+    "node": ">=20.19"
+  },
   "devDependencies": {
     "prettier": "^3.9.10",
     "prettier-plugin-blade": "^3.3.3",
