@@ -1,0 +1,10 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+    - phpstan-baseline.neon
+
+parameters:
+    level: 5
+    paths:
+        - src
+        # The Livewire traits are only used by apps; the fixtures use them so they get analysed
+        - tests/Fixtures

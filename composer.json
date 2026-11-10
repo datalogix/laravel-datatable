@@ -71,10 +71,16 @@
         ]
     },
     "scripts": {
-        "format": "vendor/bin/pint --blade",
-        "lint": "vendor/bin/pint --test --blade",
-        "test": "vendor/bin/phpunit --no-coverage",
-        "test:coverage": "XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-text"
+        "format": "@php vendor/bin/pint --blade",
+        "lint": [
+            "@php vendor/bin/pint --test --blade",
+            "@php vendor/bin/phpstan analyse --no-progress"
+        ],
+        "test": "@php vendor/bin/phpunit --no-coverage",
+        "test:coverage": [
+            "@putenv XDEBUG_MODE=coverage",
+            "@php vendor/bin/phpunit --coverage-text"
+        ]
     },
     "extra": {
         "laravel": {
@@ -84,6 +90,10 @@
         }
     },
     "config": {
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        },
+        "process-timeout": 0,
         "sort-packages": true
     },
     "minimum-stability": "dev",

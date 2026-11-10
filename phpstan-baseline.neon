@@ -1,0 +1,331 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Call to an undefined method Datalogix\\DataTable\\Actions\\Action\:\:variant\(\)\.$#'
+			identifier: method.notFound
+			count: 3
+			path: src/Actions/Action.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: src/Actions/BaseAction.php
+
+		-
+			message: '#^Call to an undefined method Datalogix\\DataTable\\Actions\\BulkAction\:\:variant\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: src/Actions/BulkAction.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Columns/Column.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: src/Columns/Column.php
+
+		-
+			message: '#^Static call to instance method stdClass\:\:search\(\)\.$#'
+			identifier: method.staticCall
+			count: 1
+			path: src/DataTableBuilder.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: src/DataTableBuilder.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: src/DataTableState.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: src/Events/DataTableExportFinished.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: src/Events/DataTableImportFinished.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: src/Filters/Filter.php
+
+		-
+			message: '#^Method Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>\:\:whereLike\(\) invoked with 6 parameters, 2\-5 required\.$#'
+			identifier: arguments.count
+			count: 1
+			path: src/Filters/LikeMode.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between Closure and null will always evaluate to true\.$#'
+			identifier: notIdentical.alwaysTrue
+			count: 1
+			path: src/Filters/LikeMode.php
+
+		-
+			message: '#^Binary operation "\+" between string and 0 results in an error\.$#'
+			identifier: binaryOp.invalid
+			count: 1
+			path: src/Filters/NumberRangeFilter.php
+
+		-
+			message: '#^Parameter \#3 \$status of static method Datalogix\\DataTable\\Support\\DataTableStatusStore\:\:unclaim\(\) expects array, null given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/Http/DataTableDownloadController.php
+
+		-
+			message: '#^Parameter &\$errors by\-ref type of method Datalogix\\DataTable\\Import\\DataTableImporter\:\:upsertChunk\(\) expects array\<int, Datalogix\\DataTable\\Import\\ImportRowError\>, array given\.$#'
+			identifier: parameterByRef.type
+			count: 2
+			path: src/Import/DataTableImporter.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 1
+			path: src/Import/ImportField.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: src/Import/ImportResult.php
+
+		-
+			message: '#^Call to an undefined method Illuminate\\Contracts\\Auth\\StatefulGuard\:\:forgetUser\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: src/Support/AuthContext.php
+
+		-
+			message: '#^Offset ''status'' on array\{status\: ''cancelled''\|''failed''\|''finished''\|''processing'', message\?\: array\{string, array\<string, string\>\}, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: src/Support/DataTableStatusStore.php
+
+		-
+			message: '#^Unsafe usage of new static\(\)\.$#'
+			identifier: new.static
+			count: 2
+			path: src/Support/MountStateSnapshot.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: src/View/Components/DataTable.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/ComputedPostsTable.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/FlatNameExportablePostsTable.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/FlatNamePostsTable.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/MultiplePostsTable.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PlainLivewireComponent.php
+
+		-
+			message: '#^Access to an undefined property Datalogix\\DataTable\\Tests\\Fixtures\\PostWithRelations\:\:\$title\.$#'
+			identifier: property.notFound
+			count: 2
+			path: tests/Fixtures/PostWithRelations.php
+
+		-
+			message: '#^Access to an undefined property Datalogix\\DataTable\\Tests\\Fixtures\\Post\:\:\$is_admin\.$#'
+			identifier: property.notFound
+			count: 1
+			path: tests/Fixtures/PostsActionsTable.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsActionsTable.php
+
+		-
+			message: '#^Access to an undefined property Datalogix\\DataTable\\Tests\\Fixtures\\Post\:\:\$title\.$#'
+			identifier: property.notFound
+			count: 1
+			path: tests/Fixtures/PostsAuthorizedActionsTable.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsAuthorizedActionsTable.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsExportAsyncTable.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTable.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableExportUnauthorized.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableImportUnauthorized.php
+
+		-
+			message: '#^Access to an undefined property Illuminate\\Foundation\\Auth\\User\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: tests/Fixtures/PostsTableScopedToUser.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableScopedToUser.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithActionsColumn.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithColumnOptions.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithColumnsOptedIn.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithDefaultSort.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithDefinitionClasses.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithDraggableColumns.php
+
+		-
+			message: '#^Access to an undefined property Datalogix\\DataTable\\Tests\\Fixtures\\Post\:\:\$title\.$#'
+			identifier: property.notFound
+			count: 1
+			path: tests/Fixtures/PostsTableWithExpandableRows.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithExpandableRows.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithFilterableColumn.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithHiddenColumn.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithPinnableColumns.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithResizableColumns.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithStickyColumns.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithoutColumnToggle.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithoutExport.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithoutImport.php
+
+		-
+			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
+			identifier: argument.type
+			count: 1
+			path: tests/Fixtures/PostsTableWithoutPersistState.php

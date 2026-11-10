@@ -26,4 +26,5 @@ Thumbs.db
 /composer.phar
 /clover.xml
 
+/phpstan.neon
 /phpunit.xml

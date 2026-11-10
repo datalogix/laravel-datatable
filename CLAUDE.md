@@ -9,7 +9,7 @@ composer test                     # full suite, no coverage (vendor/bin/phpunit 
 composer test:coverage            # needs Xdebug
 npm ci                            # Prettier + plugins, needed by Pint --blade
 composer format                   # Laravel Pint, PHP and Blade views (fixes formatting)
-composer lint                     # Laravel Pint --test --blade (checks only)
+composer lint                     # Pint --test --blade, then PHPStan (Larastan, level 5, baseline in phpstan-baseline.neon)
 vendor/bin/phpunit --no-coverage --filter test_some_name
 vendor/bin/phpunit --no-coverage tests/Feature/DataTableSortTest.php
 ```
