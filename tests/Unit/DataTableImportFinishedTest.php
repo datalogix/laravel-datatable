@@ -17,6 +17,9 @@ class DataTableImportFinishedTest extends TestCase
             dataTableKey: 'posts',
             result: $result,
             errorReportPath: 'datatable-imports/import-123-errors.csv',
+            errorReportDisk: 's3',
+            componentName: 'posts-page',
+            startedBy: ['guard' => 'web', 'id' => 7],
         );
 
         $this->assertSame('import-123', $event->importId);
@@ -24,9 +27,12 @@ class DataTableImportFinishedTest extends TestCase
         $this->assertSame($result, $event->result);
         $this->assertSame(10, $event->result->processed);
         $this->assertSame('datatable-imports/import-123-errors.csv', $event->errorReportPath);
+        $this->assertSame('s3', $event->errorReportDisk);
+        $this->assertSame('posts-page', $event->componentName);
+        $this->assertSame(['guard' => 'web', 'id' => 7], $event->startedBy);
     }
 
-    public function test_the_error_report_path_defaults_to_null_when_omitted(): void
+    public function test_the_error_report_component_and_starter_default_to_null_when_omitted(): void
     {
         $event = new DataTableImportFinished(
             importId: 'import-456',
@@ -35,5 +41,8 @@ class DataTableImportFinishedTest extends TestCase
         );
 
         $this->assertNull($event->errorReportPath);
+        $this->assertNull($event->errorReportDisk);
+        $this->assertNull($event->componentName);
+        $this->assertNull($event->startedBy);
     }
 }
