@@ -2,6 +2,9 @@
 
 namespace Datalogix\DataTable\Events;
 
+/**
+ * @phpstan-consistent-constructor
+ */
 class DataTableExportFinished
 {
     use DispatchesSafely;

@@ -4,6 +4,9 @@ namespace Datalogix\DataTable\Events;
 
 use Datalogix\DataTable\Import\ImportResult;
 
+/**
+ * @phpstan-consistent-constructor
+ */
 class DataTableImportFinished
 {
     use DispatchesSafely;
