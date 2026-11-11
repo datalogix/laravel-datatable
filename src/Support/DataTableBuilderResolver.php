@@ -23,8 +23,8 @@ class DataTableBuilderResolver
         // $key comes from the browser, and the method runs before its result can be checked: without this,
         // any public method could be run through it, lifecycle hooks like mount() that Livewire itself
         // never lets the browser call included.
-        if (! self::returnsBuilder($method)) {
-            throw new LogicException("Livewire data table [{$key}] must be a public method declaring a DataTableBuilder return type.");
+        if (! static::returnsBuilder($method)) {
+            throw new LogicException("Livewire data table [{$key}] must be a public method without required parameters declaring a DataTableBuilder return type.");
         }
 
         // The declared return type makes PHP itself guarantee a DataTableBuilder comes back.
@@ -39,6 +39,8 @@ class DataTableBuilderResolver
 
         return $method->isPublic()
             && ! $method->isStatic()
+            // Called with no arguments: tableFor(string $type) would be an ArgumentCountError, not this refusal.
+            && $method->getNumberOfRequiredParameters() === 0
             && $type instanceof ReflectionNamedType
             && ! $type->isBuiltin()
             // ?DataTableBuilder would let null through to a TypeError further on.
