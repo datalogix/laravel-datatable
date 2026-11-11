@@ -2,13 +2,15 @@
 
 namespace Datalogix\DataTable\Columns;
 
+use function Illuminate\Support\enum_value;
+
 class ColorColumn extends Column
 {
     protected bool $withText = false;
 
-    protected function configure(): static
+    protected function defaultView(): ?string
     {
-        return $this->view($this->resolveView());
+        return $this->resolveView();
     }
 
     public function withText(bool $withText = true): static
@@ -30,6 +32,8 @@ class ColorColumn extends Column
      */
     public function cssColor(mixed $value): ?string
     {
+        $value = enum_value($value);
+
         if (! is_string($value)) {
             return null;
         }

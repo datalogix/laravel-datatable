@@ -74,4 +74,25 @@ class RatingColumnTest extends TestCase
         $this->assertSame(1, $column->getMax());
         $this->assertSame([true], $column->stars(3));
     }
+
+    public function test_build_renders_nothing_for_a_blank_value_but_empty_stars_for_zero(): void
+    {
+        $column = RatingColumn::make('score');
+
+        $this->assertSame('', trim($column->build(['score' => null])));
+        $this->assertSame('', trim($column->build(['score' => ''])));
+        $this->assertSame(5, substr_count($column->build(['score' => 0]), 'name="star-outline"'));
+    }
+
+    public function test_build_labels_the_stars_for_screen_readers(): void
+    {
+        $column = RatingColumn::make('score');
+
+        $this->assertStringContainsString('role="img"', $column->build(['score' => 2]));
+        $this->assertStringContainsString('aria-label="2 of 5"', $column->build(['score' => 2]));
+
+        app()->setLocale('pt_BR');
+
+        $this->assertStringContainsString('aria-label="2 de 5"', $column->build(['score' => 2]));
+    }
 }

@@ -2,25 +2,17 @@
 
 namespace Datalogix\DataTable\Columns;
 
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
+use Datalogix\DataTable\Concerns\InteractsWithDisk;
 
 class ImageColumn extends Column
 {
-    protected string $disk = 'public';
+    use InteractsWithDisk;
 
     protected string $size = 'h-16 w-16';
 
-    protected function configure(): static
+    protected function defaultView(): ?string
     {
-        return $this->view($this->resolveView());
-    }
-
-    public function disk(string $disk): static
-    {
-        $this->disk = $disk;
-
-        return $this;
+        return $this->resolveView();
     }
 
     public function size(string $size): static
@@ -42,10 +34,7 @@ class ImageColumn extends Column
      */
     public function images(mixed $value): array
     {
-        return array_values(array_filter(
-            is_array($value) ? $value : [$value],
-            static fn (mixed $image): bool => is_string($image) && ! blank($image),
-        ));
+        return $this->paths($value);
     }
 
     /**
@@ -53,20 +42,6 @@ class ImageColumn extends Column
      */
     public function resolveUrl(mixed $value, mixed $row = null): ?string
     {
-        if (! is_string($value) || blank($value)) {
-            return null;
-        }
-
-        // Schemes are case-insensitive: HTTPS:// is no path on the disk either.
-        if (Str::startsWith(strtolower($value), ['http://', 'https://', '//', 'data:image/'])) {
-            return $value;
-        }
-
-        // Any other data: URL isn't an image: resolving it as a path on the disk would make no sense either.
-        if (Str::startsWith(strtolower($value), 'data:')) {
-            return null;
-        }
-
-        return Storage::disk($this->disk)->url($value);
+        return $this->diskUrl($value, ['http://', 'https://', '//', 'data:image/']);
     }
 }

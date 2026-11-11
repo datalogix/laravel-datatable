@@ -12,9 +12,9 @@ class RelationColumn extends Column
 
     protected ?string $attribute = null;
 
-    protected function configure(): static
+    protected function defaultView(): ?string
     {
-        return $this->view($this->resolveView());
+        return $this->resolveView();
     }
 
     /**
@@ -66,8 +66,10 @@ class RelationColumn extends Column
      */
     public function value(mixed $row): mixed
     {
+        // An item with nothing to show (a tag without a name) would be an empty badge.
         return Collection::wrap(parent::value($row))
             ->map(fn (mixed $item): string => $this->itemText($item))
+            ->filter(fn (string $text): bool => trim($text) !== '')
             ->values()
             ->all();
     }
@@ -75,15 +77,14 @@ class RelationColumn extends Column
     protected function itemText(mixed $item): string
     {
         if ($this->attribute !== null) {
-            return (string) data_get($item, $this->attribute);
-        }
-
-        // A model cast to string is its whole JSON: never what anyone wants to see in a cell.
-        if ($item instanceof Model) {
+            $item = data_get($item, $this->attribute);
+        } elseif ($item instanceof Model) {
+            // A model cast to string is its whole JSON: never what anyone wants to see in a cell.
             throw new LogicException("The [{$this->name()}] RelationColumn lists models: pick what to show of each with ->attribute(), like ->attribute('name').");
         }
 
-        return (string) $item;
+        // As it exports: an enum as its value, a date as Y-m-d H:i:s.
+        return (string) $this->plainExportValue($item);
     }
 
     public function items(mixed $value): Collection

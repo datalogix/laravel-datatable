@@ -4,7 +4,25 @@ namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Columns\LinkColumn;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\HtmlString;
+use Illuminate\View\ViewException;
 use ReflectionProperty;
+
+enum LinkStatus: string
+{
+    case Open = 'open';
+}
+
+enum LinkKind
+{
+    case Draft;
+}
+
+class LinkAuthor extends Model
+{
+    protected $guarded = [];
+}
 
 class LinkColumnTest extends TestCase
 {
@@ -116,5 +134,43 @@ class LinkColumnTest extends TestCase
 
         $this->assertStringNotContainsString('tk:link', $html);
         $this->assertSame('3', trim($html));
+    }
+
+    public function test_build_shows_an_enum_or_a_list_as_the_text_it_exports(): void
+    {
+        $column = LinkColumn::make('status');
+
+        $this->assertSame('open', trim($column->build(['status' => LinkStatus::Open])));
+        $this->assertSame('Draft', trim($column->build(['status' => LinkKind::Draft])));
+        $this->assertSame('a, b', trim($column->build(['status' => ['a', 'b']])));
+    }
+
+    public function test_build_keeps_the_markup_format_using_gives_as_the_link_text(): void
+    {
+        $column = LinkColumn::make('website')->formatUsing(fn () => new HtmlString('<b>Site</b>'));
+
+        $html = $column->build(['website' => 'https://example.com']);
+
+        $this->assertStringContainsString('href="https://example.com"', $html);
+        $this->assertStringContainsString('><b>Site</b><', $html);
+    }
+
+    public function test_build_refuses_a_model_as_the_export_does(): void
+    {
+        $column = LinkColumn::make('author');
+
+        // Thrown inside the view, so wrapped in a ViewException.
+        $this->expectException(ViewException::class);
+        $this->expectExceptionMessage('The data table column [author] reads a ['.LinkAuthor::class.'] model');
+
+        $column->build(['author' => new LinkAuthor(['name' => 'Ada'])]);
+    }
+
+    public function test_build_renders_no_link_for_a_blank_value(): void
+    {
+        $column = LinkColumn::make('website')->url('https://example.com');
+
+        $this->assertSame('', trim($column->build(['website' => null])));
+        $this->assertStringContainsString('href="https://example.com"', $column->build(['website' => 'Example']));
     }
 }

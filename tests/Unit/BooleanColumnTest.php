@@ -55,4 +55,17 @@ class BooleanColumnTest extends TestCase
         $this->assertSame(0, $column->exportValue(['is_admin' => false]));
         $this->assertNull($column->exportValue(['is_admin' => null]));
     }
+
+    public function test_build_labels_the_icon_for_screen_readers(): void
+    {
+        $column = BooleanColumn::make('is_admin');
+
+        $this->assertStringContainsString('aria-label="Yes"', $column->build(['is_admin' => true]));
+        $this->assertStringContainsString('aria-label="No"', $column->build(['is_admin' => false]));
+        $this->assertStringNotContainsString('aria-label', $column->build(['is_admin' => null]));
+
+        app()->setLocale('pt_BR');
+
+        $this->assertStringContainsString('aria-label="Sim"', $column->build(['is_admin' => true]));
+    }
 }

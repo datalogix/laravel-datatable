@@ -145,4 +145,12 @@ class FileColumnTest extends TestCase
         $this->assertStringContainsString(Number::fileSize(2048), FileColumn::make('file')->showSize()->build(['file' => 'files/report.pdf']));
         $this->assertFalse(FileColumn::make('file')->showsSize());
     }
+
+    public function test_filename_of_a_url_is_decoded_and_a_disk_path_is_left_as_it_is(): void
+    {
+        $column = FileColumn::make('attachment');
+
+        $this->assertSame('Relatório final.pdf', $column->filename('https://cdn.example.com/files/Relat%C3%B3rio%20final.pdf?sig=abc'));
+        $this->assertSame('100%20.pdf', $column->filename('files/100%20.pdf'));
+    }
 }

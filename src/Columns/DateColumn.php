@@ -8,6 +8,7 @@ use DateTimeInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
+use Stringable;
 use Throwable;
 
 class DateColumn extends Column
@@ -35,6 +36,11 @@ class DateColumn extends Column
      * The row being rendered, so the model's casts can say whether the value is a date or a date-time.
      */
     protected mixed $currentRow = null;
+
+    /**
+     * Whether the value being rendered is what formatUsing() made of the row's: text it gives is shown as it is.
+     */
+    protected bool $formatted = false;
 
     /**
      * Without format(), the `date.format`/`date.datetime_format` config, or else the app locale's own
@@ -119,18 +125,30 @@ class DateColumn extends Column
     public function build(mixed $row): string
     {
         $this->currentRow = $row;
+        $this->formatted = $this->formatter !== null;
 
         try {
             return parent::build($row);
         } finally {
             $this->currentRow = null;
+            $this->formatted = false;
         }
     }
 
     protected function render(mixed $value): string
     {
+        if (blank($value)) {
+            return '';
+        }
+
+        // Text from formatUsing() ("02/01/2026", "2 days ago") is shown as it is, like a NumberColumn does:
+        // parsed again, it could swap day and month, or become a date. Only a date it gives is formatted here.
+        if ($this->formatted && ! $value instanceof DateTimeInterface) {
+            return is_scalar($value) || $value instanceof Stringable ? e((string) $value) : '';
+        }
+
         // MySQL's zero date is no date at all.
-        if (blank($value) || (is_string($value) && str_starts_with(trim($value), '0000-00-00'))) {
+        if (is_string($value) && str_starts_with(trim($value), '0000-00-00')) {
             return '';
         }
 

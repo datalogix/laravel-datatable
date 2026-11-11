@@ -71,4 +71,13 @@ class ProgressColumnTest extends TestCase
         $this->assertStringContainsString('value="25"', $html);
         $this->assertStringContainsString('variant="accent"', $html);
     }
+
+    public function test_build_renders_nothing_for_a_blank_value_but_an_empty_bar_for_zero(): void
+    {
+        $column = ProgressColumn::make('completion');
+
+        $this->assertSame('', trim($column->build(['completion' => null])));
+        $this->assertSame('', trim($column->build(['completion' => ''])));
+        $this->assertStringContainsString('value="0"', $column->build(['completion' => 0]));
+    }
 }

@@ -15,9 +15,9 @@ class BooleanColumn extends Column
         return BooleanFilter::make(name: $name);
     }
 
-    protected function configure(): static
+    protected function defaultView(): ?string
     {
-        return $this->view($this->resolveView());
+        return $this->resolveView();
     }
 
     /**

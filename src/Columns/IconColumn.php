@@ -2,10 +2,7 @@
 
 namespace Datalogix\DataTable\Columns;
 
-use BackedEnum;
 use Closure;
-
-use function Illuminate\Support\enum_value;
 
 class IconColumn extends Column
 {
@@ -13,9 +10,9 @@ class IconColumn extends Column
 
     protected null|array|Closure $colors = null;
 
-    protected function configure(): static
+    protected function defaultView(): ?string
     {
-        return $this->view($this->resolveView());
+        return $this->resolveView();
     }
 
     public function icons(null|array|Closure $icons): static
@@ -39,39 +36,11 @@ class IconColumn extends Column
 
     public function icon(mixed $value, mixed $row): ?string
     {
-        if ($this->icons instanceof Closure) {
-            return ($this->icons)($value, $row);
-        }
-
-        $key = enum_value($value);
-
-        if (is_array($this->icons) && is_scalar($key) && array_key_exists($key, $this->icons)) {
-            return $this->icons[$key];
-        }
-
-        if ($value instanceof BackedEnum && method_exists($value, 'icon')) {
-            return $value->icon();
-        }
-
-        return null;
+        return $this->resolveForValue($this->icons, 'icon', $value, $row);
     }
 
     public function color(mixed $value, mixed $row): ?string
     {
-        if ($this->colors instanceof Closure) {
-            return ($this->colors)($value, $row);
-        }
-
-        $key = enum_value($value);
-
-        if (is_array($this->colors) && is_scalar($key) && array_key_exists($key, $this->colors)) {
-            return $this->colors[$key];
-        }
-
-        if ($value instanceof BackedEnum && method_exists($value, 'color')) {
-            return $value->color();
-        }
-
-        return null;
+        return $this->resolveForValue($this->colors, 'color', $value, $row);
     }
 }

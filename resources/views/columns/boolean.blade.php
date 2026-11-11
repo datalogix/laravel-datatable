@@ -1,4 +1,9 @@
-<tk:icon
-    name="{{ $value === null ? 'minus' : ($value ? 'check' : 'times') }}"
-    class="{{ $value === null ? 'text-gray-400' : ($value ? 'text-green-500' : 'text-red-500') }}"
-/>
+@if ($value === null)
+    <tk:icon name="minus" class="text-gray-400" />
+@else
+    <tk:icon
+        name="{{ $value ? 'check' : 'times' }}"
+        class="{{ $value ? 'text-green-500' : 'text-red-500' }}"
+        aria-label="{{ $value ? __('Yes') : __('No') }}"
+    />
+@endif

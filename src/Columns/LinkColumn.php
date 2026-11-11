@@ -11,9 +11,9 @@ class LinkColumn extends Column
 
     protected ?string $target = null;
 
-    protected function configure(): static
+    protected function defaultView(): ?string
     {
-        return $this->view($this->resolveView());
+        return $this->resolveView();
     }
 
     public function url(string|Closure $url): static

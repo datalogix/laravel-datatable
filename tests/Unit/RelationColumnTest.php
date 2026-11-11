@@ -9,6 +9,16 @@ use Illuminate\Support\Collection;
 use ReflectionProperty;
 use Stringable;
 
+enum RelationTagStatus: string
+{
+    case Open = 'open';
+}
+
+enum RelationTagKind
+{
+    case Pinned;
+}
+
 class RelationColumnTest extends TestCase
 {
     use RendersTallKitStubs;
@@ -116,5 +126,22 @@ class RelationColumnTest extends TestCase
         $column = RelationColumn::make('tags');
 
         $this->assertSame('', trim($column->build(['tags' => []])));
+    }
+
+    public function test_an_enum_attribute_is_listed_by_its_value_and_blank_items_are_dropped(): void
+    {
+        $column = RelationColumn::make('tags')->attribute('status');
+
+        $row = ['tags' => [['status' => RelationTagStatus::Open], ['status' => null], ['status' => ''], ['status' => RelationTagKind::Pinned]]];
+
+        $this->assertSame(['open', 'Pinned'], $column->value($row));
+        $this->assertSame(2, substr_count($column->build($row), '<tk:badge'));
+    }
+
+    public function test_a_list_of_only_blank_items_renders_nothing(): void
+    {
+        $column = RelationColumn::make('tags')->attribute('name');
+
+        $this->assertSame('', trim($column->build(['tags' => [['name' => null], ['name' => ' ']]])));
     }
 }

@@ -4,7 +4,7 @@ namespace Datalogix\DataTable\Columns;
 
 use Datalogix\DataTable\Filters\Filter;
 use Datalogix\DataTable\Filters\NumberRangeFilter;
-use Datalogix\DataTable\Support\OptionalDependency;
+use Datalogix\DataTable\Support\NumberFormat;
 use NumberFormatter;
 
 class NumberColumn extends Column
@@ -83,7 +83,7 @@ class NumberColumn extends Column
     {
         preg_match('/^([+-]?)(\d+)(?:\.(\d*))?$/', $value, $matches);
 
-        [$decimalSeparator, $thousandsSeparator] = $this->separators();
+        [$decimalSeparator, $thousandsSeparator] = NumberFormat::separators();
         $fraction = $this->decimals === null
             ? rtrim($matches[3] ?? '', '0')
             : substr(str_pad($matches[3] ?? '', $this->decimals, '0'), 0, $this->decimals);
@@ -92,23 +92,6 @@ class NumberColumn extends Column
             .($fraction !== '' ? $decimalSeparator.$fraction : '');
 
         return $this->currency !== null ? "{$this->currency} {$number}" : $number;
-    }
-
-    /**
-     * @return array{0: string, 1: string} The decimal and the thousands separator.
-     */
-    protected function separators(): array
-    {
-        $decimalSeparator = config('datatable.number.decimal_separator');
-        $thousandsSeparator = config('datatable.number.thousands_separator');
-
-        if (OptionalDependency::isAvailable(NumberFormatter::class)) {
-            $formatter = new NumberFormatter(app()->getLocale(), NumberFormatter::DECIMAL);
-            $decimalSeparator ??= $formatter->getSymbol(NumberFormatter::DECIMAL_SEPARATOR_SYMBOL);
-            $thousandsSeparator ??= $formatter->getSymbol(NumberFormatter::GROUPING_SEPARATOR_SYMBOL);
-        }
-
-        return [(string) ($decimalSeparator ?? '.'), (string) ($thousandsSeparator ?? ',')];
     }
 
     /**
@@ -122,35 +105,22 @@ class NumberColumn extends Column
             $value = 0.0;
         }
 
-        $decimalSeparator = config('datatable.number.decimal_separator');
-        $thousandsSeparator = config('datatable.number.thousands_separator');
-
-        if (OptionalDependency::isAvailable(NumberFormatter::class)) {
-            $formatter = new NumberFormatter(app()->getLocale(), $this->currency !== null ? NumberFormatter::CURRENCY : NumberFormatter::DECIMAL);
-
+        if ($formatter = NumberFormat::formatter($this->currency !== null ? NumberFormatter::CURRENCY : NumberFormatter::DECIMAL)) {
             if ($this->decimals !== null) {
                 $formatter->setAttribute(NumberFormatter::FRACTION_DIGITS, $this->decimals);
-            }
-
-            if ($decimalSeparator !== null) {
-                $formatter->setSymbol(NumberFormatter::DECIMAL_SEPARATOR_SYMBOL, (string) $decimalSeparator);
-                $formatter->setSymbol(NumberFormatter::MONETARY_SEPARATOR_SYMBOL, (string) $decimalSeparator);
-            }
-
-            if ($thousandsSeparator !== null) {
-                $formatter->setSymbol(NumberFormatter::GROUPING_SEPARATOR_SYMBOL, (string) $thousandsSeparator);
-                $formatter->setSymbol(NumberFormatter::MONETARY_GROUPING_SEPARATOR_SYMBOL, (string) $thousandsSeparator);
             }
 
             return (string) ($this->currency !== null ? $formatter->formatCurrency($value, $this->currency) : $formatter->format($value));
         }
 
+        [$decimalSeparator, $thousandsSeparator] = NumberFormat::separators();
+
         // Without intl: number_format(), keeping up to 3 decimals like intl does when none are set.
         $number = number_format(
             $value,
-            $this->decimals ?? ($this->currency !== null ? 2 : self::fractionDigits($value)),
-            (string) ($decimalSeparator ?? '.'),
-            (string) ($thousandsSeparator ?? ','),
+            $this->decimals ?? ($this->currency !== null ? 2 : static::fractionDigits($value)),
+            $decimalSeparator,
+            $thousandsSeparator,
         );
 
         return $this->currency !== null ? "{$this->currency} {$number}" : $number;
@@ -164,7 +134,7 @@ class NumberColumn extends Column
     {
         $value = parent::exportValue($row);
 
-        return is_string($value) && $this->exporter === null ? self::exactNumber($value) : $value;
+        return is_string($value) && $this->exporter === null ? static::exactNumber($value) : $value;
     }
 
     /**

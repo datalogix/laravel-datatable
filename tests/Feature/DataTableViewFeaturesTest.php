@@ -22,7 +22,9 @@ use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
@@ -297,7 +299,7 @@ class DataTableViewFeaturesTest extends TestCase
     {
         $html = TextColumn::make('title')->truncate(5)->formatUsing(fn ($value) => new HtmlString('<b>'.$value.'</b>'))->build(['title' => 'A long title']);
 
-        $this->assertSame('<span class="inline-block max-w-full overflow-hidden text-ellipsis whitespace-nowrap align-bottom" style="max-width: 5ch" title="A long title"><b>A long title</b></span>', $html);
+        $this->assertSame('<span class="inline-block overflow-hidden text-ellipsis whitespace-nowrap align-bottom" style="max-width: min(100%, 5ch)" title="A long title"><b>A long title</b></span>', $html);
         $this->assertSame('<b>x</b>', TextColumn::make('title')->formatUsing(fn () => new HtmlString('<b>x</b>'))->build(['title' => 'x']));
     }
 
@@ -355,6 +357,39 @@ class DataTableViewFeaturesTest extends TestCase
         $this->expectExceptionMessage("The data table can't summarize [meta.price]: it isn't a column of the table's query.");
 
         $this->builder()->column(NumberColumn::make('meta.price')->summarize('sum'))->summaries(DataTableState::fromArray([]));
+    }
+
+    public function test_a_joined_tables_column_is_summarized_only_when_the_query_selects_it_by_name(): void
+    {
+        Schema::create('stats', function ($table) {
+            $table->id();
+            $table->integer('post_id');
+            $table->integer('is_admin');
+        });
+
+        $a = Post::create(['title' => 'a']);
+        $b = Post::create(['title' => 'b']);
+        DB::table('stats')->insert([['post_id' => $a->id, 'is_admin' => 100], ['post_id' => $b->id, 'is_admin' => 200]]);
+
+        $joined = fn (array $selects): DataTableBuilder => DataTableBuilder::make(key: 'joined-stats-summary')
+            ->for(Post::query()->select($selects)->join('stats', 'stats.post_id', '=', 'posts.id'));
+
+        // The table's own column, qualified by its table.
+        $this->assertEquals(['sum' => 3], $joined(['posts.*'])->column(NumberColumn::make('posts.id')->summarize('sum'))->summaries(DataTableState::fromArray([]))['posts.id']);
+
+        // Selected by name, aliased next to "posts.*" (whose is_admin is 0) or alone.
+        $this->assertEquals(['sum' => 300], $joined(['posts.*', 'stats.is_admin as stats_is_admin'])->column(NumberColumn::make('stats.is_admin')->summarize('sum'))->summaries(DataTableState::fromArray([]))['stats.is_admin']);
+        $this->assertEquals(['sum' => 300], $joined(['posts.id', 'stats.is_admin'])->column(NumberColumn::make('stats.is_admin')->summarize('sum'))->summaries(DataTableState::fromArray([]))['stats.is_admin']);
+
+        foreach ([['posts.*'], ['posts.*', 'stats.is_admin']] as $selects) {
+            try {
+                $joined($selects)->column(NumberColumn::make('stats.is_admin')->summarize('sum'))->summaries(DataTableState::fromArray([]));
+                $this->fail('A joined column the query does not select by its own name should have been refused.');
+            } catch (LogicException $exception) {
+                $this->assertStringContainsString("The data table can't summarize [stats.is_admin]: it isn't a column of the table's query.", $exception->getMessage());
+                $this->assertStringContainsString('[stats.is_admin as stats_is_admin]', $exception->getMessage());
+            }
+        }
     }
 
     public function test_filterable_without_a_mode_or_with_mode_false_matches_exactly_when_asked(): void

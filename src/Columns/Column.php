@@ -13,7 +13,7 @@ use Datalogix\DataTable\Filters\InputFilter;
 use Datalogix\DataTable\Filters\LikeMode;
 use Datalogix\DataTable\Filters\SelectFilter;
 use Datalogix\DataTable\Support\Label;
-use Datalogix\DataTable\Support\OptionalDependency;
+use Datalogix\DataTable\Support\NumberFormat;
 use DateTimeInterface;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
@@ -24,14 +24,23 @@ use Illuminate\Support\Str;
 use Illuminate\View\ComponentAttributeBag;
 use InvalidArgumentException;
 use LogicException;
-use NumberFormatter;
 use Stringable;
 use UnitEnum;
 
+use function Illuminate\Support\enum_value;
+
+/**
+ * @phpstan-consistent-constructor
+ */
 abstract class Column
 {
     use InteractsWithAttributes;
     use InteractsWithView;
+
+    /**
+     * The aggregates a summary can show under a column.
+     */
+    public const SUMMARIES = ['sum', 'avg', 'min', 'max', 'count'];
 
     protected function __construct(
         protected string $name,
@@ -54,11 +63,6 @@ abstract class Column
         protected array $summaries = [],
     ) {}
 
-    /**
-     * The aggregates a summary can show under a column.
-     */
-    public const SUMMARIES = ['sum', 'avg', 'min', 'max', 'count'];
-
     public static function make(string $name, ?string $label = null): static
     {
         $column = new static(
@@ -66,7 +70,20 @@ abstract class Column
             label: $label ?? Label::fromName($name),
         );
 
+        if (($view = $column->defaultView()) !== null) {
+            $column->view($view);
+        }
+
         return $column->configure();
+    }
+
+    /**
+     * The view the column's cells render with; null renders the value as escaped text. Set before configure(),
+     * so a subclass overriding configure() keeps it without calling parent::configure().
+     */
+    protected function defaultView(): ?string
+    {
+        return null;
     }
 
     protected function configure(): static
@@ -239,7 +256,7 @@ abstract class Column
      */
     protected function allowedSummaries(): array
     {
-        return self::SUMMARIES;
+        return static::SUMMARIES;
     }
 
     /**
@@ -262,7 +279,7 @@ abstract class Column
         }
 
         return match (true) {
-            $function === 'count' => e(self::formatCount((int) $value)),
+            $function === 'count' => e(NumberFormat::count((int) $value)),
             in_array($function, ['sum', 'avg'], true) => $this->renderSummary($value),
             default => $this->render($value),
         };
@@ -274,55 +291,7 @@ abstract class Column
      */
     protected function renderSummary(mixed $value): string
     {
-        return is_numeric($value) ? e(self::formatDecimal((float) $value, 2)) : $this->render($value);
-    }
-
-    /**
-     * $value with up to $decimals decimals, separated like a NumberColumn's (the `number.*_separator` config, or
-     * else the app locale's when the intl extension is there).
-     */
-    protected static function formatDecimal(float $value, int $decimals): string
-    {
-        // round() keeps the sign of a tiny negative number: -0.001 would show as "-0".
-        $value = round($value, $decimals) == 0 ? 0.0 : $value;
-        $decimalSeparator = config('datatable.number.decimal_separator');
-        $thousandsSeparator = config('datatable.number.thousands_separator');
-
-        if (OptionalDependency::isAvailable(NumberFormatter::class)) {
-            $formatter = new NumberFormatter(app()->getLocale(), NumberFormatter::DECIMAL);
-            $formatter->setAttribute(NumberFormatter::MAX_FRACTION_DIGITS, $decimals);
-
-            if ($decimalSeparator !== null) {
-                $formatter->setSymbol(NumberFormatter::DECIMAL_SEPARATOR_SYMBOL, (string) $decimalSeparator);
-            }
-
-            if ($thousandsSeparator !== null) {
-                $formatter->setSymbol(NumberFormatter::GROUPING_SEPARATOR_SYMBOL, (string) $thousandsSeparator);
-            }
-
-            return (string) $formatter->format($value);
-        }
-
-        $fraction = rtrim(explode('.', number_format(abs($value), $decimals, '.', ''))[1] ?? '', '0');
-
-        return number_format($value, strlen($fraction), (string) ($decimalSeparator ?? '.'), (string) ($thousandsSeparator ?? ','));
-    }
-
-    /**
-     * A count with thousands separated like a NumberColumn's: the `number.thousands_separator` config, or else
-     * the app locale's (1.234 in pt_BR) when the intl extension is there.
-     */
-    protected static function formatCount(int $count): string
-    {
-        if (($separator = config('datatable.number.thousands_separator')) !== null) {
-            return number_format($count, 0, '', (string) $separator);
-        }
-
-        if (! OptionalDependency::isAvailable(NumberFormatter::class)) {
-            return (string) $count;
-        }
-
-        return (string) (new NumberFormatter(app()->getLocale(), NumberFormatter::DECIMAL))->format($count);
+        return is_numeric($value) ? e(NumberFormat::decimal((float) $value, 2)) : $this->render($value);
     }
 
     /**
@@ -627,7 +596,7 @@ abstract class Column
 
         $text = trim(html_entity_decode(strip_tags($html), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
 
-        return '<span class="inline-block max-w-full overflow-hidden text-ellipsis whitespace-nowrap align-bottom" style="max-width: '.$this->truncate.'ch" title="'.e($text).'">'.$html.'</span>';
+        return '<span class="inline-block overflow-hidden text-ellipsis whitespace-nowrap align-bottom" style="max-width: min(100%, '.$this->truncate.'ch)" title="'.e($text).'">'.$html.'</span>';
     }
 
     /**
@@ -640,6 +609,38 @@ abstract class Column
         }
 
         return e($this->plainExportValue($value));
+    }
+
+    /**
+     * The value as a view prints it: markup (an HtmlString from formatUsing()) as it is, anything else as the
+     * text it exports (an enum as its value, a list joined by commas); a model throws, as it does on export.
+     */
+    public function displayValue(mixed $value): string|Htmlable
+    {
+        return $value instanceof Htmlable ? $value : (string) $this->plainExportValue($value);
+    }
+
+    /**
+     * What $source gives for a value, the way BadgeColumn::colors() and IconColumn::icons() read it: a closure's
+     * answer, else the array entry under the value (an enum by its value), else the enum's own $enumMethod().
+     */
+    protected function resolveForValue(null|array|Closure $source, string $enumMethod, mixed $value, mixed $row): mixed
+    {
+        if ($source instanceof Closure) {
+            return $source($value, $row);
+        }
+
+        $key = enum_value($value);
+
+        if (is_array($source) && is_scalar($key) && array_key_exists($key, $source)) {
+            return $source[$key];
+        }
+
+        if ($value instanceof UnitEnum && method_exists($value, $enumMethod)) {
+            return $value->{$enumMethod}();
+        }
+
+        return null;
     }
 
     /**

@@ -8,9 +8,9 @@ class ProgressColumn extends Column
 
     protected ?string $variant = null;
 
-    protected function configure(): static
+    protected function defaultView(): ?string
     {
-        return $this->view($this->resolveView());
+        return $this->resolveView();
     }
 
     /**

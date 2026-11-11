@@ -6,6 +6,11 @@ use Datalogix\DataTable\Columns\ColorColumn;
 use Datalogix\DataTable\Tests\TestCase;
 use ReflectionProperty;
 
+enum ColorName: string
+{
+    case Red = 'red';
+}
+
 class ColorColumnTest extends TestCase
 {
     public function test_configure_sets_the_color_view(): void
@@ -101,5 +106,30 @@ class ColorColumnTest extends TestCase
 
         $this->assertStringNotContainsString('style=', $html);
         $this->assertStringContainsString('background-image: url(https://example.com/track)', $html);
+    }
+
+    public function test_the_text_of_an_enum_or_a_list_is_the_text_it_exports(): void
+    {
+        $column = ColorColumn::make('color')->withText();
+
+        $this->assertStringContainsString('>red<', $column->build(['color' => ColorName::Red]));
+        $this->assertStringContainsString('>red, blue<', $column->build(['color' => ['red', 'blue']]));
+    }
+
+    public function test_build_renders_a_swatch_for_an_enum_value(): void
+    {
+        $column = ColorColumn::make('color');
+
+        $this->assertStringContainsString('background-color: red', $column->build(['color' => ColorName::Red]));
+    }
+
+    public function test_build_shows_the_text_of_a_value_without_a_swatch_even_without_with_text(): void
+    {
+        $column = ColorColumn::make('color');
+
+        $html = $column->build(['color' => 'not a color']);
+
+        $this->assertStringNotContainsString('style=', $html);
+        $this->assertStringContainsString('<span>not a color</span>', $html);
     }
 }

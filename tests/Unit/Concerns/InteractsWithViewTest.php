@@ -16,8 +16,8 @@ class InteractsWithViewTest extends TestCase
 {
     public function test_resolve_view_derives_a_view_name_from_the_class_convention(): void
     {
-        // BooleanColumn::configure() calls $this->view($this->resolveView())
-        // eagerly, so resolveView()'s convention (namespace::group.name)
+        // BooleanColumn::defaultView() returns resolveView(), which make()
+        // sets eagerly, so resolveView()'s convention (namespace::group.name)
         // must resolve to the real "datalogix::columns.boolean" view for
         // this to render at all.
         $html = BooleanColumn::make('is_admin')->build((object) ['is_admin' => true]);

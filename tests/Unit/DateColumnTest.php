@@ -229,4 +229,33 @@ class DateColumnTest extends TestCase
 
         $this->assertSame('02/01/2024', DateColumn::make('author.born_on')->timezone('America/Sao_Paulo')->build($post));
     }
+
+    public function test_text_given_by_format_using_is_shown_as_it_is(): void
+    {
+        $value = Carbon::create(2026, 1, 2, 10, 0, 0);
+
+        $column = DateColumn::make('created_at')->formatUsing(fn (Carbon $date) => $date->format('d/m/Y'));
+        $this->assertSame('02/01/2026', $column->build(['created_at' => $value]));
+
+        $column = DateColumn::make('created_at')->formatUsing(fn () => '2 days ago');
+        $this->assertSame('2 days ago', $column->build(['created_at' => $value]));
+
+        $column = DateColumn::make('created_at')->formatUsing(fn () => '<b>soon</b>');
+        $this->assertSame('&lt;b&gt;soon&lt;/b&gt;', $column->build(['created_at' => $value]));
+    }
+
+    public function test_a_date_given_by_format_using_is_still_formatted_by_the_column(): void
+    {
+        $column = DateColumn::make('created_at')->format('d/m/Y')->formatUsing(fn (Carbon $date) => $date->addDay());
+
+        $this->assertSame('03/01/2026', $column->build(['created_at' => Carbon::create(2026, 1, 2, 10, 0, 0)]));
+    }
+
+    public function test_format_using_leaves_the_export_and_summaries_alone(): void
+    {
+        $column = DateColumn::make('created_at')->formatUsing(fn () => '2 days ago');
+
+        $this->assertSame('2026-01-02 10:00:00', $column->exportValue(['created_at' => Carbon::create(2026, 1, 2, 10, 0, 0)]));
+        $this->assertSame('02/01/2026', $column->formatSummary('max', '2026-01-02'));
+    }
 }

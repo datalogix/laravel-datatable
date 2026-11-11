@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Columns;
 
+use Datalogix\DataTable\Concerns\InteractsWithDisk;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Number;
 use Illuminate\Support\Str;
@@ -9,6 +10,8 @@ use Throwable;
 
 class FileColumn extends Column
 {
+    use InteractsWithDisk;
+
     protected const ICONS_BY_EXTENSION = [
         'image' => ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp'],
         'video' => ['mp4', 'mov', 'avi', 'mkv', 'webm'],
@@ -22,20 +25,11 @@ class FileColumn extends Column
         'text' => ['txt', 'md'],
     ];
 
-    protected string $disk = 'public';
-
     protected bool $showSize = false;
 
-    protected function configure(): static
+    protected function defaultView(): ?string
     {
-        return $this->view($this->resolveView());
-    }
-
-    public function disk(string $disk): static
-    {
-        $this->disk = $disk;
-
-        return $this;
+        return $this->resolveView();
     }
 
     /**
@@ -61,10 +55,7 @@ class FileColumn extends Column
      */
     public function files(mixed $value): array
     {
-        return array_values(array_filter(
-            is_array($value) ? $value : [$value],
-            static fn (mixed $file): bool => is_string($file) && ! blank($file),
-        ));
+        return $this->paths($value);
     }
 
     /**
@@ -72,22 +63,7 @@ class FileColumn extends Column
      */
     public function resolveUrl(mixed $value, mixed $row = null): ?string
     {
-        if (! is_string($value) || blank($value)) {
-            return null;
-        }
-
-        // Schemes are case-insensitive: HTTPS:// is no path on the disk either.
-        if (Str::startsWith(strtolower($value), ['http://', 'https://', '//'])) {
-            return $value;
-        }
-
-        // A data: URL in a link can carry a whole HTML page; browsers block opening it directly, but
-        // nothing here needs one.
-        if (Str::startsWith(strtolower($value), 'data:')) {
-            return null;
-        }
-
-        return Storage::disk($this->disk)->url($value);
+        return $this->diskUrl($value, ['http://', 'https://', '//']);
     }
 
     public function filename(mixed $value): ?string
@@ -96,7 +72,10 @@ class FileColumn extends Column
             return null;
         }
 
-        return basename(parse_url($value, PHP_URL_PATH) ?: $value);
+        $filename = basename(parse_url($value, PHP_URL_PATH) ?: $value);
+
+        // A URL's path is encoded ("Relat%C3%B3rio%20final.pdf"); a path on the disk is the file's own name.
+        return Str::startsWith(strtolower($value), ['http://', 'https://', '//']) ? rawurldecode($filename) : $filename;
     }
 
     /**

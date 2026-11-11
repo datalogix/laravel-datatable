@@ -29,6 +29,21 @@ enum FakeIconStatus: string
     }
 }
 
+enum FakePureIconStatus
+{
+    case Pending;
+
+    public function icon(): string
+    {
+        return 'clock';
+    }
+
+    public function color(): string
+    {
+        return 'text-yellow-500';
+    }
+}
+
 class IconColumnTest extends TestCase
 {
     use RendersTallKitStubs;
@@ -105,5 +120,13 @@ class IconColumnTest extends TestCase
         $column = IconColumn::make('status');
 
         $this->assertSame('', trim($column->build(['status' => 'unknown'])));
+    }
+
+    public function test_icon_and_color_use_a_pure_enums_own_methods(): void
+    {
+        $column = IconColumn::make('status');
+
+        $this->assertSame('clock', $column->icon(FakePureIconStatus::Pending, []));
+        $this->assertSame('text-yellow-500', $column->color(FakePureIconStatus::Pending, []));
     }
 }

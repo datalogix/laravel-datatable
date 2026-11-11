@@ -3,7 +3,9 @@
 namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Columns\BadgeColumn;
+use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\View\ViewException;
 use ReflectionProperty;
 
 enum FakeStatus: string
@@ -17,6 +19,16 @@ enum FakeStatus: string
             self::Open => 'green',
             self::Closed => 'red',
         };
+    }
+}
+
+enum FakePureStatus
+{
+    case Pending;
+
+    public function color(): string
+    {
+        return 'yellow';
     }
 }
 
@@ -85,5 +97,48 @@ class BadgeColumnTest extends TestCase
         $html = $column->build(['status' => 'open']);
 
         $this->assertStringContainsString('tk:badge', $html);
+    }
+
+    public function test_color_uses_a_pure_enums_own_color_method(): void
+    {
+        $column = BadgeColumn::make('status');
+
+        $this->assertSame('yellow', $column->color(FakePureStatus::Pending, []));
+        $this->assertStringContainsString('Pending', $column->build(['status' => FakePureStatus::Pending]));
+    }
+
+    public function test_build_refuses_a_model_as_the_export_does(): void
+    {
+        $column = BadgeColumn::make('author');
+
+        // Thrown inside the view, so wrapped in a ViewException.
+        $this->expectException(ViewException::class);
+        $this->expectExceptionMessage('The data table column [author] reads a ['.Post::class.'] model');
+
+        $column->build(['author' => new Post(['title' => 'Hello'])]);
+    }
+
+    public function test_build_shows_false_as_the_text_it_exports(): void
+    {
+        $column = BadgeColumn::make('active');
+
+        $this->assertStringContainsString('>0</tk:badge>', $column->build(['active' => false]));
+        $this->assertStringContainsString('>a, b</tk:badge>', $column->build(['active' => [['a'], 'b']]));
+    }
+
+    public function test_a_subclass_overriding_configure_keeps_the_badge_view(): void
+    {
+        $column = StatusBadgeColumn::make('status');
+
+        $this->assertSame('datatable::columns.badge', (new ReflectionProperty($column, 'view'))->getValue($column));
+        $this->assertSame('green', $column->color('open', []));
+    }
+}
+
+class StatusBadgeColumn extends BadgeColumn
+{
+    protected function configure(): static
+    {
+        return $this->colors(['open' => 'green']);
     }
 }
