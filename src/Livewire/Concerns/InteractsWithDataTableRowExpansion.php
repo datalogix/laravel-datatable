@@ -23,7 +23,7 @@ trait InteractsWithDataTableRowExpansion
     {
         $builder = $this->resolveDataTableBuilder($key);
 
-        if (! $builder->hasRowExpansion()) {
+        if (! $builder->isExpandable()) {
             throw new LogicException("Data table [{$key}] has no expandable rows.");
         }
 

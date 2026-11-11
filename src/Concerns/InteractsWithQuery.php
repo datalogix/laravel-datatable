@@ -36,11 +36,18 @@ trait InteractsWithQuery
             $this->baseQuery = clone $source;
         }
 
+        $model = $this->baseQuery->getModel();
+
         foreach ($this->columns() as $column) {
-            $column->usingModel($this->baseQuery->getModel());
+            $column->usingModel($model);
         }
 
         return $this;
+    }
+
+    protected function baseModel(): ?Model
+    {
+        return isset($this->baseQuery) ? $this->baseQuery->getModel() : null;
     }
 
     public function query(): Builder

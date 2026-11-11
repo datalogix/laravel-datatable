@@ -23,8 +23,8 @@ trait InteractsWithImport
         // The model straight from the base query: query() would run modifyQueryUsing() every time a field is read.
         $this->importConfiguration = new ImportConfiguration(
             fn (): array => $this->columns(),
-            fn (): ?string => isset($this->baseQuery) ? $this->baseQuery->getModel()->getKeyName() : null,
-            fn (): ?Model => isset($this->baseQuery) ? $this->baseQuery->getModel() : null,
+            fn (): ?string => $this->baseModel()?->getKeyName(),
+            fn (): ?Model => $this->baseModel(),
         );
 
         match (true) {

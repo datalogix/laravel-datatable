@@ -7,6 +7,7 @@ use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithColumnOptions;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithColumnsOptedIn;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithStickyColumns;
+use Datalogix\DataTable\Tests\Support\ComparesTallKitColumnAttributes;
 use Datalogix\DataTable\Tests\TestCase;
 use Livewire\Livewire;
 
@@ -17,6 +18,8 @@ use Livewire\Livewire;
  */
 class DataTableColumnOptionsTest extends TestCase
 {
+    use ComparesTallKitColumnAttributes;
+
     public function test_each_header_cell_is_given_what_its_column_can_do(): void
     {
         Livewire::test(PostsTableWithColumnOptions::class)
@@ -70,23 +73,23 @@ class DataTableColumnOptionsTest extends TestCase
         $component = Livewire::test(PostsTableWithStickyColumns::class);
 
         foreach (['title', 'is_admin'] as $column) {
-            $component->assertSeeHtml('<td class="p-3 **:data-tallkit-label:sr-only" style="left: var(--tk-column-left-'.$column.', 0px);" data-column-key="'.$column.'" data-column-sticky="left" data-column-pinned="data-column-pinned">');
+            $component->assertSeeHtml($this->filterCellHtml($this->tallKitColumnAttributes($column, sticky: 'left')));
         }
 
-        $component->assertSeeHtml('<td class="p-3 **:data-tallkit-label:sr-only" data-column-key="slug">');
+        $component->assertSeeHtml($this->filterCellHtml($this->tallKitColumnAttributes('slug')));
     }
 
     public function test_the_offset_of_a_pinned_column_is_named_after_its_key(): void
     {
         Livewire::test(PostsTableWithStickyColumns::class)
-            ->assertSeeHtml('style="left: var(--tk-column-left-title, 0px);"')
-            ->assertSeeHtml('style="left: var(--tk-column-left-is_admin, 0px);"');
+            ->assertSeeHtml('style="'.$this->tallKitColumnAttributes('title', sticky: 'left')['style'].';"')
+            ->assertSeeHtml('style="'.$this->tallKitColumnAttributes('is_admin', sticky: 'left')['style'].';"');
     }
 
     public function test_a_table_without_sticky_columns_renders_no_pinned_cell(): void
     {
         Livewire::test(PostsTable::class)
-            ->assertDontSeeHtml('data-column-pinned')
-            ->assertDontSeeHtml('data-column-sticky');
+            ->assertDontSeeHtml($this->tallKitColumnAttributeName('column-pinned'))
+            ->assertDontSeeHtml($this->tallKitColumnAttributeName('column-sticky'));
     }
 }

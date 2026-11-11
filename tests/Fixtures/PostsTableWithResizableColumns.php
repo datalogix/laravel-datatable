@@ -24,8 +24,8 @@ class PostsTableWithResizableColumns extends Component
             ->for(Post::class)
             ->column(TextColumn::make('title'))
             ->column(TextColumn::make('slug')->hide())
-            ->action(Action::show())
-            ->bulkAction(BulkAction::delete())
+            ->action(Action::show()->call('show'))
+            ->bulkAction(BulkAction::delete()->call('deleteSelected'))
             ->expandable(fn ($row) => 'expanded')
             ->columnResizable();
     }

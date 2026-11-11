@@ -7,6 +7,7 @@ use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithFilterableColumn;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithHiddenColumn;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithoutColumnToggle;
+use Datalogix\DataTable\Tests\Support\ComparesTallKitColumnAttributes;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Js;
 use Livewire\Livewire;
@@ -18,6 +19,8 @@ use Livewire\Livewire;
  */
 class DataTableColumnVisibilityTest extends TestCase
 {
+    use ComparesTallKitColumnAttributes;
+
     public function test_the_columns_toggle_is_rendered_with_a_checkbox_for_every_column(): void
     {
         config(['datatable.column_toggle' => true]);
@@ -77,7 +80,7 @@ class DataTableColumnVisibilityTest extends TestCase
         $component = Livewire::test(PostsTableWithFilterableColumn::class);
 
         foreach (['title', 'slug'] as $column) {
-            $component->assertSeeHtml('<td class="p-3 **:data-tallkit-label:sr-only" data-column-key="'.$column.'" x-bind:hidden="isColumnHidden('.Js::from($column).')">');
+            $component->assertSeeHtml($this->filterCellHtml($this->tallKitColumnAttributes($column, toggleable: true)));
         }
     }
 

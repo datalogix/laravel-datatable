@@ -9,20 +9,20 @@ use Illuminate\Contracts\Support\Htmlable;
 
 class InteractsWithExpandableRowsTest extends TestCase
 {
-    public function test_has_row_expansion_is_false_by_default(): void
+    public function test_is_expandable_is_false_by_default(): void
     {
         $builder = DataTableBuilder::make(key: 'expandable-none')->for(Post::class);
 
-        $this->assertFalse($builder->hasRowExpansion());
+        $this->assertFalse($builder->isExpandable());
     }
 
-    public function test_has_row_expansion_is_true_once_configured(): void
+    public function test_is_expandable_is_true_once_configured(): void
     {
         $builder = DataTableBuilder::make(key: 'expandable-configured')
             ->for(Post::class)
             ->expandable(fn ($row) => 'details');
 
-        $this->assertTrue($builder->hasRowExpansion());
+        $this->assertTrue($builder->isExpandable());
     }
 
     public function test_build_row_expansion_renders_a_plain_string_return_value(): void

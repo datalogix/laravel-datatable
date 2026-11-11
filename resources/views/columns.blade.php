@@ -4,7 +4,7 @@
     $pinnable = $builder->hasColumnPinnable();
 @endphp
 <tk:table.columns.row>
-    @if ($builder->hasRowExpansion())
+    @if ($builder->isExpandable())
         <tk:table.column.expanded />
     @endif
 

@@ -24,7 +24,7 @@ class DataTableExportSelectedTest extends TestCase
         $html = html_entity_decode($test->html(), ENT_QUOTES);
         $modal = $test->instance()->dataTableModalName('export', $test->instance()->posts());
 
-        $this->assertStringContainsString("\$wire.\$set('dataTableExportRecordKeys', allMatching ? null : selectedIds, false); \$wire.\$set('dataTableExportColumnOrder', exportLayout ?? [], false); \$wire.openDataTableExport('posts').then(() => \$dispatch('modal-show', { name: '{$modal}' }))", $html);
+        $this->assertStringContainsString("\$wire.\$set('dataTableExportRecordKeys', allMatching ? null : selectedIds, false); \$wire.\$set('dataTableExportColumnOrder', exportLayout ?? [], false); \$wire.openDataTableExport('posts').then(() => \$dispatch('tallkit:modal-show', { name: '{$modal}' }))", $html);
         // Only this table's call lights the button up: the key is the call's only argument.
         $this->assertStringContainsString("wire:target=\"openDataTableExport('posts')\"", $html);
     }

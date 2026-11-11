@@ -17,7 +17,7 @@ trait InteractsWithExpandableRows
         return $this;
     }
 
-    public function hasRowExpansion(): bool
+    public function isExpandable(): bool
     {
         return $this->rowExpansionCallback !== null;
     }

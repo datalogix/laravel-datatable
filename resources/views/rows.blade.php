@@ -2,14 +2,14 @@
     $columns = $builder->columns();
     $hasActions = $builder->hasActions();
     $hasBulkActions = $builder->hasBulkActions();
-    $hasRowExpansion = $builder->hasRowExpansion();
+    $isExpandable = $builder->isExpandable();
     $hasPinnableColumns = $builder->hasColumnPinnable();
 @endphp
 <tk:table.rows>
     @forelse ($rows as $row)
         @php
             $recordKey = $builder->recordKey($row);
-            $isExpanded = $hasRowExpansion && $livewire->isDataTableRowExpanded($builder->key, $recordKey);
+            $isExpanded = $isExpandable && $livewire->isDataTableRowExpanded($builder->key, $recordKey);
             $toggleRowCall = 'toggleDataTableRow('.Js::from($builder->key).', '.Js::from($recordKey).')';
             $toggleRow = '$wire.'.$toggleRowCall;
         @endphp
@@ -17,9 +17,9 @@
             wire:key="row-{{ $recordKey }}"
             data-id="{{ $recordKey }}"
             {{-- Open or closed as the server knows it, so a request doesn't close an open row. --}}
-            :data-expanded="$hasRowExpansion ? ($isExpanded ? 'open' : 'close') : null"
+            :data-expanded="$isExpandable ? ($isExpanded ? 'open' : 'close') : null"
         >
-            @if ($hasRowExpansion)
+            @if ($isExpandable)
                 {{-- The table opens the row at once; the server then builds what goes in it. --}}
                 <tk:table.cell.expanded open:x-on:click="{{ $toggleRow }}" close:x-on:click="{{ $toggleRow }}" />
             @endif
@@ -48,7 +48,7 @@
             @endif
         </tk:table.row>
 
-        @if ($hasRowExpansion)
+        @if ($isExpandable)
             <tk:table.row.expanded
                 wire:key="row-{{ $recordKey }}-expanded"
                 :colspan="$builder->colspan()"
@@ -59,7 +59,7 @@
                 @else
                     {{-- The row opens at once; this fills it until the server has built what goes in it. --}}
                     <div wire:loading.flex wire:target="{{ $toggleRowCall }}" class="justify-center p-2">
-                        <tk:loading :variant="$builder->getLoadingIndicator() ?: true" />
+                        <tk:loading :variant="$builder->getLoading() ?: true" />
                     </div>
                 @endif
             </tk:table.row.expanded>

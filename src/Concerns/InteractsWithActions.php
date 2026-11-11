@@ -3,16 +3,16 @@
 namespace Datalogix\DataTable\Concerns;
 
 use Datalogix\DataTable\Actions\Action;
-use InvalidArgumentException;
 use LogicException;
 
 trait InteractsWithActions
 {
     protected array $actions = [];
 
-    protected string $actionsDisplay = 'inline';
-
-    protected int $actionsDropdownThreshold = 3;
+    /**
+     * From how many actions a row shows them in a menu; null shows them inline.
+     */
+    protected ?int $actionsDropdownThreshold = null;
 
     public function action(Action $action): static
     {
@@ -31,38 +31,37 @@ trait InteractsWithActions
         return $this->actions;
     }
 
+    /**
+     * Whether the table has an action column: whether an action shows is then up to each row.
+     */
     public function hasActions(): bool
     {
-        return $this->actions() !== [];
-    }
+        foreach ($this->actions as $action) {
+            if ($action->isRunnable()) {
+                return true;
+            }
+        }
 
-    public function actionsDisplay(string $mode, int $dropdownThreshold = 3): static
-    {
-        $this->actionsDisplay = in_array($mode, ['inline', 'dropdown'], true)
-            ? $mode
-            : throw new InvalidArgumentException("The actions display [{$mode}] is not valid: use [inline] or [dropdown].");
-        $this->actionsDropdownThreshold = max(1, $dropdownThreshold);
-
-        return $this;
+        return false;
     }
 
     public function actionsAsDropdown(int $threshold = 3): static
     {
-        return $this->actionsDisplay('dropdown', $threshold);
+        $this->actionsDropdownThreshold = max(1, $threshold);
+
+        return $this;
     }
 
     public function actionsInline(): static
     {
-        return $this->actionsDisplay('inline');
+        $this->actionsDropdownThreshold = null;
+
+        return $this;
     }
 
     public function shouldUseActionsDropdownForCount(int $visibleActionsCount): bool
     {
-        if ($this->actionsDisplay !== 'dropdown') {
-            return false;
-        }
-
-        return $visibleActionsCount >= $this->actionsDropdownThreshold;
+        return $this->actionsDropdownThreshold !== null && $visibleActionsCount >= $this->actionsDropdownThreshold;
     }
 
     public function findAction(string $name): ?Action

@@ -9,6 +9,11 @@ trait InteractsWithBulkActions
 {
     protected array $bulkActions = [];
 
+    /**
+     * visibleBulkActions() as last worked out: it is asked many times a render, and runs every visible() closure.
+     */
+    protected ?array $visibleBulkActions = null;
+
     public function bulkAction(BulkAction $bulkAction): static
     {
         if ($this->findBulkAction($bulkAction->name())) {
@@ -16,6 +21,7 @@ trait InteractsWithBulkActions
         }
 
         $this->bulkActions[] = $bulkAction;
+        $this->visibleBulkActions = null;
 
         return $this;
     }
@@ -30,13 +36,18 @@ trait InteractsWithBulkActions
      */
     public function hasBulkActions(): bool
     {
-        foreach ($this->bulkActions as $bulkAction) {
-            if ($bulkAction->isVisible()) {
-                return true;
-            }
-        }
+        return $this->visibleBulkActions() !== [];
+    }
 
-        return false;
+    /**
+     * @return list<BulkAction>
+     */
+    public function visibleBulkActions(): array
+    {
+        return $this->visibleBulkActions ??= array_values(array_filter(
+            $this->bulkActions,
+            fn (BulkAction $bulkAction) => $bulkAction->isVisible() && $bulkAction->isRunnable(),
+        ));
     }
 
     public function findBulkAction(string $name): ?BulkAction

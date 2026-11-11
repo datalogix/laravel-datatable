@@ -3,8 +3,8 @@
 namespace Datalogix\DataTable\Concerns;
 
 use Datalogix\DataTable\Columns\Column;
-use Illuminate\Support\Js;
 use LogicException;
+use TALLKit\TALLKit;
 
 trait InteractsWithColumns
 {
@@ -15,7 +15,7 @@ trait InteractsWithColumns
 
     protected array $columns = [];
 
-    protected bool $columnToggle = true;
+    protected bool $columnToggle = false;
 
     protected bool $columnDraggable = false;
 
@@ -38,8 +38,8 @@ trait InteractsWithColumns
             $this->assertFilterNameIsFree($filter->name());
         }
 
-        if (isset($this->baseQuery)) {
-            $column->usingModel($this->baseQuery->getModel());
+        if ($model = $this->baseModel()) {
+            $column->usingModel($model);
         }
 
         $this->columns[] = $column;
@@ -103,13 +103,9 @@ trait InteractsWithColumns
     /**
      * Whether columns can be resized unless a column says otherwise (see Column::resizable()).
      */
-    public function columnResizable(bool $enabled = true, ?int $maxMinWidth = null): static
+    public function columnResizable(bool $enabled = true): static
     {
         $this->columnResizable = $enabled;
-
-        if ($maxMinWidth !== null) {
-            $this->columnMaxMinWidth($maxMinWidth);
-        }
 
         return $this;
     }
@@ -168,33 +164,13 @@ trait InteractsWithColumns
      */
     public function columnCellAttributes(Column $column): array
     {
-        $attributes = ['data-column-key' => $column->name()];
-
-        if ($column->isHidden()) {
-            $attributes['hidden'] = true;
-            $attributes['data-column-hidden'] = true;
-        }
-
-        if ($this->hasColumnToggle()) {
-            $attributes['x-bind:hidden'] = 'isColumnHidden('.Js::from($column->name()).')';
-        }
-
-        if ($column->isSticky()) {
-            $attributes['data-column-sticky'] = 'left';
-            $attributes['data-column-pinned'] = true;
-        }
-
-        $pinnable = $this->isColumnPinnable($column);
-
-        if ($pinnable) {
-            $attributes['x-bind:data-column-pinned'] = 'isColumnPinned('.Js::from($column->name()).')';
-        }
-
-        if ($column->isSticky() || $pinnable) {
-            $attributes['style'] = 'left: var(--tk-column-left-'.preg_replace('/[^\w-]/', '-', $column->name()).', 0px)';
-        }
-
-        return $attributes;
+        return app(TALLKit::class)->tableColumnAttributes(
+            $column->name(),
+            toggleable: $this->hasColumnToggle(),
+            hidden: $column->isHidden(),
+            sticky: $column->isSticky() ? 'left' : null,
+            pinnable: $this->isColumnPinnable($column),
+        )->getAttributes();
     }
 
     /**
@@ -218,7 +194,7 @@ trait InteractsWithColumns
     {
         $this->columnMaxMinWidth = $width === null || $width <= 0
             ? null
-            : max(self::COLUMN_MIN_WIDTH, $width);
+            : max(static::COLUMN_MIN_WIDTH, $width);
 
         return $this;
     }
@@ -235,27 +211,11 @@ trait InteractsWithColumns
     {
         return ($this->hasActions() ? 1 : 0)
             + ($this->hasBulkActions() ? 1 : 0)
-            + ($this->hasRowExpansion() ? 1 : 0);
+            + ($this->isExpandable() ? 1 : 0);
     }
 
     public function colspan(): int
     {
         return count($this->columns()) + $this->fixedColumnsCount();
-    }
-
-    public function defaultColumnVisibility(): array
-    {
-        $visibility = [];
-
-        foreach ($this->columns() as $column) {
-            $visibility[$column->name()] = ! $column->isHidden();
-        }
-
-        return $visibility;
-    }
-
-    public function defaultColumnOrder(): array
-    {
-        return array_map(fn (Column $column) => $column->name(), $this->columns());
     }
 }

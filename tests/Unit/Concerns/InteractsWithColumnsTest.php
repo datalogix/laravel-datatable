@@ -7,12 +7,14 @@ use Datalogix\DataTable\Actions\BulkAction;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\Support\ComparesTallKitColumnAttributes;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Js;
 
 class InteractsWithColumnsTest extends TestCase
 {
+    use ComparesTallKitColumnAttributes;
+
     public function test_has_columns_is_false_by_default_and_true_once_one_is_registered(): void
     {
         $builder = DataTableBuilder::make(key: 'columns-none')->for(Post::class);
@@ -39,7 +41,7 @@ class InteractsWithColumnsTest extends TestCase
         $builder = DataTableBuilder::make(key: 'columns-colspan-actions')
             ->for(Post::class)
             ->column(TextColumn::make('title'))
-            ->action(Action::show());
+            ->action(Action::show()->call('show'));
 
         $this->assertSame(2, $builder->colspan());
     }
@@ -49,7 +51,7 @@ class InteractsWithColumnsTest extends TestCase
         $builder = DataTableBuilder::make(key: 'columns-colspan-bulk')
             ->for(Post::class)
             ->column(TextColumn::make('title'))
-            ->bulkAction(BulkAction::delete());
+            ->bulkAction(BulkAction::delete()->call('deleteSelected'));
 
         $this->assertSame(2, $builder->colspan());
     }
@@ -70,8 +72,8 @@ class InteractsWithColumnsTest extends TestCase
             ->for(Post::class)
             ->column(TextColumn::make('title'))
             ->column(TextColumn::make('slug'))
-            ->action(Action::show())
-            ->bulkAction(BulkAction::delete())
+            ->action(Action::show()->call('show'))
+            ->bulkAction(BulkAction::delete()->call('deleteSelected'))
             ->expandable(fn ($row) => 'expanded');
 
         $this->assertSame(5, $builder->colspan());
@@ -88,26 +90,6 @@ class InteractsWithColumnsTest extends TestCase
             ->column($slug);
 
         $this->assertSame([$title, $slug], $builder->columns());
-    }
-
-    public function test_default_column_visibility_marks_every_column_visible_by_default(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-visible-default')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'));
-
-        $this->assertSame(['title' => true, 'slug' => true], $builder->defaultColumnVisibility());
-    }
-
-    public function test_default_column_visibility_marks_columns_flagged_hidden_as_not_visible(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-visible-hidden')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug')->hide());
-
-        $this->assertSame(['title' => true, 'slug' => false], $builder->defaultColumnVisibility());
     }
 
     public function test_the_column_toggle_is_disabled_by_default(): void
@@ -222,16 +204,6 @@ class InteractsWithColumnsTest extends TestCase
         $this->assertTrue($builder->hasColumnDraggable());
     }
 
-    public function test_default_column_order_follows_the_declared_columns_including_hidden_ones(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-order')
-            ->for(Post::class)
-            ->column(TextColumn::make('slug')->hide())
-            ->column(TextColumn::make('title'));
-
-        $this->assertSame(['slug', 'title'], $builder->defaultColumnOrder());
-    }
-
     public function test_resizing_columns_can_be_disabled_through_config(): void
     {
         config(['datatable.column_resizable' => false]);
@@ -307,7 +279,7 @@ class InteractsWithColumnsTest extends TestCase
         $builder = DataTableBuilder::make(key: 'columns-max-min-table')
             ->for(Post::class)
             ->column(TextColumn::make('title'))
-            ->columnResizable(maxMinWidth: 300);
+            ->columnMaxMinWidth(300);
 
         $this->assertSame(300, $builder->getColumnMaxMinWidth());
 
@@ -334,8 +306,8 @@ class InteractsWithColumnsTest extends TestCase
 
         $this->assertSame(0, $builder->fixedColumnsCount());
 
-        $builder->action(Action::show())
-            ->bulkAction(BulkAction::delete())
+        $builder->action(Action::show()->call('show'))
+            ->bulkAction(BulkAction::delete()->call('deleteSelected'))
             ->expandable(fn ($row) => 'expanded');
 
         $this->assertSame(3, $builder->fixedColumnsCount());
@@ -448,7 +420,7 @@ class InteractsWithColumnsTest extends TestCase
         $this->assertSame(['slug', 'is_admin'], $builder->draggableColumnNames());
     }
 
-    public function test_a_cell_written_by_hand_is_tied_to_its_column_by_its_key(): void
+    public function test_a_cell_written_by_hand_gets_the_same_attributes_as_tallkit_gives_its_cells(): void
     {
         $builder = DataTableBuilder::make(key: 'columns-cell-key')
             ->for(Post::class)
@@ -456,7 +428,7 @@ class InteractsWithColumnsTest extends TestCase
             ->column(TextColumn::make('slug'))
             ->columnToggle(false);
 
-        $this->assertSame(['data-column-key' => 'title'], $builder->columnCellAttributes($title));
+        $this->assertSame($this->tallKitColumnAttributes('title'), $builder->columnCellAttributes($title));
     }
 
     public function test_a_cell_written_by_hand_follows_the_visibility_of_its_column_when_columns_can_be_toggled(): void
@@ -467,10 +439,7 @@ class InteractsWithColumnsTest extends TestCase
             ->column(TextColumn::make('slug'))
             ->columnToggle();
 
-        $this->assertSame([
-            'data-column-key' => 'title',
-            'x-bind:hidden' => 'isColumnHidden('.Js::from('title').')',
-        ], $builder->columnCellAttributes($title));
+        $this->assertSame($this->tallKitColumnAttributes('title', toggleable: true), $builder->columnCellAttributes($title));
     }
 
     public function test_a_cell_written_by_hand_starts_hidden_when_its_column_does(): void
@@ -481,11 +450,17 @@ class InteractsWithColumnsTest extends TestCase
             ->column(TextColumn::make('slug'))
             ->columnToggle(false);
 
-        $this->assertSame([
-            'data-column-key' => 'title',
-            'hidden' => true,
-            'data-column-hidden' => true,
-        ], $builder->columnCellAttributes($title));
+        $this->assertSame($this->tallKitColumnAttributes('title', hidden: true), $builder->columnCellAttributes($title));
+    }
+
+    public function test_a_cell_written_by_hand_names_the_offset_of_an_accented_column_like_tallkit_does(): void
+    {
+        $builder = DataTableBuilder::make(key: 'columns-cell-accented')
+            ->for(Post::class)
+            ->column($price = TextColumn::make('preço')->sticky())
+            ->columnToggle(false);
+
+        $this->assertSame($this->tallKitColumnAttributes('preço', sticky: 'left'), $builder->columnCellAttributes($price));
     }
 
     public function test_a_cell_written_by_hand_is_pinned_at_the_offset_named_after_its_column(): void
@@ -496,12 +471,7 @@ class InteractsWithColumnsTest extends TestCase
             ->column(TextColumn::make('slug'))
             ->columnToggle(false);
 
-        $this->assertSame([
-            'data-column-key' => 'user.full_name',
-            'data-column-sticky' => 'left',
-            'data-column-pinned' => true,
-            'style' => 'left: var(--tk-column-left-user-full_name, 0px)',
-        ], $builder->columnCellAttributes($title));
+        $this->assertSame($this->tallKitColumnAttributes('user.full_name', sticky: 'left'), $builder->columnCellAttributes($title));
     }
 
     public function test_a_table_lets_the_user_pin_columns_only_when_it_is_told_to(): void
@@ -580,18 +550,7 @@ class InteractsWithColumnsTest extends TestCase
             ->columnToggle(false)
             ->columnPinnable();
 
-        $this->assertSame([
-            'data-column-key' => 'title',
-            'x-bind:data-column-pinned' => 'isColumnPinned('.Js::from('title').')',
-            'style' => 'left: var(--tk-column-left-title, 0px)',
-        ], $builder->columnCellAttributes($title));
-
-        $this->assertSame([
-            'data-column-key' => 'slug',
-            'data-column-sticky' => 'left',
-            'data-column-pinned' => true,
-            'x-bind:data-column-pinned' => 'isColumnPinned('.Js::from('slug').')',
-            'style' => 'left: var(--tk-column-left-slug, 0px)',
-        ], $builder->columnCellAttributes($slug));
+        $this->assertSame($this->tallKitColumnAttributes('title', pinnable: true), $builder->columnCellAttributes($title));
+        $this->assertSame($this->tallKitColumnAttributes('slug', sticky: 'left', pinnable: true), $builder->columnCellAttributes($slug));
     }
 }

@@ -1,5 +1,5 @@
 @php
-    $loading = $builder->getLoadingIndicator();
+    $loading = $builder->getLoading();
     $booting = $loading && ($builder->hasColumnToggle() || $builder->hasColumnDraggable() || $builder->hasColumnResizable() || $builder->hasColumnPinnable());
     $stateModel = $builder->name ? "dataTableStates.{$builder->name}" : 'dataTableStates';
 

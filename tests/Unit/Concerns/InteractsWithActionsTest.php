@@ -6,7 +6,6 @@ use Datalogix\DataTable\Actions\Action;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
-use InvalidArgumentException;
 use LogicException;
 
 class InteractsWithActionsTest extends TestCase
@@ -17,7 +16,23 @@ class InteractsWithActionsTest extends TestCase
 
         $this->assertFalse($builder->hasActions());
 
-        $builder->action(Action::show());
+        $builder->action(Action::show()->call('show'));
+
+        $this->assertTrue($builder->hasActions());
+    }
+
+    public function test_an_action_with_nothing_to_do_does_not_make_an_action_column(): void
+    {
+        config(['app.debug' => false]);
+
+        $builder = DataTableBuilder::make(key: 'actions-not-runnable')
+            ->for(Post::class)
+            ->action(Action::make('noop'));
+
+        $this->assertFalse($builder->hasActions());
+        $this->assertSame(0, $builder->fixedColumnsCount());
+
+        $builder->action(Action::make('archive')->call('archive'));
 
         $this->assertTrue($builder->hasActions());
     }
@@ -68,14 +83,6 @@ class InteractsWithActionsTest extends TestCase
             ->actionsAsDropdown(threshold: 0);
 
         $this->assertTrue($builder->shouldUseActionsDropdownForCount(1));
-    }
-
-    public function test_actions_display_refuses_an_unknown_mode(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The actions display [not-a-real-mode] is not valid: use [inline] or [dropdown].');
-
-        DataTableBuilder::make(key: 'actions-unknown-mode')->actionsDisplay('not-a-real-mode');
     }
 
     public function test_find_action_returns_the_matching_action(): void

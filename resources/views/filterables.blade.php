@@ -6,7 +6,7 @@
             'x-bind:hidden' => $builder->hasColumnToggle() ? '! '.Js::from(array_keys($builder->columnFilterModels())).'.some((name) => ! isColumnHidden(name))' : null,
         ])
     }}>
-        @if ($builder->hasRowExpansion())
+        @if ($builder->isExpandable())
             <tk:table.column class="w-0" />
         @endif
 

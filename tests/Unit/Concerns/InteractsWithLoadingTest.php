@@ -12,7 +12,7 @@ class InteractsWithLoadingTest extends TestCase
     {
         $builder = DataTableBuilder::make(key: 'loading-default')->for(Post::class);
 
-        $this->assertSame(config('datatable.loading'), $builder->getLoadingIndicator());
+        $this->assertSame(config('datatable.loading'), $builder->getLoading());
     }
 
     public function test_it_can_be_disabled(): void
@@ -21,7 +21,7 @@ class InteractsWithLoadingTest extends TestCase
             ->for(Post::class)
             ->loading(false);
 
-        $this->assertFalse($builder->getLoadingIndicator());
+        $this->assertFalse($builder->getLoading());
     }
 
     public function test_it_can_be_explicitly_enabled(): void
@@ -30,7 +30,7 @@ class InteractsWithLoadingTest extends TestCase
             ->for(Post::class)
             ->loading(true);
 
-        $this->assertTrue($builder->getLoadingIndicator());
+        $this->assertTrue($builder->getLoading());
     }
 
     public function test_it_accepts_a_custom_indicator_string(): void
@@ -39,6 +39,6 @@ class InteractsWithLoadingTest extends TestCase
             ->for(Post::class)
             ->loading('spinner');
 
-        $this->assertSame('spinner', $builder->getLoadingIndicator());
+        $this->assertSame('spinner', $builder->getLoading());
     }
 }

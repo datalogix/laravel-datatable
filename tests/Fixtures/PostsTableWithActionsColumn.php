@@ -23,7 +23,7 @@ class PostsTableWithActionsColumn extends Component
             ->for(Post::class)
             ->column(TextColumn::make('title')->filterable())
             ->column(TextColumn::make('slug'))
-            ->action(Action::show())
+            ->action(Action::show()->call('show'))
             ->columnResizable();
     }
 

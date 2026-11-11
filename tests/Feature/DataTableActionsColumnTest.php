@@ -9,12 +9,15 @@ use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithActionsColumn;
+use Datalogix\DataTable\Tests\Support\ComparesTallKitColumnAttributes;
 use Datalogix\DataTable\Tests\TestCase;
 use Livewire\Component;
 use Livewire\Livewire;
 
 class DataTableActionsColumnTest extends TestCase
 {
+    use ComparesTallKitColumnAttributes;
+
     public function test_the_actions_column_is_pinned_to_the_right_edge_in_the_header_the_rows_and_the_filter_row(): void
     {
         Post::create(['title' => 'Hello', 'slug' => 'hello']);
@@ -36,7 +39,7 @@ class DataTableActionsColumnTest extends TestCase
     {
         $html = Livewire::test(PostsTableWithActionsColumn::class)->html();
 
-        $this->assertStringNotContainsString('data-column-key="actions"', $html);
+        $this->assertStringNotContainsString($this->tallKitColumnAttributeName('column-key').'="actions"', $html);
         // A col of its own, with no key: it only keeps the width it had.
         $this->assertStringContainsString('<tk:table.col fixed="actions" />', $html);
         $this->assertStringContainsString('<tk:table.column label="Actions" class="w-0" sticky />', $html);

@@ -5,8 +5,8 @@ namespace Datalogix\DataTable\Tests\Feature;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithPinnableColumns;
+use Datalogix\DataTable\Tests\Support\ComparesTallKitColumnAttributes;
 use Datalogix\DataTable\Tests\TestCase;
-use Illuminate\Support\Js;
 use Livewire\Livewire;
 
 /**
@@ -16,6 +16,8 @@ use Livewire\Livewire;
  */
 class DataTableColumnPinnableTest extends TestCase
 {
+    use ComparesTallKitColumnAttributes;
+
     public function test_the_table_is_told_whether_columns_can_be_pinned(): void
     {
         Livewire::test(PostsTableWithPinnableColumns::class)
@@ -37,7 +39,7 @@ class DataTableColumnPinnableTest extends TestCase
 
         Livewire::test(PostsTable::class)
             ->assertDontSeeHtml('label="Reset columns"')
-            ->assertDontSeeHtml('x-bind:data-column-pinned');
+            ->assertDontSeeHtml('x-bind:'.$this->tallKitColumnAttributeName('column-pinned'));
     }
 
     public function test_columns_can_be_made_pinnable_through_config(): void
@@ -60,18 +62,18 @@ class DataTableColumnPinnableTest extends TestCase
     public function test_the_filter_row_cell_of_a_pinnable_column_follows_the_pin_of_its_column(): void
     {
         Livewire::test(PostsTableWithPinnableColumns::class)
-            ->assertSeeHtml('<td class="p-3 **:data-tallkit-label:sr-only" style="left: var(--tk-column-left-slug, 0px);" data-column-key="slug" x-bind:data-column-pinned="isColumnPinned('.Js::from('slug').')">');
+            ->assertSeeHtml($this->filterCellHtml($this->tallKitColumnAttributes('slug', pinnable: true)));
     }
 
     public function test_the_filter_row_cell_of_a_column_that_starts_pinned_is_pinned_from_the_start_and_can_be_unpinned(): void
     {
         Livewire::test(PostsTableWithPinnableColumns::class)
-            ->assertSeeHtml('<td class="p-3 **:data-tallkit-label:sr-only" style="left: var(--tk-column-left-title, 0px);" data-column-key="title" data-column-sticky="left" data-column-pinned="data-column-pinned" x-bind:data-column-pinned="isColumnPinned('.Js::from('title').')">');
+            ->assertSeeHtml($this->filterCellHtml($this->tallKitColumnAttributes('title', sticky: 'left', pinnable: true)));
     }
 
     public function test_the_filter_row_cell_of_a_column_that_opts_out_of_pinning_is_never_pinned(): void
     {
         Livewire::test(PostsTableWithPinnableColumns::class)
-            ->assertSeeHtml('<td class="p-3 **:data-tallkit-label:sr-only" data-column-key="is_admin">');
+            ->assertSeeHtml($this->filterCellHtml($this->tallKitColumnAttributes('is_admin')));
     }
 }

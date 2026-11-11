@@ -7,7 +7,7 @@
     {{-- Over every row the table lists (search and filters, all pages), not only the page on screen. --}}
     <tk:table.footer>
         <tr data-role="row-summary">
-            @if ($builder->hasRowExpansion())
+            @if ($builder->isExpandable())
                 <td></td>
             @endif
 

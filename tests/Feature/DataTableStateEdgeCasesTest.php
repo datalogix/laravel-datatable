@@ -105,7 +105,7 @@ class PostsTableWithDashedName extends Component
         return DataTableBuilder::make(name: 'my-table')
             ->for(Post::class)
             ->column(TextColumn::make('title'))
-            ->bulkAction(BulkAction::delete());
+            ->bulkAction(BulkAction::delete()->call('deleteSelected'));
     }
 
     public function render()

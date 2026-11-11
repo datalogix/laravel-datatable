@@ -1,4 +1,3 @@
-
 @if ($builder->hasBulkActions())
     @php
         // "Select all" reaches past this page to everything the table lists, up to the selection limit.
@@ -25,7 +24,8 @@
             align="right"
             class="p-2"
         >
-            <span x-text="allMatching
+            <span
+                x-text="allMatching
                 ? {{ Js::from(trans_choice('All :count results selected', $matchingCount)) }}
                 : (selectedIds.length === 1 ? {{ Js::from($selectedOne) }} : {{ Js::from($selectedMany) }}).replace('__COUNT__', selectedIds.length)"
             ></span>
@@ -47,22 +47,21 @@
                 />
             @endif
 
-            @foreach ($builder->bulkActions() as $bulkAction)
-                @continue(! $bulkAction->isVisible())
+            @foreach ($builder->visibleBulkActions() as $bulkAction)
                 @php
                     // The selection goes along with the call (deferred $set), which is then left with the table and action
                     // names: what lets wire:target below match this button's call alone.
-                    $bulkArguments = Js::from($builder->key) . ', ' . Js::from($bulkAction->name());
+                    $bulkArguments = Js::from($builder->key).', '.Js::from($bulkAction->name());
                     $bulkSelection = "\$wire.\$set('dataTableBulkRecordKeys', selectedIds, false), \$wire.\$set('dataTableBulkAllMatching', allMatching, false), ";
-                    $runBulkAction = "({$bulkSelection}\$wire.runBulkAction({$bulkArguments}))" . ($bulkAction->keepsSelection() ? '' : '.then(() => resetSelection())');
-                    $isDanger = Js::from(($bulkAction->attributes()['variant'] ?? null) === 'danger');
+                    $runBulkAction = "({$bulkSelection}\$wire.runBulkAction({$bulkArguments}))".($bulkAction->keepsSelection() ? '' : '.then(() => resetSelection())');
+                    $isDanger = Js::from($bulkAction->isDanger());
 
                     // Only a confirm()/authorize() closure needs the server to look at the selection first: a fixed
                     // message (or none) is known right here, so asking the server for it would be a wasted request.
                     $bulkClick = $bulkAction->needsRecordsToConfirm()
                         ? "({$bulkSelection}\$wire.getBulkActionConfirmMessage({$bulkArguments})).then((message) => askConfirm(message, () => {$runBulkAction}, {$isDanger}))"
-                        : 'askConfirm(' . Js::from($bulkAction->getConfirmMessage(collect())) . ", () => {$runBulkAction}, {$isDanger})";
-                    $bulkTarget = "runBulkAction({$bulkArguments})" . ($bulkAction->needsRecordsToConfirm() ? ", getBulkActionConfirmMessage({$bulkArguments})" : '');
+                        : 'askConfirm('.Js::from($bulkAction->getConfirmMessage(collect())).", () => {$runBulkAction}, {$isDanger})";
+                    $bulkTarget = "runBulkAction({$bulkArguments})".($bulkAction->needsRecordsToConfirm() ? ", getBulkActionConfirmMessage({$bulkArguments})" : '');
                 @endphp
                 <tk:button
                     :attributes="$bulkAction->attributesBag()"
@@ -83,9 +82,9 @@
                     // The rows and layout go along with the call (deferred $set), which then has the table key as its only
                     // argument: what lets wire:target below match this table's call alone.
                     $exportSelected = "\$wire.\$set('dataTableExportRecordKeys', allMatching ? null : selectedIds, false); "
-                        . "\$wire.\$set('dataTableExportColumnOrder', exportLayout ?? [], false); "
-                        . '$wire.openDataTableExport(' . Js::from($builder->key) . ')'
-                        . ".then(() => \$dispatch('modal-show', { name: " . Js::from($livewire->dataTableModalName('export', $builder)) . ' }))';
+                        ."\$wire.\$set('dataTableExportColumnOrder', exportLayout ?? [], false); "
+                        .'$wire.openDataTableExport('.Js::from($builder->key).')'
+                        .".then(() => \$dispatch('tallkit:modal-show', { name: ".Js::from($livewire->dataTableModalName('export', $builder)).' }))';
                 @endphp
                 <tk:button
                     x-on:click="{{ $exportSelected }}"

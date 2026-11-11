@@ -16,7 +16,7 @@ class InteractsWithBulkActionsTest extends TestCase
 
         $this->assertFalse($builder->hasBulkActions());
 
-        $builder->bulkAction(BulkAction::delete());
+        $builder->bulkAction(BulkAction::delete()->call('deleteSelected'));
 
         $this->assertTrue($builder->hasBulkActions());
     }
@@ -29,9 +29,20 @@ class InteractsWithBulkActionsTest extends TestCase
 
         $this->assertFalse($builder->hasBulkActions());
 
-        $builder->bulkAction(BulkAction::make('archive')->visible(fn () => true));
+        $builder->bulkAction(BulkAction::make('archive')->call('archive')->visible(fn () => true));
 
         $this->assertTrue($builder->hasBulkActions());
+    }
+
+    public function test_visible_bulk_actions_lists_the_ones_the_user_can_run_in_their_order(): void
+    {
+        $builder = DataTableBuilder::make(key: 'bulk-actions-visible')
+            ->for(Post::class)
+            ->bulkAction($archive = BulkAction::make('archive')->call('archive'))
+            ->bulkAction(BulkAction::make('hidden')->call('hidden')->hidden())
+            ->bulkAction($publish = BulkAction::make('publish')->call('publish'));
+
+        $this->assertSame([$archive, $publish], $builder->visibleBulkActions());
     }
 
     public function test_find_bulk_action_returns_the_matching_action(): void
@@ -86,5 +97,28 @@ class InteractsWithBulkActionsTest extends TestCase
     {
         $this->assertFalse(BulkAction::make('archive')->keepsSelection());
         $this->assertTrue(BulkAction::make('archive')->keepSelection()->keepsSelection());
+    }
+
+    public function test_has_bulk_actions_works_out_the_visible_closures_once_until_an_action_is_added(): void
+    {
+        $calls = 0;
+
+        $builder = DataTableBuilder::make(key: 'bulk-actions-memo')
+            ->for(Post::class)
+            ->bulkAction(BulkAction::make('archive')->call('archive')->visible(function () use (&$calls) {
+                $calls++;
+
+                return false;
+            }));
+
+        $this->assertFalse($builder->hasBulkActions());
+        $this->assertFalse($builder->hasBulkActions());
+        $this->assertFalse($builder->hasBulkActions());
+        $this->assertSame(1, $calls);
+
+        $builder->bulkAction(BulkAction::make('publish')->call('publish'));
+
+        $this->assertTrue($builder->hasBulkActions());
+        $this->assertSame(2, $calls);
     }
 }

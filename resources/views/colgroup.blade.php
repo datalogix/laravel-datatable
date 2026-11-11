@@ -1,7 +1,7 @@
 @if ($builder->hasColumnResizable())
     {{-- One col per grid column, so widths hold no matter which row comes first in the table (the bulk actions bar and the filter row sit above the header). --}}
     <tk:table.colgroup>
-        @if ($builder->hasRowExpansion())
+        @if ($builder->isExpandable())
             <tk:table.col fixed="expand" />
         @endif
 

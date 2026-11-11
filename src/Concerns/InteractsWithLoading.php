@@ -13,7 +13,7 @@ trait InteractsWithLoading
         return $this;
     }
 
-    public function getLoadingIndicator(): bool|string
+    public function getLoading(): bool|string
     {
         return $this->loading;
     }
