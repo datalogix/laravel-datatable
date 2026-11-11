@@ -230,7 +230,15 @@ trait InteractsWithDataTableExport
         }
 
         DataTableStatusStore::finish('export', $exportId, $file);
-        DataTableExportFinished::dispatchSafely($exportId, $key, $file['disk'], $file['path']);
+        DataTableExportFinished::dispatchSafely(
+            exportId: $exportId,
+            dataTableKey: $key,
+            disk: $file['disk'],
+            path: $file['path'],
+            filename: $file['filename'],
+            componentName: $this->getName(),
+            startedBy: AuthContext::capture(),
+        );
 
         $this->redirect(DataTableDownloadController::url('export', $exportId));
     }
@@ -343,7 +351,6 @@ trait InteractsWithDataTableExport
             mountState: MountStateSnapshot::capture($this, $config->mountStateProperties()),
             format: $format,
             state: $state->toArray(),
-            recordKeys: null,
             columns: $columns,
             exportId: $exportId,
             auth: AuthContext::capture(),

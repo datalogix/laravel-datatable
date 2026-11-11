@@ -5,6 +5,8 @@ namespace Datalogix\DataTable\Tests\Feature;
 use Closure;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\Events\DataTableExportFinished;
+use Datalogix\DataTable\Events\DataTableImportFinished;
 use Datalogix\DataTable\Jobs\ExportDataTableJob;
 use Datalogix\DataTable\Jobs\ImportDataTableJob;
 use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
@@ -52,7 +54,6 @@ class DataTableJobLifecycleTest extends TestCase
             mountState: [],
             format: 'csv',
             state: null,
-            recordKeys: null,
             columns: null,
             exportId: $exportId,
         );
@@ -325,6 +326,57 @@ class DataTableJobLifecycleTest extends TestCase
         $this->assertSame(['Two'], Post::pluck('title')->all());
         $this->assertSame(['status' => 'cancelled'], DataTableStatusStore::get('import', $importId));
         $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_a_job_cancelled_after_its_last_chunk_dispatches_no_finished_event(): void
+    {
+        Storage::fake('local');
+        Event::fake([DataTableExportFinished::class, DataTableImportFinished::class]);
+        Post::create(['title' => 'One']);
+
+        $exportId = (string) Str::uuid();
+        $importId = (string) Str::uuid();
+        DataTableStatusStore::start('export', $exportId);
+        DataTableStatusStore::start('import', $importId);
+
+        // Each one cancelled once its own rows are written, before it says it finished.
+        Event::listen(KeyWritten::class, function ($event): void {
+            if (($event->value['processed'] ?? null) === 1 && ($event->value['status'] ?? null) === 'processing') {
+                Cache::put($event->key, ['status' => 'cancelled'], 60);
+            }
+        });
+
+        $this->exportJob($exportId)->handle();
+        $this->importJob($importId, "title\nTwo\n")->handle();
+
+        $this->assertSame(['status' => 'cancelled'], DataTableStatusStore::get('export', $exportId));
+        $this->assertSame(['status' => 'cancelled'], DataTableStatusStore::get('import', $importId));
+        Event::assertNotDispatched(DataTableExportFinished::class);
+        Event::assertNotDispatched(DataTableImportFinished::class);
+    }
+
+    public function test_a_job_cancelled_mid_run_dispatches_no_finished_event(): void
+    {
+        Storage::fake('local');
+        Event::fake([DataTableExportFinished::class, DataTableImportFinished::class]);
+        Post::create(['title' => 'One']);
+        Post::create(['title' => 'Two']);
+        Post::create(['title' => 'Three']);
+
+        $exportId = (string) Str::uuid();
+        $importId = (string) Str::uuid();
+        LifecyclePostsTable::$onRow = function () use ($exportId, $importId): void {
+            DataTableStatusStore::cancel('export', $exportId);
+            DataTableStatusStore::cancel('import', $importId);
+        };
+
+        DataTableStatusStore::start('export', $exportId);
+        DataTableStatusStore::start('import', $importId);
+        $this->exportJob($exportId)->handle();
+        $this->importJob($importId, "title\nFour\nFive\nSix\n")->handle();
+
+        Event::assertNotDispatched(DataTableExportFinished::class);
+        Event::assertNotDispatched(DataTableImportFinished::class);
     }
 
     public function test_a_queued_job_keeps_its_status_longer_than_a_finished_one(): void

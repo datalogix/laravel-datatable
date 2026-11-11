@@ -122,7 +122,6 @@ class DataTableDefinitionClassesTest extends TestCase
             mountState: [],
             format: 'csv',
             state: null,
-            recordKeys: null,
             columns: null,
             exportId: 'definitions',
         ))->handle();

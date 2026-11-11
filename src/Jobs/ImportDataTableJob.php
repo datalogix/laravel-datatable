@@ -8,21 +8,22 @@ use Datalogix\DataTable\Exceptions\DataTableJobException;
 use Datalogix\DataTable\Import\ColumnMapping;
 use Datalogix\DataTable\Import\DataTableImporter;
 use Datalogix\DataTable\Import\ImportErrorReportWriter;
+use Datalogix\DataTable\Import\ImportFile;
 use Datalogix\DataTable\Import\ImportResult;
 use Datalogix\DataTable\Import\ImportRowError;
 use Datalogix\DataTable\Import\Readers\ImportReaderFactory;
+use Datalogix\DataTable\Jobs\Concerns\HandlesDataTableJobFailure;
 use Datalogix\DataTable\Support\AuthContext;
 use Datalogix\DataTable\Support\DataTableBuilderResolver;
 use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Support\LocalPath;
 use Datalogix\DataTable\Support\MountStateSnapshot;
+use Datalogix\DataTable\Support\QueueSetup;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
-use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Traits\Localizable;
 use League\Csv\Exception as CsvException;
@@ -34,6 +35,7 @@ use Throwable;
 class ImportDataTableJob implements ShouldQueue
 {
     use Dispatchable;
+    use HandlesDataTableJobFailure;
     use InteractsWithQueue;
     use Localizable;
     use Queueable;
@@ -41,7 +43,7 @@ class ImportDataTableJob implements ShouldQueue
 
     public int $tries = 1;
 
-    public int $timeout = 900;
+    public int $timeout = QueueSetup::DEFAULT_TIMEOUTS['import'];
 
     public function __construct(
         public readonly string $componentName,
@@ -57,7 +59,7 @@ class ImportDataTableJob implements ShouldQueue
     ) {
         $this->onConnection(config('datatable.import.queue.connection'));
         $this->onQueue(config('datatable.import.queue.name'));
-        $this->timeout = (int) config('datatable.import.queue.timeout', 900);
+        $this->timeout = QueueSetup::timeout('import');
     }
 
     /**
@@ -95,12 +97,13 @@ class ImportDataTableJob implements ShouldQueue
             return;
         }
 
+        $mapping = new ColumnMapping($this->columnMapping, array_keys($config->fields()));
+
         $storage = Storage::disk($this->disk);
         $isLocalDisk = LocalPath::isLocalDisk($this->disk);
         $localSourcePath = LocalPath::materialize($storage, $this->disk, $this->path);
 
-        $mapping = new ColumnMapping($this->columnMapping, array_keys($config->fields()));
-        $errorReportPath = 'datatable-imports/'.$this->importId.'-errors.csv';
+        $errorReportPath = ImportFile::errorReportPath($this->importId);
         $localErrorPath = LocalPath::workingPath($storage, $this->disk, $errorReportPath);
 
         $errorWriter = null;
@@ -177,7 +180,7 @@ class ImportDataTableJob implements ShouldQueue
             return;
         }
 
-        $errorReportPath = $result->hasErrors() ? $errorReportPath : null;
+        $writtenErrorReportPath = $result->hasErrors() ? $errorReportPath : null;
 
         $finished = DataTableStatusStore::finish('import', $this->importId, [
             'processed' => $result->processed,
@@ -185,20 +188,28 @@ class ImportDataTableJob implements ShouldQueue
             'updated' => $result->updated,
             'errorCount' => $result->errorCount,
             'rolledBack' => $result->rolledBack,
-            'errorReportPath' => $errorReportPath,
-            'errorReportDisk' => $errorReportPath ? $this->disk : null,
+            'errorReportPath' => $writtenErrorReportPath,
+            'errorReportDisk' => $writtenErrorReportPath ? $this->disk : null,
         ]);
 
         // Cancelled after its last chunk: the rows are in, but nobody will ask for the report.
         if (! $finished) {
-            if ($errorReportPath !== null) {
-                $storage->delete($errorReportPath);
+            if ($writtenErrorReportPath !== null) {
+                $storage->delete($writtenErrorReportPath);
             }
 
             return;
         }
 
-        DataTableImportFinished::dispatchSafely($this->importId, $this->dataTableKey, $result, $errorReportPath, $errorReportPath ? $this->disk : null);
+        DataTableImportFinished::dispatchSafely(
+            importId: $this->importId,
+            dataTableKey: $this->dataTableKey,
+            result: $result,
+            errorReportPath: $writtenErrorReportPath,
+            errorReportDisk: $writtenErrorReportPath ? $this->disk : null,
+            componentName: $this->componentName,
+            startedBy: $this->auth,
+        );
     }
 
     /**
@@ -226,26 +237,18 @@ class ImportDataTableJob implements ShouldQueue
         );
     }
 
-    public function failed(Throwable $exception): void
+    protected function transferType(): string
     {
-        report($exception);
+        return 'import';
+    }
 
-        // Delivered again after retry_after: either the first run still works (its timeout is longer), and owns
-        // the status and the files, or its worker died (killed, out of memory) and nobody will finish it. With
-        // retry_after above the timeout, the first run is over by then; otherwise one silent (it says it is alive
-        // after every chunk) for longer than retry_after is taken for dead. The job then fails, its files left to
-        // datatable:prune-files in case it still writes them. A timeout is a MaxAttemptsExceededException too,
-        // but there the run itself is over: it fails like any other.
-        if ($exception instanceof MaxAttemptsExceededException && ! $exception instanceof TimeoutExceededException) {
-            if (DataTableStatusStore::looksAbandoned('import', $this->importId, $this->connection, $this->timeout)) {
-                DataTableStatusStore::fail('import', $this->importId);
-            }
+    protected function transferId(): string
+    {
+        return $this->importId;
+    }
 
-            return;
-        }
-
-        DataTableStatusStore::fail('import', $this->importId, $exception instanceof DataTableJobException ? $exception->userMessage() : null);
-
-        Storage::disk($this->disk)->delete([$this->path, 'datatable-imports/'.$this->importId.'-errors.csv']);
+    protected function deleteJobFiles(): void
+    {
+        Storage::disk($this->disk)->delete([$this->path, ImportFile::errorReportPath($this->importId)]);
     }
 }

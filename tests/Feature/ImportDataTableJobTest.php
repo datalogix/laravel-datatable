@@ -11,12 +11,16 @@ use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableImportUnauthorized;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithoutImport;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Queue\TimeoutExceededException;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use League\Csv\Exception as CsvException;
 use Livewire\Livewire;
 use LogicException;
-use RuntimeException;
 
 class ImportDataTableJobTest extends TestCase
 {
@@ -100,7 +104,7 @@ class ImportDataTableJobTest extends TestCase
         $job->handle();
     }
 
-    public function test_handling_the_job_throws_a_runtime_exception_when_the_import_is_no_longer_authorized(): void
+    public function test_handling_the_job_throws_a_job_exception_with_a_user_message_when_the_import_is_no_longer_authorized(): void
     {
         Storage::fake('local');
 
@@ -121,10 +125,13 @@ class ImportDataTableJobTest extends TestCase
             importId: $importId,
         );
 
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('Data table [posts] import is no longer authorized.');
-
-        $job->handle();
+        try {
+            $job->handle();
+            $this->fail('Expected a DataTableJobException.');
+        } catch (DataTableJobException $exception) {
+            $this->assertSame('Data table [posts] import is no longer authorized.', $exception->getMessage());
+            $this->assertSame(['You are no longer allowed to import this table.', []], $exception->userMessage());
+        }
     }
 
     public function test_failed_deletes_the_uploaded_source_file_and_marks_the_status_failed(): void
@@ -152,6 +159,41 @@ class ImportDataTableJobTest extends TestCase
 
         Storage::disk('local')->assertMissing($path);
         $this->assertSame(['status' => 'failed'], DataTableStatusStore::get('import', $importId));
+    }
+
+    public function test_a_timeout_after_the_import_finished_leaves_it_finished(): void
+    {
+        Storage::fake('local');
+
+        $importId = (string) Str::uuid();
+        $path = "datatable-imports/{$importId}.csv";
+
+        // The second row has no title, which is required: the import writes an error report.
+        Storage::disk('local')->put($path, "Title,Slug\nHello,hello\n,blank-title\n");
+        DataTableStatusStore::start('import', $importId);
+
+        $job = new ImportDataTableJob(
+            componentName: Livewire::test(PostsTable::class)->instance()->getName(),
+            dataTableKey: 'posts',
+            mountState: [],
+            disk: 'local',
+            path: $path,
+            format: 'csv',
+            columnMapping: ['Title' => 'title'],
+            importId: $importId,
+        );
+
+        $job->handle();
+
+        // The worker's timeout goes off while a slow listener of the finished event still runs.
+        $job->failed(new TimeoutExceededException('Timed out.'));
+
+        $status = DataTableStatusStore::get('import', $importId);
+
+        $this->assertSame('finished', $status['status']);
+        $this->assertSame(1, Post::count());
+        $this->assertSame("datatable-imports/{$importId}-errors.csv", $status['errorReportPath']);
+        Storage::disk('local')->assertExists($status['errorReportPath']);
     }
 
     public function test_failed_keeps_the_user_message_of_a_job_exception_for_the_modal(): void
@@ -245,10 +287,67 @@ class ImportDataTableJobTest extends TestCase
             importId: $importId,
         );
 
-        $this->expectException(DataTableJobException::class);
-        $this->expectExceptionMessage('The uploaded file could not be read as a valid [csv] file.');
+        try {
+            $job->handle();
+            $this->fail('Expected a DataTableJobException.');
+        } catch (DataTableJobException $exception) {
+            $this->assertSame('The uploaded file could not be read as a valid [csv] file.', $exception->getMessage());
+            $this->assertSame(['The file could not be read as a valid :format file.', ['format' => 'CSV']], $exception->userMessage());
+            $this->assertInstanceOf(CsvException::class, $exception->getPrevious());
+        }
 
-        $job->handle();
+        // What handle() throws is what failed() keeps for the modal.
+        $job->failed($exception);
+
+        $this->assertSame(
+            ['status' => 'failed', 'message' => ['The file could not be read as a valid :format file.', ['format' => 'CSV']]],
+            DataTableStatusStore::get('import', $importId),
+        );
+    }
+
+    public function test_the_import_job_reports_errors_in_the_locale_it_was_started_in(): void
+    {
+        Storage::fake('local');
+        Lang::addLines(['validation.required' => 'O campo :attribute é obrigatório.'], 'pt_BR');
+        app()->setLocale('en');
+
+        $importId = (string) Str::uuid();
+        $path = "datatable-imports/{$importId}.csv";
+
+        Storage::disk('local')->put($path, "Title,Slug\n,blank-title\n");
+        DataTableStatusStore::start('import', $importId);
+
+        (new ImportDataTableJob(
+            componentName: Livewire::test(PostsTable::class)->instance()->getName(),
+            dataTableKey: 'posts',
+            mountState: [],
+            disk: 'local',
+            path: $path,
+            format: 'csv',
+            columnMapping: ['Title' => 'title'],
+            importId: $importId,
+            locale: 'pt_BR',
+        ))->handle();
+
+        $errorReportPath = DataTableStatusStore::get('import', $importId)['errorReportPath'];
+
+        $this->assertStringContainsString('obrigatório', Storage::disk('local')->get($errorReportPath));
+        $this->assertSame('en', app()->getLocale());
+    }
+
+    public function test_starting_an_import_passes_the_locale_to_the_job(): void
+    {
+        Storage::fake('local');
+        Bus::fake();
+        app()->setLocale('pt_BR');
+
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "Title\nHello\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->set('dataTableImportMapping', ['Title' => 'title'])
+            ->call('runDataTableImport', 'posts');
+
+        Bus::assertDispatched(ImportDataTableJob::class, fn (ImportDataTableJob $job) => $job->locale === 'pt_BR');
     }
 
     public function test_the_queue_connection_name_and_timeout_come_from_the_config(): void

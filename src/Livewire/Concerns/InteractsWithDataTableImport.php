@@ -8,6 +8,7 @@ use Datalogix\DataTable\Import\ColumnMapping;
 use Datalogix\DataTable\Import\ImportConfiguration;
 use Datalogix\DataTable\Import\ImportErrorReportWriter;
 use Datalogix\DataTable\Import\ImportField;
+use Datalogix\DataTable\Import\ImportFile;
 use Datalogix\DataTable\Import\Readers\ImportReaderFactory;
 use Datalogix\DataTable\Jobs\ImportDataTableJob;
 use Datalogix\DataTable\Support\AuthContext;
@@ -303,7 +304,7 @@ trait InteractsWithDataTableImport
         $disk = config('datatable.import.disk', 'local');
         $importId = (string) Str::uuid();
         // Named after the import, so datatable:prune-files can tell an upload still waiting in the queue.
-        $path = $this->dataTableImportFile->storeAs('datatable-imports', $importId.'.'.$extension, $disk);
+        $path = $this->dataTableImportFile->storeAs(ImportFile::DIRECTORY, $importId.'.'.$extension, $disk);
 
         DataTableStatusStore::start('import', $importId, queued: ! $sync);
 

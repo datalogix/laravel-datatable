@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Console\Commands;
 
 use Datalogix\DataTable\Export\ExportFile;
+use Datalogix\DataTable\Import\ImportFile;
 use Datalogix\DataTable\Support\DataTableStatusStore;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
@@ -28,7 +29,7 @@ class PruneDataTableFiles extends Command
         $this->pruneDirectory(
             'import',
             (string) config('datatable.import.disk', 'local'),
-            'datatable-imports',
+            ImportFile::DIRECTORY,
             (int) config('datatable.import.job_status.ttl', 3600),
         );
 

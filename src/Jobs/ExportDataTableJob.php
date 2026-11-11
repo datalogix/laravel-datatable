@@ -7,26 +7,26 @@ use Datalogix\DataTable\Events\DataTableExportFinished;
 use Datalogix\DataTable\Exceptions\DataTableJobCancelledException;
 use Datalogix\DataTable\Exceptions\DataTableJobException;
 use Datalogix\DataTable\Export\ExportFile;
+use Datalogix\DataTable\Jobs\Concerns\HandlesDataTableJobFailure;
 use Datalogix\DataTable\Support\AuthContext;
 use Datalogix\DataTable\Support\DataTableBuilderResolver;
 use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Support\MountStateSnapshot;
+use Datalogix\DataTable\Support\QueueSetup;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
-use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Traits\Localizable;
 use Livewire\Livewire;
 use LogicException;
-use Throwable;
 
 class ExportDataTableJob implements ShouldQueue
 {
     use Dispatchable;
+    use HandlesDataTableJobFailure;
     use InteractsWithQueue;
     use Localizable;
     use Queueable;
@@ -34,7 +34,7 @@ class ExportDataTableJob implements ShouldQueue
 
     public int $tries = 1;
 
-    public int $timeout = 600;
+    public int $timeout = QueueSetup::DEFAULT_TIMEOUTS['export'];
 
     public function __construct(
         public readonly string $componentName,
@@ -42,7 +42,6 @@ class ExportDataTableJob implements ShouldQueue
         public readonly array $mountState,
         public readonly string $format,
         public readonly ?array $state,
-        public readonly ?array $recordKeys,
         public readonly ?array $columns,
         public readonly string $exportId,
         public readonly ?array $auth = null,
@@ -51,7 +50,7 @@ class ExportDataTableJob implements ShouldQueue
     ) {
         $this->onConnection(config('datatable.export.queue.connection'));
         $this->onQueue(config('datatable.export.queue.name'));
-        $this->timeout = (int) config('datatable.export.queue.timeout', 600);
+        $this->timeout = QueueSetup::timeout('export');
     }
 
     /**
@@ -94,7 +93,7 @@ class ExportDataTableJob implements ShouldQueue
                 exportId: $this->exportId,
                 format: $this->format,
                 state: $this->state ? DataTableState::fromArray($this->state) : null,
-                recordKeys: $this->recordKeys,
+                recordKeys: null,
                 columns: $this->columns,
                 delimiter: $this->delimiter,
                 onChunkWritten: function (int $written): void {
@@ -116,29 +115,29 @@ class ExportDataTableJob implements ShouldQueue
             return;
         }
 
-        DataTableExportFinished::dispatchSafely($this->exportId, $this->dataTableKey, $file['disk'], $file['path']);
+        DataTableExportFinished::dispatchSafely(
+            exportId: $this->exportId,
+            dataTableKey: $this->dataTableKey,
+            disk: $file['disk'],
+            path: $file['path'],
+            filename: $file['filename'],
+            componentName: $this->componentName,
+            startedBy: $this->auth,
+        );
     }
 
-    public function failed(Throwable $exception): void
+    protected function transferType(): string
     {
-        report($exception);
+        return 'export';
+    }
 
-        // Delivered again after retry_after: either the first run still works (its timeout is longer), and owns
-        // the status and the files, or its worker died (killed, out of memory) and nobody will finish it. With
-        // retry_after above the timeout, the first run is over by then; otherwise one silent (it says it is alive
-        // after every chunk) for longer than retry_after is taken for dead. The job then fails, its files left to
-        // datatable:prune-files in case it still writes them. A timeout is a MaxAttemptsExceededException too,
-        // but there the run itself is over: it fails like any other.
-        if ($exception instanceof MaxAttemptsExceededException && ! $exception instanceof TimeoutExceededException) {
-            if (DataTableStatusStore::looksAbandoned('export', $this->exportId, $this->connection, $this->timeout)) {
-                DataTableStatusStore::fail('export', $this->exportId);
-            }
+    protected function transferId(): string
+    {
+        return $this->exportId;
+    }
 
-            return;
-        }
-
-        DataTableStatusStore::fail('export', $this->exportId, $exception instanceof DataTableJobException ? $exception->userMessage() : null);
-
+    protected function deleteJobFiles(): void
+    {
         Storage::disk(ExportFile::disk())->delete(ExportFile::path($this->exportId, $this->format));
     }
 }

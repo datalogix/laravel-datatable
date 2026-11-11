@@ -95,7 +95,6 @@ class DataTableJobAuthContextTest extends TestCase
             mountState: $job->mountState,
             format: $job->format,
             state: $job->state,
-            recordKeys: $job->recordKeys,
             columns: $job->columns,
             exportId: $job->exportId,
         );
