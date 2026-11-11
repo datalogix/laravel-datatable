@@ -3,7 +3,7 @@
 namespace Datalogix\DataTable\Tests\Unit\Actions;
 
 use Datalogix\DataTable\Actions\Action;
-use PHPUnit\Framework\TestCase;
+use Datalogix\DataTable\Tests\TestCase;
 
 class BaseActionTest extends TestCase
 {

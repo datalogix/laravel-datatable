@@ -15,7 +15,11 @@ trait InteractsWithDataTableActions
             throw new LogicException("Data table action [{$actionName}] is not defined for table.");
         }
 
-        $record = $builder->resolveRecord($recordKey);
+        // The key comes straight from the client: only a plain one can name a row (an array would reach whereKey()
+        // as a list of them).
+        $record = (is_int($recordKey) || is_string($recordKey)) && $recordKey !== ''
+            ? $builder->resolveRecord($recordKey)
+            : null;
 
         // Gone since the page was rendered (deleted by someone else, say), or left the table's scope:
         // a not found, like the 403 below, rather than an error to report.

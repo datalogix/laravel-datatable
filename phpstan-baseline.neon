@@ -1,24 +1,6 @@
 parameters:
 	ignoreErrors:
 		-
-			message: '#^Call to an undefined method Datalogix\\DataTable\\Actions\\Action\:\:variant\(\)\.$#'
-			identifier: method.notFound
-			count: 3
-			path: src/Actions/Action.php
-
-		-
-			message: '#^Unsafe usage of new static\(\)\.$#'
-			identifier: new.static
-			count: 1
-			path: src/Actions/BaseAction.php
-
-		-
-			message: '#^Call to an undefined method Datalogix\\DataTable\\Actions\\BulkAction\:\:variant\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: src/Actions/BulkAction.php
-
-		-
 			message: '#^Parameter \#1 \$view of function view expects view\-string\|null, string given\.$#'
 			identifier: argument.type
 			count: 1

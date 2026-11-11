@@ -6,25 +6,24 @@ use ArrayAccess;
 use Closure;
 use Datalogix\DataTable\Support\SafeUrl;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use LogicException;
+use ReflectionMethod;
+use ReflectionNamedType;
 
 class Action extends BaseAction
 {
-    public function __construct(
-        string $name,
-        string $label,
-        ?string $icon = null,
-        protected string|Closure|null $route = null,
-        ?string $componentMethod = null,
-        ?Closure $handler = null,
-        array|Closure $arguments = [],
-        protected bool|Closure $visible = true,
-        string|Closure|null $confirm = null,
-        protected array|Closure $routeParameters = [],
-        protected string|Closure|null $url = null,
-    ) {
-        parent::__construct($name, $label, $icon, $componentMethod, $handler, $arguments, $confirm);
-    }
+    protected string|Closure|null $route = null;
+
+    protected array|Closure $routeParameters = [];
+
+    protected string|Closure|null $url = null;
+
+    protected bool|Closure $visible = true;
+
+    protected ?Closure $labelUsing = null;
+
+    protected ?Closure $iconUsing = null;
 
     public static function show(): static
     {
@@ -36,22 +35,14 @@ class Action extends BaseAction
         return static::make(name: 'edit', icon: 'pencil')->variant('info');
     }
 
+    /**
+     * Asks before running, like BulkAction::delete(): confirm(null) for no question.
+     */
     public static function delete(): static
     {
-        return static::make(name: 'delete', icon: 'trash')->variant('danger');
-    }
-
-    public function isRoute(): bool
-    {
-        if ($this->url !== null || $this->route instanceof Closure) {
-            return true;
-        }
-
-        if ($this->route === null) {
-            return false;
-        }
-
-        return app('router')->has($this->route);
+        return static::make(name: 'delete', icon: 'trash')
+            ->variant('danger')
+            ->confirm("This action can't be undone.");
     }
 
     /**
@@ -63,9 +54,9 @@ class Action extends BaseAction
      */
     public function route(string|Closure|null $route, array|Closure $parameters = []): static
     {
+        $this->forgetBehavior();
         $this->route = $route;
         $this->routeParameters = $parameters;
-        $this->url = null;
 
         return $this;
     }
@@ -75,10 +66,24 @@ class Action extends BaseAction
      */
     public function url(string|Closure|null $url): static
     {
+        $this->forgetBehavior();
         $this->url = $url;
-        $this->route = null;
 
         return $this;
+    }
+
+    protected function forgetBehavior(): void
+    {
+        parent::forgetBehavior();
+
+        $this->route = null;
+        $this->routeParameters = [];
+        $this->url = null;
+    }
+
+    public function hasBehavior(): bool
+    {
+        return parent::hasBehavior() || $this->hasUrl();
     }
 
     /**
@@ -94,7 +99,7 @@ class Action extends BaseAction
      * attribute is empty, a URL with a scheme like javascript:, see SafeUrl, a route name that isn't registered).
      * Such an action isn't shown.
      */
-    public function generateRoute(mixed $row): ?string
+    public function resolveUrl(mixed $row): ?string
     {
         if ($this->url !== null) {
             return SafeUrl::sanitize($this->url instanceof Closure ? ($this->url)($row, $this) : $this->url);
@@ -110,7 +115,7 @@ class Action extends BaseAction
 
         // A route name that isn't registered is a mistake in the table, not something a row can cause: loud while
         // debugging, the action left out otherwise.
-        if (! $this->isRoute()) {
+        if (! app('router')->has($this->route)) {
             throw_if(config('app.debug'), LogicException::class, "Route [{$this->route}] of data table action [{$this->name}] is not defined.");
 
             return null;
@@ -139,7 +144,7 @@ class Action extends BaseAction
         $parameters = [];
 
         foreach ($this->routeParameters as $name => $value) {
-            if (! is_string($value) || ! self::rowHas($row, $value)) {
+            if (! is_string($value) || ! static::rowHas($row, $value)) {
                 $parameters[$name] = $value;
 
                 continue;
@@ -164,7 +169,7 @@ class Action extends BaseAction
         $has = match (true) {
             // A relation not loaded yet is still row data: data_get() loads it (eager load it to save a query a row).
             $row instanceof Model => array_key_exists($first, $row->getAttributes()) || $row->relationLoaded($first)
-                || $row->hasGetMutator($first) || $row->hasAttributeMutator($first) || $row->isRelation($first),
+                || $row->hasGetMutator($first) || $row->hasAttributeMutator($first) || static::isRelationMethod($row, $first),
             is_array($row) => array_key_exists($first, $row),
             $row instanceof ArrayAccess => $row->offsetExists($first),
             is_object($row) => property_exists($row, $first) || isset($row->{$first}),
@@ -172,7 +177,72 @@ class Action extends BaseAction
         };
 
         // An empty step on the way ("author" is null) still names row data: the action then has no link.
-        return $has && ($rest === null || ($next = data_get($row, $first)) === null || self::rowHas($next, $rest));
+        return $has && ($rest === null || ($next = data_get($row, $first)) === null || static::rowHas($next, $rest));
+    }
+
+    /**
+     * Whether $name is a relation of $row, told without calling it: any other method ("restore", "approve") is not
+     * row data, and a literal route parameter of that name must not run it. A relation method needs its return
+     * type declared (BelongsTo, HasMany...), or to come from resolveRelationUsing().
+     */
+    protected static function isRelationMethod(Model $row, string $name): bool
+    {
+        if ($row->relationResolver($row::class, $name)) {
+            return true;
+        }
+
+        if (! method_exists($row, $name)) {
+            return false;
+        }
+
+        $type = (new ReflectionMethod($row, $name))->getReturnType();
+
+        return $type instanceof ReflectionNamedType && ! $type->isBuiltin() && is_a($type->getName(), Relation::class, true);
+    }
+
+    /**
+     * A fixed label, or a closure receiving the row and the action ("Publish" or "Unpublish", say).
+     */
+    public function label(string|Closure $label): static
+    {
+        $this->labelUsing = $label instanceof Closure ? $label : null;
+
+        return $label instanceof Closure ? $this : parent::label($label);
+    }
+
+    /**
+     * A fixed icon, or a closure receiving the row and the action.
+     */
+    public function icon(string|Closure|null $icon): static
+    {
+        $this->iconUsing = $icon instanceof Closure ? $icon : null;
+
+        return $icon instanceof Closure ? $this : parent::icon($icon);
+    }
+
+    /**
+     * The label for $row; without a row, or when the closure gives none, the one the action was made with.
+     */
+    public function getLabel(mixed $row = null): string
+    {
+        if ($this->labelUsing === null || $row === null) {
+            return parent::getLabel();
+        }
+
+        $label = ($this->labelUsing)($row, $this);
+
+        return blank($label) ? parent::getLabel() : (string) $label;
+    }
+
+    public function getIcon(mixed $row = null): ?string
+    {
+        if ($this->iconUsing === null || $row === null) {
+            return parent::getIcon();
+        }
+
+        $icon = ($this->iconUsing)($row, $this);
+
+        return blank($icon) ? null : (string) $icon;
     }
 
     public function visible(bool|Closure $visible = true): static
@@ -198,7 +268,7 @@ class Action extends BaseAction
 
     public function isVisible(mixed $row): bool
     {
-        return is_callable($this->visible)
+        return $this->visible instanceof Closure
             ? (bool) ($this->visible)($row, $this)
             : $this->visible;
     }

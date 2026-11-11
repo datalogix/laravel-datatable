@@ -3,17 +3,16 @@
     title="Are you sure?"
     class="[:where(&)]:max-w-sm"
 >
-    <tk:text
-        variant="subtle"
-        label=" "
-        x-text="confirmMessage"
-    />
+    {{-- The message is only known on the client: tk:text renders nothing without content of its own, so it goes in a span. --}}
+    <tk:text variant="subtle">
+        <span x-text="confirmMessage"></span>
+    </tk:text>
 
-    <div class="flex items-center gap-2 mt-10">
+    <div class="mt-10 flex items-center gap-2">
         <tk:modal.close label="Cancel" />
 
         <tk:button
-            x-show="!confirmDanger"
+            x-show="! confirmDanger"
             data-tallkit-modal-auto-close
             variant="inverse"
             class="ms-auto"

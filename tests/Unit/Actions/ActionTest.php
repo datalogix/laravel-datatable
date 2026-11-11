@@ -7,6 +7,7 @@ use Datalogix\DataTable\Tests\Fixtures\Author;
 use Datalogix\DataTable\Tests\Fixtures\Company;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use LogicException;
@@ -37,71 +38,46 @@ class ActionTest extends TestCase
         $this->assertSame('trash', Action::delete()->getIcon());
     }
 
-    public function test_is_route_is_false_when_no_route_is_configured(): void
+    public function test_resolve_url_returns_null_when_no_route_is_configured(): void
     {
         $action = Action::make('show');
 
-        $this->assertFalse($action->isRoute());
+        $this->assertNull($action->resolveUrl('row'));
     }
 
-    public function test_is_route_is_true_when_the_route_is_a_closure(): void
-    {
-        $action = Action::make('show')->route(fn ($row) => "/posts/{$row}");
-
-        $this->assertTrue($action->isRoute());
-    }
-
-    public function test_is_route_checks_the_router_for_a_string_route_name(): void
-    {
-        $this->registerNamedRoute('/posts/{post}', 'posts.show');
-
-        $existing = Action::make('show')->route('posts.show');
-        $missing = Action::make('show')->route('posts.missing');
-
-        $this->assertTrue($existing->isRoute());
-        $this->assertFalse($missing->isRoute());
-    }
-
-    public function test_generate_route_returns_null_when_no_route_is_configured(): void
-    {
-        $action = Action::make('show');
-
-        $this->assertNull($action->generateRoute('row'));
-    }
-
-    public function test_generate_route_resolves_a_closure_route(): void
+    public function test_resolve_url_resolves_a_closure_route(): void
     {
         $action = Action::make('show')->route(fn ($row, $action) => "/posts/{$row}/{$action->name()}");
 
-        $this->assertSame('/posts/42/show', $action->generateRoute(42));
+        $this->assertSame('/posts/42/show', $action->resolveUrl(42));
     }
 
-    public function test_generate_route_returns_null_when_the_named_route_does_not_exist(): void
+    public function test_resolve_url_returns_null_when_the_named_route_does_not_exist(): void
     {
         config(['app.debug' => false]);
 
         $action = Action::make('show')->route('posts.missing');
 
-        $this->assertNull($action->generateRoute(42));
+        $this->assertNull($action->resolveUrl(42));
     }
 
-    public function test_generate_route_throws_for_a_missing_named_route_while_debugging(): void
+    public function test_resolve_url_throws_for_a_missing_named_route_while_debugging(): void
     {
         config(['app.debug' => true]);
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('Route [posts.missing] of data table action [show] is not defined.');
 
-        Action::make('show')->route('posts.missing')->generateRoute(42);
+        Action::make('show')->route('posts.missing')->resolveUrl(42);
     }
 
-    public function test_generate_route_resolves_a_named_route(): void
+    public function test_resolve_url_resolves_a_named_route(): void
     {
         $this->registerNamedRoute('/posts/{post}', 'posts.show');
 
         $action = Action::make('show')->route('posts.show');
 
-        $this->assertSame(route('posts.show', 42), $action->generateRoute(42));
+        $this->assertSame(route('posts.show', 42), $action->resolveUrl(42));
     }
 
     public function test_visible_and_hidden_accept_a_plain_boolean(): void
@@ -188,7 +164,7 @@ class ActionTest extends TestCase
 
         $action = Action::make('show')->route('teams.posts.show', ['team' => 'team_id', 'post' => 'id']);
 
-        $this->assertSame(route('teams.posts.show', ['team' => 7, 'post' => 42]), $action->generateRoute(['id' => 42, 'team_id' => 7]));
+        $this->assertSame(route('teams.posts.show', ['team' => 7, 'post' => 42]), $action->resolveUrl(['id' => 42, 'team_id' => 7]));
     }
 
     public function test_route_parameters_can_be_a_closure(): void
@@ -197,7 +173,7 @@ class ActionTest extends TestCase
 
         $action = Action::make('show')->route('posts.show', fn (array $row) => ['post' => $row['slug']]);
 
-        $this->assertSame(route('posts.show', 'hello'), $action->generateRoute(['slug' => 'hello']));
+        $this->assertSame(route('posts.show', 'hello'), $action->resolveUrl(['slug' => 'hello']));
     }
 
     public function test_a_route_parameter_that_is_no_attribute_goes_as_it_is(): void
@@ -206,24 +182,24 @@ class ActionTest extends TestCase
 
         $action = Action::make('show')->route('posts.tab', ['post' => 'id', 'tab' => 'comments']);
 
-        $this->assertSame(route('posts.tab', ['post' => 1, 'tab' => 'comments']), $action->generateRoute(['id' => 1]));
+        $this->assertSame(route('posts.tab', ['post' => 1, 'tab' => 'comments']), $action->resolveUrl(['id' => 1]));
     }
 
     public function test_url_takes_any_url_or_a_closure_and_replaces_a_route(): void
     {
         $action = Action::make('open')->route('missing.route')->url('https://example.com/docs');
 
-        $this->assertTrue($action->isRoute());
-        $this->assertSame('https://example.com/docs', $action->generateRoute(['id' => 1]));
+        $this->assertTrue($action->hasUrl());
+        $this->assertSame('https://example.com/docs', $action->resolveUrl(['id' => 1]));
         $this->assertNull($action->getConfirmMessage(['id' => 1]));
 
         $action->url(fn (array $row) => "/posts/{$row['id']}/preview");
 
-        $this->assertSame('/posts/1/preview', $action->generateRoute(['id' => 1]));
+        $this->assertSame('/posts/1/preview', $action->resolveUrl(['id' => 1]));
 
         $action->route(fn () => '/from-route');
 
-        $this->assertSame('/from-route', $action->generateRoute(['id' => 1]));
+        $this->assertSame('/from-route', $action->resolveUrl(['id' => 1]));
     }
 
     public function test_label_sets_and_get_label_reads(): void
@@ -240,14 +216,14 @@ class ActionTest extends TestCase
 
         $action = Action::make('parent')->route('posts.show', ['post' => 'parent_id']);
 
-        $this->assertNull($action->generateRoute(['id' => 1, 'parent_id' => null]));
-        $this->assertSame(route('posts.show', 3), $action->generateRoute(['id' => 1, 'parent_id' => 3]));
+        $this->assertNull($action->resolveUrl(['id' => 1, 'parent_id' => null]));
+        $this->assertSame(route('posts.show', 3), $action->resolveUrl(['id' => 1, 'parent_id' => 3]));
         $this->assertTrue($action->hasUrl());
         $this->assertFalse(Action::make('run')->hasUrl());
 
-        $this->assertNull(Action::make('site')->url(fn (array $row) => $row['website'])->generateRoute(['website' => 'javascript:alert(1)']));
-        $this->assertNull(Action::make('site')->route(fn () => 'javascript:alert(1)')->generateRoute([]));
-        $this->assertSame('https://example.com', Action::make('site')->url(fn (array $row) => $row['website'])->generateRoute(['website' => 'https://example.com']));
+        $this->assertNull(Action::make('site')->url(fn (array $row) => $row['website'])->resolveUrl(['website' => 'javascript:alert(1)']));
+        $this->assertNull(Action::make('site')->route(fn () => 'javascript:alert(1)')->resolveUrl([]));
+        $this->assertSame('https://example.com', Action::make('site')->url(fn (array $row) => $row['website'])->resolveUrl(['website' => 'https://example.com']));
     }
 
     public function test_route_parameters_are_read_from_a_model_and_an_object(): void
@@ -261,9 +237,9 @@ class ActionTest extends TestCase
 
         $action = Action::make('show')->route('posts.show', ['post' => 'id']);
 
-        $this->assertSame(route('posts.show', 9), $action->generateRoute($model));
-        $this->assertSame(route('posts.show', 4), $action->generateRoute($object));
-        $this->assertSame(route('posts.show', 'id'), $action->generateRoute('not a row'));
+        $this->assertSame(route('posts.show', 9), $action->resolveUrl($model));
+        $this->assertSame(route('posts.show', 4), $action->resolveUrl($object));
+        $this->assertSame(route('posts.show', 'id'), $action->resolveUrl('not a row'));
     }
 
     public function test_a_dotted_route_parameter_is_read_through_a_models_relation(): void
@@ -277,9 +253,9 @@ class ActionTest extends TestCase
 
         $action = Action::make('author')->route('authors.show', ['author' => 'author.id']);
 
-        $this->assertSame(route('authors.show', 5), $action->generateRoute($post));
-        $this->assertNull($action->generateRoute((new Post)->setRelation('author', null)));
-        $this->assertSame(route('authors.show', 3), $action->generateRoute(new \ArrayObject(['author' => ['id' => 3]])));
+        $this->assertSame(route('authors.show', 5), $action->resolveUrl($post));
+        $this->assertNull($action->resolveUrl((new Post)->setRelation('author', null)));
+        $this->assertSame(route('authors.show', 3), $action->resolveUrl(new \ArrayObject(['author' => ['id' => 3]])));
     }
 
     public function test_a_dotted_route_parameter_loads_a_relation_that_isnt_loaded_yet(): void
@@ -297,8 +273,43 @@ class ActionTest extends TestCase
 
         $action = Action::make('company')->route('companies.show', ['company' => 'company.id']);
 
-        $this->assertSame(route('companies.show', $company->id), $action->generateRoute($author->fresh()));
-        $this->assertNull($action->generateRoute(Author::create()->fresh()));
+        $this->assertSame(route('companies.show', $company->id), $action->resolveUrl($author->fresh()));
+        $this->assertNull($action->resolveUrl(Author::create()->fresh()));
+    }
+
+    public function test_a_route_parameter_named_like_a_model_method_goes_as_it_is_without_calling_it(): void
+    {
+        $this->registerNamedRoute('/posts/{post}/{op}', 'posts.op');
+
+        $post = new ApprovablePost;
+        $post->id = 7;
+        ApprovablePost::$calls = 0;
+
+        $this->assertSame(
+            route('posts.op', [7, 'approve']),
+            Action::make('approve')->route('posts.op', ['post' => 'id', 'op' => 'approve'])->resolveUrl($post),
+        );
+        $this->assertSame(
+            route('posts.op', [7, 'restore']),
+            Action::make('restore')->route('posts.op', ['post' => 'id', 'op' => 'restore'])->resolveUrl($post),
+        );
+        $this->assertSame(0, ApprovablePost::$calls);
+    }
+
+    public function test_a_dotted_route_parameter_loads_a_typed_or_resolved_relation_that_isnt_loaded_yet(): void
+    {
+        $this->registerNamedRoute('/authors/{author}', 'authors.show');
+
+        Schema::create('authors', fn ($table) => $table->id());
+        Schema::table('posts', fn ($table) => $table->foreignId('author_id')->nullable());
+        ApprovablePost::resolveRelationUsing('writer', fn (ApprovablePost $post) => $post->belongsTo(Author::class, 'author_id'));
+
+        $author = Author::create();
+        $post = ApprovablePost::create(['title' => 'x', 'author_id' => $author->id])->fresh();
+
+        $this->assertFalse($post->relationLoaded('author'));
+        $this->assertSame(route('authors.show', $author->id), Action::make('author')->route('authors.show', ['author' => 'author.id'])->resolveUrl($post));
+        $this->assertSame(route('authors.show', $author->id), Action::make('writer')->route('authors.show', ['author' => 'writer.id'])->resolveUrl($post->fresh()));
     }
 
     public function test_an_icon_can_be_taken_off(): void
@@ -312,5 +323,36 @@ class ConfiguredAction extends Action
     protected function configure(): static
     {
         return $this->icon('box');
+    }
+}
+
+class ApprovablePost extends Post
+{
+    protected $table = 'posts';
+
+    protected $fillable = ['title', 'author_id'];
+
+    public static int $calls = 0;
+
+    public function approve(): bool
+    {
+        self::$calls++;
+
+        return true;
+    }
+
+    /**
+     * Like SoftDeletes::restore(), without its deleted_at column.
+     */
+    public function restore(): bool
+    {
+        self::$calls++;
+
+        return true;
+    }
+
+    public function author(): BelongsTo
+    {
+        return $this->belongsTo(Author::class);
     }
 }

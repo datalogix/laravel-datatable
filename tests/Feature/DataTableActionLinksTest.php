@@ -48,12 +48,69 @@ class DataTableActionLinksTest extends TestCase
         config(['app.debug' => false]);
         Post::create(['title' => 'A']);
 
-        ConfiguredActionsPostsTable::$actions = [Action::make('show')->route('posts.missing'), Action::make('approve')];
+        ConfiguredActionsPostsTable::$actions = [Action::make('show')->route('posts.missing'), Action::make('approve')->call('approve')];
 
         $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
 
         $this->assertStringNotContainsString('label="Show"', $html);
         $this->assertStringContainsString('label="Approve"', $html);
+    }
+
+    public function test_the_confirm_modal_shows_the_message_and_is_opened_by_tallkit_event(): void
+    {
+        Post::create(['title' => 'A']);
+
+        ConfiguredActionsPostsTable::$actions = [Action::delete()->call('delete')];
+
+        $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
+
+        // tk:text renders nothing without content of its own: the message needs an element in its slot.
+        $this->assertStringContainsString('<span x-text="confirmMessage"></span>', $html);
+        $this->assertStringContainsString("this.\$dispatch('tallkit:modal-show'", $html);
+    }
+
+    public function test_a_danger_action_asks_its_confirmation_with_a_danger_look(): void
+    {
+        Post::create(['title' => 'A']);
+
+        ConfiguredActionsPostsTable::$actions = [Action::delete()->call('delete'), Action::make('archive')->call('archive')->confirm('Archive?')];
+
+        $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
+
+        $this->assertStringContainsString("askConfirm('This action can\\u0027t be undone.', () => \$wire.runAction('posts', 'delete', 1), true)", $html);
+        $this->assertStringContainsString("askConfirm('Archive?', () => \$wire.runAction('posts', 'archive', 1), false)", $html);
+    }
+
+    public function test_an_action_with_nothing_to_do_is_left_out(): void
+    {
+        config(['app.debug' => false]);
+        Post::create(['title' => 'A']);
+
+        ConfiguredActionsPostsTable::$actions = [Action::show(), Action::make('approve')->call('approve')];
+
+        $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
+
+        $this->assertStringNotContainsString('label="Show"', $html);
+        $this->assertStringContainsString('label="Approve"', $html);
+    }
+
+    public function test_an_action_label_and_icon_follow_the_row(): void
+    {
+        Post::create(['title' => 'Draft']);
+        Post::create(['title' => 'Live']);
+
+        ConfiguredActionsPostsTable::$actions = [
+            Action::make('toggle')
+                ->call('toggle')
+                ->label(fn (Post $post) => $post->title === 'Live' ? 'Unpublish' : 'Publish')
+                ->icon(fn (Post $post) => $post->title === 'Live' ? 'eye-off' : 'eye'),
+        ];
+
+        $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
+
+        $this->assertStringContainsString('label="Publish"', $html);
+        $this->assertStringContainsString('label="Unpublish"', $html);
+        $this->assertStringContainsString('icon="eye-off"', $html);
     }
 }
 

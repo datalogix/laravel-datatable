@@ -1,6 +1,6 @@
 @if ($builder->hasColumns())
     <div
-        class="space-y-4 relative"
+        class="relative space-y-4"
         x-data="{
             // The columns (order, widths, visibility, pins) belong to the table component, which sits inside this one: this is the way to it for what is outside of it, the settings menu.
             table: null,
@@ -52,7 +52,7 @@
                 this.confirmMessage = message
                 this.confirmCallback = callback
                 this.confirmDanger = danger
-                this.$dispatch('modal-show', { name: {{ Js::from($livewire->dataTableModalName('confirm', $builder)) }} })
+                this.$dispatch('tallkit:modal-show', { name: {{ Js::from($livewire->dataTableModalName('confirm', $builder)) }} })
             },
         }"
         {{-- .stop: a data table nested in an expanded row announces its own table to itself only. --}}

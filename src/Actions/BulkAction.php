@@ -13,7 +13,9 @@ class BulkAction extends BaseAction
 
     public static function delete(): static
     {
-        return static::make(name: 'delete', label: 'Delete Selected', icon: 'trash')->variant('danger');
+        return static::make(name: 'delete', label: 'Delete Selected', icon: 'trash')
+            ->variant('danger')
+            ->confirm("This action can't be undone.");
     }
 
     /**

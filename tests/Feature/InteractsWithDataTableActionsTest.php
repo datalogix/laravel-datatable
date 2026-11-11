@@ -31,6 +31,19 @@ class InteractsWithDataTableActionsTest extends TestCase
             ->call('runAction', 'actionsTable', 'missing', $post->id);
     }
 
+    public function test_running_an_action_with_a_key_that_is_not_a_plain_one_is_not_found(): void
+    {
+        $post = Post::create(['title' => 'First post', 'is_admin' => false]);
+
+        foreach ([[$post->id], null, '', ['id' => $post->id]] as $recordKey) {
+            Livewire::test(PostsActionsTable::class)
+                ->call('runAction', 'actionsTable', 'approve', $recordKey)
+                ->assertNotFound();
+        }
+
+        $this->assertNull($post->refresh()->slug);
+    }
+
     public function test_running_an_action_against_a_record_that_does_not_exist_is_not_found(): void
     {
         Livewire::test(PostsActionsTable::class)

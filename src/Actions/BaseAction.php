@@ -5,10 +5,22 @@ namespace Datalogix\DataTable\Actions;
 use Closure;
 use Datalogix\DataTable\Concerns\InteractsWithAttributes;
 use Datalogix\DataTable\Support\Label;
+use LogicException;
 
+/**
+ * @phpstan-consistent-constructor
+ */
 abstract class BaseAction
 {
     use InteractsWithAttributes;
+
+    protected ?string $componentMethod = null;
+
+    protected ?Closure $handler = null;
+
+    protected array|Closure $arguments = [];
+
+    protected string|Closure|null $confirm = null;
 
     protected ?Closure $authorizeUsing = null;
 
@@ -16,10 +28,6 @@ abstract class BaseAction
         protected string $name,
         protected string $label,
         protected ?string $icon = null,
-        protected ?string $componentMethod = null,
-        protected ?Closure $handler = null,
-        protected array|Closure $arguments = [],
-        protected string|Closure|null $confirm = null,
     ) {}
 
     public static function make(
@@ -41,8 +49,13 @@ abstract class BaseAction
         return $this;
     }
 
+    /**
+     * What the action does is one thing: calling a component method replaces a handler (or, on a row action,
+     * a link) set before.
+     */
     public function call(string $method, array|Closure $arguments = []): static
     {
+        $this->forgetBehavior();
         $this->componentMethod = $method;
         $this->arguments = $arguments;
 
@@ -51,9 +64,39 @@ abstract class BaseAction
 
     public function handleUsing(Closure $handler): static
     {
+        $this->forgetBehavior();
         $this->handler = $handler;
 
         return $this;
+    }
+
+    protected function forgetBehavior(): void
+    {
+        $this->componentMethod = null;
+        $this->arguments = [];
+        $this->handler = null;
+    }
+
+    /**
+     * Whether the action does something when clicked: a handler or a component method to call.
+     */
+    public function hasBehavior(): bool
+    {
+        return $this->handler !== null || $this->componentMethod !== null;
+    }
+
+    /**
+     * An action with nothing to do is a mistake in the table: loud while debugging, the button left out otherwise.
+     */
+    public function isRunnable(): bool
+    {
+        if ($this->hasBehavior()) {
+            return true;
+        }
+
+        throw_if(config('app.debug'), LogicException::class, "Data table action [{$this->name}] has nothing to do: give it a route(), url(), call() or handleUsing().");
+
+        return false;
     }
 
     public function icon(?string $icon): static
@@ -61,6 +104,21 @@ abstract class BaseAction
         $this->icon = $icon;
 
         return $this;
+    }
+
+    /**
+     * tk:button's variant; "danger" also gives the confirm question a danger look.
+     */
+    public function variant(?string $variant): static
+    {
+        $this->attributes['variant'] = $variant;
+
+        return $this;
+    }
+
+    public function isDanger(): bool
+    {
+        return ($this->attributes['variant'] ?? null) === 'danger';
     }
 
     public function confirm(string|Closure|null $message): static
@@ -110,15 +168,18 @@ abstract class BaseAction
 
     protected function resolveConfirmMessage(mixed $subject): ?string
     {
-        if ($this->confirm === null) {
+        if (blank($this->confirm)) {
             return null;
         }
 
+        // A closure's message is the table's own text, translated or not; a fixed one goes through the translations.
         if ($this->confirm instanceof Closure) {
-            return (string) ($this->confirm)($subject, $this);
+            $message = ($this->confirm)($subject, $this);
+
+            return blank($message) ? null : (string) $message;
         }
 
-        return $this->confirm;
+        return __($this->confirm);
     }
 
     protected function invokeWith(object $component, mixed $subject): mixed
