@@ -54,4 +54,12 @@ class UserColumnTest extends TestCase
         $this->assertNull($column->user(null, $row));
         $this->assertSame('', trim($column->build($row)));
     }
+
+    public function test_a_user_given_as_an_array_exports_only_its_name(): void
+    {
+        $column = UserColumn::make('author');
+        $row = ['author' => ['id' => 1, 'name' => 'Ana', 'email' => 'ana@example.com', 'api_token' => 'secret']];
+
+        $this->assertSame('Ana', $column->exportValue($row));
+    }
 }

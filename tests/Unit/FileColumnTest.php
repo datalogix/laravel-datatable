@@ -143,7 +143,7 @@ class FileColumnTest extends TestCase
 
         $this->assertStringNotContainsString(Number::fileSize(2048), FileColumn::make('file')->build(['file' => 'files/report.pdf']));
         $this->assertStringContainsString(Number::fileSize(2048), FileColumn::make('file')->showSize()->build(['file' => 'files/report.pdf']));
-        $this->assertFalse(FileColumn::make('file')->showsSize());
+        $this->assertFalse(FileColumn::make('file')->isSizeShown());
     }
 
     public function test_filename_of_a_url_is_decoded_and_a_disk_path_is_left_as_it_is(): void
@@ -152,5 +152,22 @@ class FileColumnTest extends TestCase
 
         $this->assertSame('Relatório final.pdf', $column->filename('https://cdn.example.com/files/Relat%C3%B3rio%20final.pdf?sig=abc'));
         $this->assertSame('100%20.pdf', $column->filename('files/100%20.pdf'));
+    }
+
+    public function test_filename_of_a_disk_path_keeps_a_hash_or_a_question_mark(): void
+    {
+        $column = FileColumn::make('file');
+
+        $this->assertSame('report#1.pdf', $column->filename('uploads/report#1.pdf'));
+        $this->assertSame('what?.pdf', $column->filename('uploads/what?.pdf'));
+    }
+
+    public function test_icon_comes_from_the_file_name_not_from_a_url_query(): void
+    {
+        $column = FileColumn::make('file');
+
+        $this->assertSame('ph:file-pdf', $column->resolveIcon('https://s3.example.com/files/report.pdf?X-Amz-Signature=abc'));
+        $this->assertSame('ph:file-pdf', $column->resolveIcon('uploads/report#1.pdf'));
+        $this->assertSame('ph:file', $column->resolveIcon(null));
     }
 }

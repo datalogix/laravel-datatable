@@ -221,6 +221,27 @@ abstract class Column
         return $this->name();
     }
 
+    /**
+     * Moves sortable(), searchable() and filterable() that went by $previous, the query column before it changed,
+     * to the current one; any other column they were given is kept.
+     */
+    protected function moveQueriesFrom(string $previous): void
+    {
+        $current = $this->queryColumn();
+
+        if ($this->sortColumn === $previous) {
+            $this->sortColumn = $current;
+        }
+
+        if ($this->searchColumn === $previous) {
+            $this->searchColumn = $current;
+        }
+
+        if ($this->filter?->getColumn() === $previous) {
+            $this->filter->column($current);
+        }
+    }
+
     public function label(string $label): static
     {
         $this->label = $label;

@@ -1,6 +1,6 @@
 @php
     $items = $column->visibleItems($value);
-    $remaining = $column->remaining($value);
+    $remaining = $column->remainingCount($value);
 @endphp
 @if ($items->isNotEmpty() || $remaining > 0)
     <span class="inline-flex flex-wrap items-center gap-1">

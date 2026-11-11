@@ -8,6 +8,11 @@ use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Number;
 use NumberFormatter;
 
+enum NumberColumnTestPriority: int
+{
+    case High = 3;
+}
+
 class NumberColumnTest extends TestCase
 {
     public function test_build_renders_an_empty_string_for_a_blank_value(): void
@@ -91,7 +96,7 @@ class NumberColumnTest extends TestCase
 
         $this->assertSame('12.345.678.901.234.567.890', NumberColumn::make('id')->build(['id' => '12345678901234567890']));
         $this->assertSame('-1.234.567.890.123.456,789', NumberColumn::make('n')->build(['n' => '-1234567890123456.7890']));
-        $this->assertSame('1.234.567.890.123.456,78', NumberColumn::make('n')->decimals(2)->build(['n' => '1234567890123456.789']));
+        $this->assertSame('1.234.567.890.123.456,79', NumberColumn::make('n')->decimals(2)->build(['n' => '1234567890123456.789']));
 
         $this->withoutIntl(function () {
             $this->assertSame('12.345.678.901.234.567.890', NumberColumn::make('id')->build(['id' => '12345678901234567890']));
@@ -193,5 +198,50 @@ class NumberColumnTest extends TestCase
     {
         $this->assertSame('123456789012345678', NumberColumn::make('id')->exportValue(['id' => '123456789012345678']));
         $this->assertSame(123456789012345, NumberColumn::make('id')->exportValue(['id' => '123456789012345']));
+    }
+
+    public function test_a_number_rounds_half_up_with_intl_and_without_it(): void
+    {
+        $assertHalfUp = function (): void {
+            $this->assertSame('3', NumberColumn::make('n')->decimals(0)->build(['n' => 2.5]));
+            $this->assertSame('0.3', NumberColumn::make('n')->decimals(1)->build(['n' => 0.25]));
+        };
+
+        $assertHalfUp();
+        $this->withoutIntl($assertHalfUp);
+    }
+
+    public function test_a_number_longer_than_a_float_holds_rounds_half_up_and_carries(): void
+    {
+        config(['datatable.number' => ['decimal_separator' => ',', 'thousands_separator' => '.']]);
+
+        $this->assertSame('10.000.000.000.000.000,00', NumberColumn::make('n')->decimals(2)->build(['n' => '9999999999999999.995']));
+        $this->assertSame('1.234.567.890.123.457', NumberColumn::make('n')->decimals(0)->build(['n' => '1234567890123456.5']));
+        $this->assertSame('1.234.567.890.123.456,40', NumberColumn::make('n')->decimals(2)->build(['n' => '1234567890123456.404']));
+    }
+
+    public function test_a_currency_longer_than_a_float_holds_is_shown_like_a_short_one(): void
+    {
+        app()->setLocale('pt_BR');
+
+        $column = NumberColumn::make('amount')->currency('BRL');
+
+        $this->assertSame(e(Number::currency(12.5, 'BRL', 'pt_BR')), $column->build(['amount' => '12.50']));
+        $this->assertSame(e('R$'."\u{A0}".'1.234.567.890.123.456,50'), $column->build(['amount' => '1234567890123456.50']));
+        $this->assertSame(e('-R$'."\u{A0}".'1.234.567.890.123.456,51'), $column->build(['amount' => '-1234567890123456.505']));
+
+        $this->withoutIntl(function () use ($column) {
+            $this->assertSame('BRL 1,234,567,890,123,456.50', $column->build(['amount' => '1234567890123456.5']));
+        });
+    }
+
+    public function test_decimals_below_zero_count_as_none(): void
+    {
+        $this->assertSame('13', NumberColumn::make('n')->decimals(-1)->build(['n' => 12.5]));
+    }
+
+    public function test_an_int_backed_enum_is_shown_as_its_number(): void
+    {
+        $this->assertSame('3', NumberColumn::make('priority')->build(['priority' => NumberColumnTestPriority::High]));
     }
 }

@@ -14,7 +14,7 @@ class UserColumn extends Column
     /**
      * Whether the column names a relation of the table's model, as usingModel() found out.
      */
-    protected bool $relation = false;
+    protected bool $isRelation = false;
 
     protected function defaultView(): ?string
     {
@@ -27,32 +27,20 @@ class UserColumn extends Column
      */
     public function usingModel(Model $model): static
     {
-        if ($this->relation || RelationPath::relationPrefix($model, $this->name()) !== $this->name()) {
+        if ($this->isRelation || RelationPath::relationPrefix($model, $this->name()) !== $this->name()) {
             return $this;
         }
 
         $previous = $this->queryColumn();
-        $this->relation = true;
-        $current = $this->queryColumn();
-
-        if ($this->sortColumn === $previous) {
-            $this->sortColumn = $current;
-        }
-
-        if ($this->searchColumn === $previous) {
-            $this->searchColumn = $current;
-        }
-
-        if ($this->filter?->getColumn() === $previous) {
-            $this->filter->column($current);
-        }
+        $this->isRelation = true;
+        $this->moveQueriesFrom($previous);
 
         return $this;
     }
 
     public function queryColumn(): string
     {
-        return $this->relation ? $this->name().'.name' : $this->name();
+        return $this->isRelation ? $this->name().'.name' : $this->name();
     }
 
     /**
@@ -65,7 +53,7 @@ class UserColumn extends Column
             return $value;
         }
 
-        $isRelation = $this->relation || ($row instanceof Model && RelationPath::relationPrefix($row, $this->name()) !== null);
+        $isRelation = $this->isRelation || ($row instanceof Model && RelationPath::relationPrefix($row, $this->name()) !== null);
 
         return $isRelation ? null : $row;
     }
@@ -75,6 +63,6 @@ class UserColumn extends Column
      */
     protected function plainExportValue(mixed $value): string|int|float|bool|null
     {
-        return parent::plainExportValue($value instanceof Model ? data_get($value, 'name') : $value);
+        return parent::plainExportValue($value instanceof Model || is_array($value) ? data_get($value, 'name') : $value);
     }
 }

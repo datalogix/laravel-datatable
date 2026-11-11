@@ -7,13 +7,10 @@ use Datalogix\DataTable\Filters\NumberRangeFilter;
 use Datalogix\DataTable\Support\NumberFormat;
 use NumberFormatter;
 
+use function Illuminate\Support\enum_value;
+
 class NumberColumn extends Column
 {
-    protected function defaultFilter(string $name): ?Filter
-    {
-        return NumberRangeFilter::make(name: $name);
-    }
-
     protected ?int $decimals = null;
 
     protected ?string $currency = null;
@@ -24,7 +21,7 @@ class NumberColumn extends Column
 
     public function decimals(int $decimals): static
     {
-        $this->decimals = $decimals;
+        $this->decimals = max(0, $decimals);
 
         return $this;
     }
@@ -50,8 +47,15 @@ class NumberColumn extends Column
         return $this;
     }
 
+    protected function defaultFilter(string $name): ?Filter
+    {
+        return NumberRangeFilter::make(name: $name);
+    }
+
     protected function render(mixed $value): string
     {
+        $value = enum_value($value);
+
         if (blank($value)) {
             return '';
         }
@@ -77,21 +81,69 @@ class NumberColumn extends Column
 
     /**
      * A number written in digits, separated like formatNumber() would without losing any of them: its decimals
-     * cut to decimals() when set.
+     * rounded half up to decimals() (a currency's own, for a currency) when set.
      */
     protected function formatDigits(string $value): string
     {
         preg_match('/^([+-]?)(\d+)(?:\.(\d*))?$/', $value, $matches);
 
         [$decimalSeparator, $thousandsSeparator] = NumberFormat::separators();
-        $fraction = $this->decimals === null
-            ? rtrim($matches[3] ?? '', '0')
-            : substr(str_pad($matches[3] ?? '', $this->decimals, '0'), 0, $this->decimals);
-        $number = ($matches[1] === '-' ? '-' : '')
-            .strrev(implode($thousandsSeparator, str_split(strrev(ltrim($matches[2], '0') ?: '0'), 3)))
+        $formatter = $this->currency !== null ? NumberFormat::formatter(NumberFormatter::CURRENCY) : null;
+        $formatter?->setTextAttribute(NumberFormatter::CURRENCY_CODE, (string) $this->currency);
+        $decimals = $this->decimals ?? match (true) {
+            $formatter !== null => (int) $formatter->getAttribute(NumberFormatter::FRACTION_DIGITS),
+            $this->currency !== null => 2,
+            default => null,
+        };
+        [$integer, $fraction] = static::roundDigits(ltrim($matches[2], '0') ?: '0', $matches[3] ?? '', $decimals);
+        $sign = $matches[1] === '-' && trim($integer.$fraction, '0') !== '' ? '-' : '';
+        $number = strrev(implode($thousandsSeparator, str_split(strrev($integer), 3)))
             .($fraction !== '' ? $decimalSeparator.$fraction : '');
 
-        return $this->currency !== null ? "{$this->currency} {$number}" : $number;
+        if ($this->currency === null) {
+            return $sign.$number;
+        }
+
+        if ($formatter === null) {
+            return $sign."{$this->currency} {$number}";
+        }
+
+        // The currency's symbol where the locale puts it: the digits of a formatted zero replaced by these.
+        $sample = (string) $formatter->formatCurrency(0, $this->currency);
+        preg_match('/\d(?:.*\d)?/u', $sample, $digits, PREG_OFFSET_CAPTURE);
+
+        return $sign.substr_replace($sample, $number, $digits[0][1], strlen($digits[0][0]));
+    }
+
+    /**
+     * The digits rounded half up to $decimals, as text: no float could hold them. Null keeps every decimal but
+     * the trailing zeros.
+     *
+     * @return array{0: string, 1: string} The integer digits and the decimal ones.
+     */
+    protected static function roundDigits(string $integer, string $fraction, ?int $decimals): array
+    {
+        if ($decimals === null) {
+            return [$integer, rtrim($fraction, '0')];
+        }
+
+        if (strlen($fraction) <= $decimals) {
+            return [$integer, str_pad($fraction, $decimals, '0')];
+        }
+
+        $digits = $integer.substr($fraction, 0, $decimals);
+
+        if ($fraction[$decimals] >= '5') {
+            $position = strlen($digits) - 1;
+
+            while ($position >= 0 && $digits[$position] === '9') {
+                $digits[$position--] = '0';
+            }
+
+            $digits = $position < 0 ? '1'.$digits : substr_replace($digits, (string) ((int) $digits[$position] + 1), $position, 1);
+        }
+
+        return [substr($digits, 0, strlen($digits) - $decimals), substr($digits, strlen($digits) - $decimals)];
     }
 
     /**
@@ -100,8 +152,12 @@ class NumberColumn extends Column
      */
     protected function formatNumber(float $value): string
     {
+        if ($this->decimals === null && $this->currency === null) {
+            return NumberFormat::decimal($value, 3);
+        }
+
         // A tiny negative number rounds to zero, which would show as "-0" or "-0,00".
-        if (round($value, $this->decimals ?? ($this->currency !== null ? 2 : 3)) == 0) {
+        if (round($value, $this->decimals ?? 2) == 0) {
             $value = 0.0;
         }
 
@@ -115,13 +171,8 @@ class NumberColumn extends Column
 
         [$decimalSeparator, $thousandsSeparator] = NumberFormat::separators();
 
-        // Without intl: number_format(), keeping up to 3 decimals like intl does when none are set.
-        $number = number_format(
-            $value,
-            $this->decimals ?? ($this->currency !== null ? 2 : static::fractionDigits($value)),
-            $decimalSeparator,
-            $thousandsSeparator,
-        );
+        // Without intl: number_format(), a currency with 2 decimals unless told otherwise.
+        $number = number_format($value, $this->decimals ?? 2, $decimalSeparator, $thousandsSeparator);
 
         return $this->currency !== null ? "{$this->currency} {$number}" : $number;
     }
@@ -155,12 +206,5 @@ class NumberColumn extends Column
         }
 
         return $fraction === '' ? (int) ($matches[1].$matches[2]) : (float) $value;
-    }
-
-    protected static function fractionDigits(float $value): int
-    {
-        $fraction = explode('.', number_format(abs($value), 3, '.', ''))[1];
-
-        return strlen(rtrim($fraction, '0'));
     }
 }

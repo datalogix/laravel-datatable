@@ -43,7 +43,7 @@ class FileColumn extends Column
         return $this;
     }
 
-    public function showsSize(): bool
+    public function isSizeShown(): bool
     {
         return $this->showSize;
     }
@@ -72,10 +72,11 @@ class FileColumn extends Column
             return null;
         }
 
-        $filename = basename(parse_url($value, PHP_URL_PATH) ?: $value);
-
-        // A URL's path is encoded ("Relat%C3%B3rio%20final.pdf"); a path on the disk is the file's own name.
-        return Str::startsWith(strtolower($value), ['http://', 'https://', '//']) ? rawurldecode($filename) : $filename;
+        // A URL's path is encoded ("Relat%C3%B3rio%20final.pdf") and may end in ?query or #fragment; a path on
+        // the disk is the file's own name, "#" and "?" included.
+        return Str::startsWith(strtolower($value), ['http://', 'https://', '//'])
+            ? rawurldecode(basename(parse_url($value, PHP_URL_PATH) ?: $value))
+            : basename($value);
     }
 
     /**
@@ -96,7 +97,7 @@ class FileColumn extends Column
 
     public function resolveIcon(mixed $value): string
     {
-        $extension = Str::lower(pathinfo(is_string($value) ? $value : '', PATHINFO_EXTENSION));
+        $extension = Str::lower(pathinfo($this->filename($value) ?? '', PATHINFO_EXTENSION));
 
         foreach (static::ICONS_BY_EXTENSION as $type => $extensions) {
             if (in_array($extension, $extensions, true)) {

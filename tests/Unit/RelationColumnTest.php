@@ -6,6 +6,7 @@ use Datalogix\DataTable\Columns\RelationColumn;
 use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Collection;
+use Illuminate\Support\HtmlString;
 use ReflectionProperty;
 use Stringable;
 
@@ -73,7 +74,7 @@ class RelationColumnTest extends TestCase
         $column = RelationColumn::make('tags');
 
         $this->assertSame(['a', 'b', 'c'], $column->visibleItems(['a', 'b', 'c'])->all());
-        $this->assertSame(0, $column->remaining(['a', 'b', 'c']));
+        $this->assertSame(0, $column->remainingCount(['a', 'b', 'c']));
     }
 
     public function test_max_truncates_the_visible_items_and_counts_the_remainder(): void
@@ -81,7 +82,7 @@ class RelationColumnTest extends TestCase
         $column = RelationColumn::make('tags')->max(2);
 
         $this->assertSame(['a', 'b'], $column->visibleItems(['a', 'b', 'c', 'd'])->all());
-        $this->assertSame(2, $column->remaining(['a', 'b', 'c', 'd']));
+        $this->assertSame(2, $column->remainingCount(['a', 'b', 'c', 'd']));
     }
 
     public function test_a_max_below_one_shows_one(): void
@@ -89,14 +90,14 @@ class RelationColumnTest extends TestCase
         $column = RelationColumn::make('tags')->max(-1);
 
         $this->assertSame(['a'], $column->visibleItems(['a', 'b', 'c'])->all());
-        $this->assertSame(2, $column->remaining(['a', 'b', 'c']));
+        $this->assertSame(2, $column->remainingCount(['a', 'b', 'c']));
     }
 
-    public function test_remaining_is_zero_when_max_is_not_exceeded(): void
+    public function test_remaining_count_is_zero_when_max_is_not_exceeded(): void
     {
         $column = RelationColumn::make('tags')->max(5);
 
-        $this->assertSame(0, $column->remaining(['a', 'b']));
+        $this->assertSame(0, $column->remainingCount(['a', 'b']));
     }
 
     public function test_build_renders_a_badge_per_item(): void
@@ -108,6 +109,14 @@ class RelationColumnTest extends TestCase
         $this->assertSame(2, substr_count($html, '<tk:badge'));
         $this->assertStringContainsString('<tk:badge>a</tk:badge>', $html);
         $this->assertStringContainsString('<tk:badge>b</tk:badge>', $html);
+    }
+
+    public function test_markup_from_format_using_is_kept_in_the_badges(): void
+    {
+        $column = RelationColumn::make('tags')->formatUsing(fn (array $tags) => [new HtmlString('<b>'.implode(',', $tags).'</b>')]);
+
+        $this->assertStringContainsString('<tk:badge><b>a,b</b></tk:badge>', $column->build(['tags' => ['a', 'b']]));
+        $this->assertInstanceOf(HtmlString::class, $column->items(new HtmlString('<i>x</i>'))->first());
     }
 
     public function test_build_adds_a_remainder_badge_when_max_is_exceeded(): void

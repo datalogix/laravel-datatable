@@ -13,16 +13,6 @@ use Throwable;
 
 class DateColumn extends Column
 {
-    /**
-     * Days as the column shows them: in its timezone, and a date() matched as it is stored.
-     */
-    protected function defaultFilter(string $name): ?Filter
-    {
-        return DateRangeFilter::make(name: $name)
-            ->timezone($this->timezone)
-            ->dateOnly($this->dateOnly);
-    }
-
     protected ?string $format = null;
 
     protected ?string $timezone = null;
@@ -104,6 +94,16 @@ class DateColumn extends Column
     }
 
     /**
+     * Days as the column shows them: in its timezone, and a date() matched as it is stored.
+     */
+    protected function defaultFilter(string $name): ?Filter
+    {
+        return DateRangeFilter::make(name: $name)
+            ->timezone($this->timezone)
+            ->dateOnly($this->dateOnly);
+    }
+
+    /**
      * Only the earliest and the latest date (and the count) make sense under a date column.
      */
     protected function allowedSummaries(): array
@@ -147,8 +147,7 @@ class DateColumn extends Column
             return is_scalar($value) || $value instanceof Stringable ? e((string) $value) : '';
         }
 
-        // MySQL's zero date is no date at all.
-        if (is_string($value) && str_starts_with(trim($value), '0000-00-00')) {
+        if (static::isZeroDate($value)) {
             return '';
         }
 
@@ -171,6 +170,10 @@ class DateColumn extends Column
     public function exportValue(mixed $row): string|int|float|bool|null
     {
         $value = $this->value($row);
+
+        if ($this->exporter === null && static::isZeroDate($value)) {
+            return null;
+        }
 
         if ($this->exporter !== null || blank($value) || ($date = $this->localDate($value, $row)) === null) {
             return parent::exportValue($row);
@@ -239,7 +242,7 @@ class DateColumn extends Column
      */
     protected function localDate(mixed $value, mixed $row = null): ?array
     {
-        if (is_string($value) && str_starts_with(trim($value), '0000-00-00')) {
+        if (static::isZeroDate($value)) {
             return null;
         }
 
@@ -261,5 +264,13 @@ class DateColumn extends Column
         }
 
         return [$date, $dateOnly];
+    }
+
+    /**
+     * MySQL's zero date, which is no date at all.
+     */
+    protected static function isZeroDate(mixed $value): bool
+    {
+        return is_string($value) && str_starts_with(trim($value), '0000-00-00');
     }
 }

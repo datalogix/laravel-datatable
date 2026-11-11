@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Columns;
 
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use LogicException;
@@ -37,19 +38,7 @@ class RelationColumn extends Column
     {
         $previous = $this->queryColumn();
         $this->attribute = $attribute;
-        $current = $this->queryColumn();
-
-        if ($this->sortColumn === $previous) {
-            $this->sortColumn = $current;
-        }
-
-        if ($this->searchColumn === $previous) {
-            $this->searchColumn = $current;
-        }
-
-        if ($this->filter?->getColumn() === $previous) {
-            $this->filter->column($current);
-        }
+        $this->moveQueriesFrom($previous);
 
         return $this;
     }
@@ -89,7 +78,7 @@ class RelationColumn extends Column
 
     public function items(mixed $value): Collection
     {
-        return Collection::wrap($value)->map(fn (mixed $item) => (string) $item);
+        return Collection::wrap($value)->map(fn (mixed $item): string|Htmlable => $this->displayValue($item));
     }
 
     public function visibleItems(mixed $value): Collection
@@ -99,7 +88,7 @@ class RelationColumn extends Column
         return $this->max === null ? $items : $items->take($this->max);
     }
 
-    public function remaining(mixed $value): int
+    public function remainingCount(mixed $value): int
     {
         if ($this->max === null) {
             return 0;

@@ -20,6 +20,8 @@ class NumberFormat
         }
 
         $formatter = new NumberFormatter(app()->getLocale(), $style);
+        // Half up, like round() and number_format() without intl: 2.5 is 3, not ICU's half-even 2.
+        $formatter->setAttribute(NumberFormatter::ROUNDING_MODE, NumberFormatter::ROUND_HALFUP);
 
         if (($decimalSeparator = config('datatable.number.decimal_separator')) !== null) {
             $formatter->setSymbol(NumberFormatter::DECIMAL_SEPARATOR_SYMBOL, (string) $decimalSeparator);

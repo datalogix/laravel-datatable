@@ -97,6 +97,16 @@ class DateColumnTest extends TestCase
         $this->assertSame('', $column->build(['created_at' => '0000-00-00']));
     }
 
+    public function test_mysqls_zero_date_is_neither_exported_nor_copied(): void
+    {
+        $column = DateColumn::make('created_at')->copyable();
+
+        $this->assertNull($column->exportValue(['created_at' => '0000-00-00 00:00:00']));
+        $this->assertNull($column->exportValue(['created_at' => '0000-00-00']));
+        $this->assertSame('', $column->build(['created_at' => '0000-00-00 00:00:00']));
+        $this->assertSame('zero', DateColumn::make('created_at')->exportUsing(fn () => 'zero')->exportValue(['created_at' => '0000-00-00']));
+    }
+
     public function test_a_unix_timestamp_is_a_date_time_as_a_number_or_as_digits(): void
     {
         $column = DateColumn::make('created_at')->format('Y-m-d H:i');

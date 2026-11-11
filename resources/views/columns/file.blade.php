@@ -7,7 +7,7 @@
 
                     <span class="truncate">{{ $column->filename($file) }}</span>
 
-                    @if ($column->showsSize() && ($size = $column->fileSize($file)))
+                    @if ($column->isSizeShown() && ($size = $column->fileSize($file)))
                         <span class="text-xs text-zinc-400">({{ $size }})</span>
                     @endif
                 </tk:link>
