@@ -7,22 +7,25 @@ use LogicException;
 
 class ImportReaderFactory
 {
+    protected const READERS = [
+        'csv' => CsvImportReader::class,
+        'xlsx' => XlsxImportReader::class,
+    ];
+
     public static function make(string $format, string $path): ImportReader
     {
-        return match (strtolower($format)) {
-            'csv' => new CsvImportReader($path),
-            'xlsx' => new XlsxImportReader($path),
-            default => throw new InvalidArgumentException("Unsupported import format [{$format}]. Supported formats: csv, xlsx."),
-        };
+        return new (static::readerClass($format))($path);
     }
 
     public static function assertSupported(string $format): void
     {
-        match (strtolower($format)) {
-            'csv' => CsvImportReader::assertSupported(),
-            'xlsx' => XlsxImportReader::assertSupported(),
-            default => throw new InvalidArgumentException("Unsupported import format [{$format}]. Supported formats: csv, xlsx."),
-        };
+        static::readerClass($format)::assertSupported();
+    }
+
+    protected static function readerClass(string $format): string
+    {
+        return static::READERS[strtolower($format)]
+            ?? throw new InvalidArgumentException("Unsupported import format [{$format}]. Supported formats: ".implode(', ', array_keys(static::READERS)).'.');
     }
 
     /**
@@ -33,12 +36,11 @@ class ImportReaderFactory
      */
     public static function supportedFormats(): array
     {
-        $csv = CsvImportReader::isSupported();
+        if (! CsvImportReader::isSupported()) {
+            return [];
+        }
 
-        return array_keys(array_filter([
-            'csv' => $csv,
-            'xlsx' => $csv && XlsxImportReader::isSupported(),
-        ]));
+        return array_keys(array_filter(static::READERS, static fn (string $reader): bool => $reader::isSupported()));
     }
 
     public static function assertAnySupported(): void

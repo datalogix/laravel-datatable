@@ -2,7 +2,7 @@
 
 namespace Datalogix\DataTable\Import\Readers;
 
-final class ImportHeader
+class ImportHeader
 {
     /**
      * @param  array<int, string>  $header

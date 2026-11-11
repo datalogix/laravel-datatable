@@ -2,13 +2,21 @@
 
 namespace Datalogix\DataTable\Import\Readers;
 
+use Closure;
+use Datalogix\DataTable\Support\OpenSpoutOptions;
 use Datalogix\DataTable\Support\OptionalDependency;
 use DateInterval;
 use DateTimeInterface;
 use Generator;
+use OpenSpout\Common\Entity\Cell;
+use OpenSpout\Common\Entity\Cell\ErrorCell;
 use OpenSpout\Common\Entity\Row;
+use OpenSpout\Common\Exception\IOException;
+use OpenSpout\Common\Exception\OpenSpoutException;
+use OpenSpout\Reader\SheetInterface;
 use OpenSpout\Reader\XLSX\Options;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
+use Throwable;
 
 class XlsxImportReader implements ImportReader
 {
@@ -35,18 +43,21 @@ class XlsxImportReader implements ImportReader
         try {
             $header = [];
 
+            // A blank sheet is passed over, as chunks() does.
             foreach ($reader->getSheetIterator() as $sheet) {
-                foreach ($sheet->getRowIterator() as $row) {
-                    if (self::isBlank($row)) {
+                foreach ($this->rowsOf($sheet) as $row) {
+                    if (static::isBlank($row)) {
                         continue;
                     }
 
-                    $header = $row->toArray();
+                    $header = static::cellsOf($row);
 
                     break;
                 }
 
-                break;
+                if ($header !== []) {
+                    break;
+                }
             }
 
             // Duplicates are refused where the file is prepared, under the file field.
@@ -58,15 +69,74 @@ class XlsxImportReader implements ImportReader
 
     protected function makeReader(): XlsxReader
     {
-        $options = new Options;
-        $options->SHOULD_PRESERVE_EMPTY_ROWS = true;
+        return new XlsxReader(OpenSpoutOptions::make(Options::class, ['SHOULD_PRESERVE_EMPTY_ROWS' => true]));
+    }
 
-        return new XlsxReader($options);
+    /**
+     * The rows of $sheet, with an XML error met on the way (a cell libxml refuses to parse) thrown as the
+     * OpenSpout exception the rest of the file's errors are: told apart from a bug, it reads as an unreadable file.
+     */
+    protected function rowsOf(SheetInterface $sheet): Generator
+    {
+        $rows = $sheet->getRowIterator();
+
+        for (static::readingXml($rows->rewind(...)); static::readingXml($rows->valid(...)); static::readingXml($rows->next(...))) {
+            yield $rows->key() => $rows->current();
+        }
+    }
+
+    protected static function readingXml(Closure $read): mixed
+    {
+        $previous = libxml_use_internal_errors(true);
+        libxml_clear_errors();
+
+        try {
+            return $read();
+        } catch (OpenSpoutException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            $error = libxml_get_last_error();
+
+            throw $error === false ? $exception : new IOException('The XLSX file could not be read: '.trim($error->message), 0, $exception);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($previous);
+        }
+    }
+
+    /**
+     * The values of a data row, without the empty cells it ends with: openspout 5 fills a row up to the width its
+     * "spans" attribute declares, 4 doesn't. Left out, they are padded with null, as in a CSV row that ends early.
+     *
+     * @return array<int, mixed>
+     */
+    protected static function values(Row $row): array
+    {
+        $values = static::cellsOf($row);
+
+        while ($values !== [] && in_array(end($values), [null, ''], true)) {
+            array_pop($values);
+        }
+
+        return $values;
+    }
+
+    /**
+     * The values of $row, an error cell (#N/A, #REF!...) as its text, as a CSV has it: openspout gives it as null.
+     *
+     * @return array<int, mixed>
+     */
+    protected static function cellsOf(Row $row): array
+    {
+        return array_map(
+            static fn (Cell $cell): mixed => $cell instanceof ErrorCell ? $cell->getRawValue() : $cell->getValue(),
+            $row->getCells(),
+        );
     }
 
     protected static function isBlank(Row $row): bool
     {
-        foreach ($row->toArray() as $value) {
+        foreach (static::cellsOf($row) as $value) {
             if ($value !== null && $value !== '') {
                 return false;
             }
@@ -83,8 +153,10 @@ class XlsxImportReader implements ImportReader
     {
         return match (true) {
             $value === null => null,
+            // A time-only cell is a time on Excel's day zero.
+            $value instanceof DateTimeInterface && $value->format('Y-m-d') === '1899-12-30' => $value->format('H:i:s'),
             $value instanceof DateTimeInterface => $value->format($value->format('H:i:s') === '00:00:00' ? 'Y-m-d' : 'Y-m-d H:i:s'),
-            $value instanceof DateInterval => $value->format('%H:%I:%S'),
+            $value instanceof DateInterval => ($value->invert === 1 ? '-' : '').$value->format('%H:%I:%S'),
             is_bool($value) => $value ? '1' : '0',
             default => (string) $value,
         };
@@ -121,16 +193,14 @@ class XlsxImportReader implements ImportReader
                 // Keyed by the row's number in the sheet, so the error report names it: "5", or "Sheet2!5" on a
                 // following sheet. Blank rows are skipped here: left to the reader, the rows after them would be
                 // numbered as if they weren't there.
-                foreach ($sheet->getRowIterator() as $rowIndex => $row) {
-                    if (self::isBlank($row)) {
+                foreach ($this->rowsOf($sheet) as $rowIndex => $row) {
+                    if (static::isBlank($row)) {
                         continue;
                     }
 
-                    $values = $row->toArray();
-
                     if ($firstRow) {
                         $firstRow = false;
-                        $sheetHeader = $this->headerOf($values);
+                        $sheetHeader = $this->headerOf(static::cellsOf($row));
 
                         if ($header !== null && $sheetHeader !== $header) {
                             break 2;
@@ -141,7 +211,7 @@ class XlsxImportReader implements ImportReader
                         continue;
                     }
 
-                    $values = array_map($this->plainValue(...), array_pad(array_slice($values, 0, count($header)), count($header), null));
+                    $values = array_map($this->plainValue(...), array_pad(array_slice(static::values($row), 0, count($header)), count($header), null));
                     $chunk[$sheetIndex === 1 ? $rowIndex : $sheet->getName().'!'.$rowIndex] = array_combine($header, $values);
 
                     if (count($chunk) >= $size) {

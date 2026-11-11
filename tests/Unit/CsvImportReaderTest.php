@@ -205,4 +205,26 @@ class CsvImportReaderTest extends TestCase
         $this->assertSame(['-Discount', '=Total', "'abc"], $reader->header());
         $this->assertSame([['-Discount' => '5', '=Total' => '10', "'abc" => 'x']], $this->chunks($reader, 10)[0]);
     }
+
+    public function test_separator_only_lines_are_skipped(): void
+    {
+        // As Excel leaves them where cells were cleared, before the header and between or after the rows.
+        $reader = new CsvImportReader($this->makeCsv("  \n;;\nname;email\nAda;ada@example.com\n;\n   \nBob;bob@example.com\n;;\n"));
+
+        $this->assertSame(['name', 'email'], $reader->header());
+        $this->assertSame(
+            [4 => ['name' => 'Ada', 'email' => 'ada@example.com'], 7 => ['name' => 'Bob', 'email' => 'bob@example.com']],
+            iterator_to_array($reader->chunks(10), false)[0],
+        );
+    }
+
+    public function test_a_quoted_value_spanning_lines_keeps_the_next_row_number(): void
+    {
+        $reader = new CsvImportReader($this->makeCsv("name,note\nAda,\"first\nsecond\"\nBob,x\n"));
+
+        $this->assertSame(
+            [2 => ['name' => 'Ada', 'note' => "first\nsecond"], 3 => ['name' => 'Bob', 'note' => 'x']],
+            iterator_to_array($reader->chunks(10), false)[0],
+        );
+    }
 }

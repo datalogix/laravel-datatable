@@ -38,12 +38,22 @@ class CsvImportReader implements ImportReader
      */
     public function header(): array
     {
+        $firstRecord = [];
+
+        foreach ($this->makeReader()->getRecords() as $record) {
+            if (! static::isBlank($record)) {
+                $firstRecord = $record;
+
+                break;
+            }
+        }
+
         $header = ImportHeader::withoutTrailingBlanks(array_map(
-            static fn (mixed $name): string => self::withoutFormulaGuard((string) $name),
-            $this->makeReader()->nth(0),
+            static fn (mixed $name): string => static::withoutFormulaGuard((string) $name),
+            $firstRecord,
         ));
 
-        // An empty file, or a first line of nothing but separators: no header, as league/csv itself would say.
+        // An empty file, or nothing but blank lines: no header, as league/csv itself would say.
         if ($header === []) {
             throw SyntaxError::dueToHeaderNotFound(0);
         }
@@ -61,16 +71,20 @@ class CsvImportReader implements ImportReader
         $chunk = [];
         $headerSkipped = false;
 
-        // By the trimmed header: each row is cut down (or padded) to its columns. Blank lines are skipped, so
-        // the first record is the header row, wherever it is.
+        // By the trimmed header: each row is cut down (or padded) to its columns. Blank lines (empty, or nothing
+        // but separators and spaces, as Excel leaves them) are skipped, so the first record left is the header row.
         foreach ($this->makeReader()->getRecords($this->header()) as $offset => $record) {
+            if (static::isBlank($record)) {
+                continue;
+            }
+
             if (! $headerSkipped) {
                 $headerSkipped = true;
 
                 continue;
             }
 
-            $chunk[$offset + 1] = array_map(self::withoutFormulaGuard(...), $record);
+            $chunk[$offset + 1] = array_map(static::withoutFormulaGuard(...), $record);
 
             if (count($chunk) >= $size) {
                 yield $chunk;
@@ -81,6 +95,17 @@ class CsvImportReader implements ImportReader
         if ($chunk !== []) {
             yield $chunk;
         }
+    }
+
+    protected static function isBlank(array $record): bool
+    {
+        foreach ($record as $value) {
+            if (trim((string) $value, " \t\r\n\u{FEFF}") !== '') {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
@@ -128,7 +153,7 @@ class CsvImportReader implements ImportReader
         try {
             while (! feof($stream)) {
                 $block = $carry.fread($stream, 65536);
-                $cut = self::incompleteTailLength($block);
+                $cut = static::incompleteTailLength($block);
                 $carry = $cut > 0 ? substr($block, -$cut) : '';
 
                 if (! mb_check_encoding($cut > 0 ? substr($block, 0, -$cut) : $block, 'UTF-8')) {

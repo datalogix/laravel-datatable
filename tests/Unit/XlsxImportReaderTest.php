@@ -5,11 +5,14 @@ namespace Datalogix\DataTable\Tests\Unit;
 use Datalogix\DataTable\Import\Readers\XlsxImportReader;
 use DateInterval;
 use DateTimeImmutable;
+use ErrorException;
 use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Style;
+use OpenSpout\Common\Exception\IOException;
 use OpenSpout\Writer\XLSX\Writer as XlsxWriter;
 use PHPUnit\Framework\TestCase;
+use ZipArchive;
 
 class XlsxImportReaderTest extends TestCase
 {
@@ -177,8 +180,8 @@ class XlsxImportReaderTest extends TestCase
 
     public function test_date_and_time_cells_come_back_as_plain_strings_like_a_csv(): void
     {
-        $date = (new Style)->setFormat('dd/mm/yyyy');
-        $dateTime = (new Style)->setFormat('dd/mm/yyyy hh:mm');
+        $date = self::formatted('dd/mm/yyyy');
+        $dateTime = self::formatted('dd/mm/yyyy hh:mm');
 
         $reader = new XlsxImportReader($this->makeXlsx([
             ['Title', 'Published', 'Updated', 'Duration'],
@@ -186,7 +189,7 @@ class XlsxImportReaderTest extends TestCase
                 Cell::fromValue('Hello'),
                 Cell::fromValue(new DateTimeImmutable('2026-01-02'), $date),
                 Cell::fromValue(new DateTimeImmutable('2026-01-02 13:45:10'), $dateTime),
-                Cell::fromValue(new DateInterval('PT1H30M'), (new Style)->setFormat('[hh]:mm:ss')),
+                Cell::fromValue(new DateInterval('PT1H30M'), self::formatted('[hh]:mm:ss')),
             ]),
         ]));
 
@@ -199,7 +202,7 @@ class XlsxImportReaderTest extends TestCase
     public function test_a_date_in_the_header_is_read_as_its_text(): void
     {
         $path = $this->makeXlsx([
-            new Row([Cell::fromValue('Name'), Cell::fromValue(new DateTimeImmutable('2026-01-01'), (new Style)->setFormat('dd/mm/yyyy'))]),
+            new Row([Cell::fromValue('Name'), Cell::fromValue(new DateTimeImmutable('2026-01-01'), self::formatted('dd/mm/yyyy'))]),
             ['Ada', 10],
         ]);
 
@@ -274,6 +277,115 @@ class XlsxImportReaderTest extends TestCase
             [7, 12.5, true, null],
         ]));
 
-        $this->assertSame(['Code' => '7', 'Price' => '12.5', 'Active' => '1', 'Empty' => ''], $this->chunks($reader, 10)[0][0]);
+        $this->assertSame(['Code' => '7', 'Price' => '12.5', 'Active' => '1', 'Empty' => null], $this->chunks($reader, 10)[0][0]);
+    }
+
+    public function test_an_empty_cell_between_others_comes_back_empty_and_the_ones_ending_the_row_as_null(): void
+    {
+        // As in a CSV: "a,,c" has an empty middle field, and a row that ends early has nothing for the rest. On
+        // openspout 4 and 5 alike, though 5 fills every row up to the sheet's width.
+        $reader = new XlsxImportReader($this->makeXlsx([
+            ['Name', 'Slug', 'Code', 'Notes'],
+            ['Hello', null, 7, null],
+        ]));
+
+        $this->assertSame(['Name' => 'Hello', 'Slug' => '', 'Code' => '7', 'Notes' => null], $this->chunks($reader, 10)[0][0]);
+    }
+
+    public function test_a_time_cell_comes_back_as_its_time(): void
+    {
+        $reader = new XlsxImportReader($this->makeXlsx([
+            ['Title', 'Starts'],
+            new Row([Cell::fromValue('Hello'), Cell::fromValue(new DateTimeImmutable('1899-12-30 08:30:00'), self::formatted('hh:mm'))]),
+        ]));
+
+        $this->assertSame(['Title' => 'Hello', 'Starts' => '08:30:00'], $this->chunks($reader, 10)[0][0]);
+    }
+
+    public function test_a_negative_duration_keeps_its_sign(): void
+    {
+        $reader = new XlsxImportReader($this->makeXlsx([
+            ['Title', 'Delay'],
+            new Row([Cell::fromValue('Hello'), Cell::fromValue(-0.0625, self::formatted('[hh]:mm:ss'))]),
+        ]));
+
+        $this->assertSame(['Title' => 'Hello', 'Delay' => '-01:30:00'], $this->chunks($reader, 10)[0][0]);
+    }
+
+    public function test_a_blank_first_sheet_is_skipped_for_the_header(): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'xlsx-import-').'.xlsx';
+        $this->files[] = $path;
+
+        $writer = new XlsxWriter;
+        $writer->openToFile($path);
+        $writer->addNewSheetAndMakeItCurrent();
+        $writer->addRow(Row::fromValues(['Name']));
+        $writer->addRow(Row::fromValues(['Ada']));
+        $writer->close();
+
+        $reader = new XlsxImportReader($path);
+
+        $this->assertSame(['Name'], $reader->header());
+        $this->assertSame([['Name' => 'Ada']], $this->chunks($reader, 10)[0]);
+    }
+
+    public function test_an_error_cell_comes_back_as_its_text(): void
+    {
+        $path = $this->withSheetXml('<row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c><c r="B1" t="inlineStr"><is><t>Total</t></is></c></row>'
+            .'<row r="2"><c r="A2" t="inlineStr"><is><t>Ada</t></is></c><c r="B2" t="e"><v>#N/A</v></c></row>');
+
+        $this->assertSame([['Name' => 'Ada', 'Total' => '#N/A']], $this->chunks(new XlsxImportReader($path), 10)[0]);
+    }
+
+    public function test_a_cell_libxml_cannot_parse_fails_as_an_unreadable_file(): void
+    {
+        // Past libxml's limit for one text node (10,000,000 bytes without XML_PARSE_HUGE): read lazily, the row
+        // only fails once openspout expands its cell.
+        $path = $this->withSheetXml('<row r="1"><c r="A1" t="inlineStr"><is><t>Name</t></is></c></row>'
+            .'<row r="2"><c r="A2" t="inlineStr"><is><t>'.str_repeat('a', 10_000_001).'</t></is></c></row>');
+
+        $previous = libxml_use_internal_errors(false);
+        // As in a Laravel app, where the warning XMLReader::expand() gives is thrown as an ErrorException.
+        set_error_handler(static fn (int $level, string $message): never => throw new ErrorException($message, 0, $level));
+
+        try {
+            $this->chunks(new XlsxImportReader($path), 10);
+            $this->fail('The unreadable cell was read.');
+        } catch (IOException $exception) {
+            $this->assertStringStartsWith('The XLSX file could not be read: ', $exception->getMessage());
+            $this->assertFalse(libxml_use_internal_errors($previous), 'The libxml setting was not restored.');
+        } finally {
+            restore_error_handler();
+            libxml_use_internal_errors($previous);
+        }
+    }
+
+    /**
+     * A one-sheet file whose sheet data is $rowsXml, written by hand: openspout writes neither error cells nor
+     * malformed ones.
+     */
+    protected function withSheetXml(string $rowsXml): string
+    {
+        $path = $this->makeXlsx([['placeholder']]);
+
+        $zip = new ZipArchive;
+        $zip->open($path);
+        $zip->addFromString(
+            'xl/worksheets/sheet1.xml',
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'.$rowsXml.'</sheetData></worksheet>',
+        );
+        $zip->close();
+
+        return $path;
+    }
+
+    /**
+     * A cell style with a number format: openspout 5's Style is immutable (withFormat()), 4's is set in place.
+     */
+    protected static function formatted(string $format): Style
+    {
+        return method_exists(Style::class, 'withFormat') ? (new Style)->withFormat($format) : (new Style)->setFormat($format);
     }
 }

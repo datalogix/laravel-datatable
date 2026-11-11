@@ -164,7 +164,7 @@ class DataTableJobLifecycleTest extends TestCase
         LifecyclePostsTable::$onRow = fn () => DataTableStatusStore::cancel('import', $importId);
 
         DataTableStatusStore::start('import', $importId);
-        $this->importJob($importId, "title\n\"\"\nTwo\nThree\nFour\n")->handle();
+        $this->importJob($importId, "title,note\n,x\nTwo,\nThree,\nFour,\n")->handle();
 
         // The first chunk (a blank title: an error, and "Two") ran; the job stopped before the next one.
         $this->assertSame(['Two'], Post::pluck('title')->all());
@@ -320,7 +320,7 @@ class DataTableJobLifecycleTest extends TestCase
             }
         });
 
-        $this->importJob($importId, "title\n\"\"\nTwo\n")->handle();
+        $this->importJob($importId, "title,note\n,x\nTwo,\n")->handle();
 
         $this->assertSame(['Two'], Post::pluck('title')->all());
         $this->assertSame(['status' => 'cancelled'], DataTableStatusStore::get('import', $importId));

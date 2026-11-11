@@ -101,7 +101,7 @@ class InteractsWithDataTableImportTest extends TestCase
     public function test_a_file_with_only_blank_headers_is_reported_under_the_file_field(): void
     {
         Livewire::test(PostsTable::class)
-            ->set('dataTableImportFile', File::createWithContent('blank.csv', ",,\n1,2,3\n"))
+            ->set('dataTableImportFile', File::createWithContent('blank.csv', ",,\n"))
             ->call('prepareDataTableImport', 'posts')
             ->assertHasErrors(['dataTableImportFile' => 'The file could not be read as a valid CSV file.']);
     }
