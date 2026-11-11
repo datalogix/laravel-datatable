@@ -188,6 +188,15 @@ abstract class Column
     }
 
     /**
+     * Called with the table's model once both the column and the model are known, for a column whose
+     * queries depend on it (a UserColumn on a relation sorts and searches by the related user's name).
+     */
+    public function usingModel(Model $model): static
+    {
+        return $this;
+    }
+
+    /**
      * The column sortable(), searchable() and filterable() use when told none.
      */
     public function queryColumn(): string

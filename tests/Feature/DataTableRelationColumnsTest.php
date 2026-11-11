@@ -4,6 +4,7 @@ namespace Datalogix\DataTable\Tests\Feature;
 
 use Datalogix\DataTable\Columns\RelationColumn;
 use Datalogix\DataTable\Columns\TextColumn;
+use Datalogix\DataTable\Columns\UserColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Filters\SelectFilter;

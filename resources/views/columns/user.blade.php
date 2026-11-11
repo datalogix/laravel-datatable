@@ -1,1 +1,3 @@
-<tk:avatar.profile :user="$column->user($value, $row)" />
+@if ($user = $column->user($value, $row))
+    <tk:avatar.profile :user="$user" />
+@endif

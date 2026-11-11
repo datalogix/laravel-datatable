@@ -38,6 +38,10 @@ trait InteractsWithColumns
             $this->assertFilterNameIsFree($filter->name());
         }
 
+        if (isset($this->baseQuery)) {
+            $column->usingModel($this->baseQuery->getModel());
+        }
+
         $this->columns[] = $column;
 
         return $this;

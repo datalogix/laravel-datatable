@@ -35,6 +35,10 @@ trait InteractsWithQuery
             $this->baseQuery = clone $source;
         }
 
+        foreach ($this->columns() as $column) {
+            $column->usingModel($this->baseQuery->getModel());
+        }
+
         return $this;
     }
 
