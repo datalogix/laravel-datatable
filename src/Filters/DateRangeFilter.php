@@ -39,11 +39,6 @@ class DateRangeFilter extends RangeFilter
         return $this;
     }
 
-    protected function configure(): static
-    {
-        return $this->view('datatable::filters.range');
-    }
-
     protected function isValidBound(string $bound): bool
     {
         $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $bound);

@@ -13,30 +13,6 @@ parameters:
 			path: src/DataTableState.php
 
 		-
-			message: '#^Unsafe usage of new static\(\)\.$#'
-			identifier: new.static
-			count: 1
-			path: src/Filters/Filter.php
-
-		-
-			message: '#^Method Illuminate\\Database\\Eloquent\\Builder\<Illuminate\\Database\\Eloquent\\Model\>\:\:whereLike\(\) invoked with 6 parameters, 2\-5 required\.$#'
-			identifier: arguments.count
-			count: 1
-			path: src/Filters/LikeMode.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between Closure and null will always evaluate to true\.$#'
-			identifier: notIdentical.alwaysTrue
-			count: 1
-			path: src/Filters/LikeMode.php
-
-		-
-			message: '#^Binary operation "\+" between string and 0 results in an error\.$#'
-			identifier: binaryOp.invalid
-			count: 1
-			path: src/Filters/NumberRangeFilter.php
-
-		-
 			message: '#^Parameter \#3 \$status of static method Datalogix\\DataTable\\Support\\DataTableStatusStore\:\:unclaim\(\) expects array, null given\.$#'
 			identifier: argument.type
 			count: 1

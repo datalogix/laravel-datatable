@@ -17,13 +17,21 @@ use stdClass;
 
 /**
  * Covers Filter::apply()/render()/value() via the concrete InputFilter subclass
- * (Filter itself is abstract). Deliberately does not register the `whereLike`
- * global macro here — that scenario lives in its own isolated test class/file
- * (FilterWhereLikeMacroTest) to avoid leaking a global Builder macro into any
- * other test in the suite.
+ * (Filter itself is abstract).
  */
 class FilterTest extends TestCase
 {
+    public function test_a_qualified_column_matches_with_like(): void
+    {
+        Post::create(['title' => 'Ada Lovelace']);
+        Post::create(['title' => 'Grace Hopper']);
+
+        $query = Post::query();
+        InputFilter::make('title')->column('posts.title')->apply($query, DataTableState::fromArray(['filters' => ['title' => 'ada']]));
+
+        $this->assertSame(['Ada Lovelace'], $query->pluck('title')->all());
+    }
+
     public function test_apply_is_a_no_op_when_the_value_is_null(): void
     {
         $filter = InputFilter::make('title');

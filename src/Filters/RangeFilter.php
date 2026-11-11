@@ -9,6 +9,11 @@ use Illuminate\Database\Eloquent\Builder;
  */
 abstract class RangeFilter extends Filter
 {
+    protected function configure(): static
+    {
+        return $this->view('datatable::filters.range');
+    }
+
     /**
      * Only ['from' => ..., 'to' => ...], each a valid bound or empty: anything else the client sends is dropped.
      *

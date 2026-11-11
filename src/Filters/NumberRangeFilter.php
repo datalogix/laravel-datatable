@@ -9,11 +9,6 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class NumberRangeFilter extends RangeFilter
 {
-    protected function configure(): static
-    {
-        return $this->view('datatable::filters.range');
-    }
-
     protected function isValidBound(string $bound): bool
     {
         // "1e999" is numeric too, but infinite: no database takes it.
@@ -22,7 +17,8 @@ class NumberRangeFilter extends RangeFilter
 
     protected function whereBound(Builder $query, string $column, string $operator, string $bound): void
     {
-        $query->where($column, $operator, $bound + 0);
+        // As a number, not text: a JSON value or an expression has no numeric type for the database to compare by.
+        $query->where($column, $operator, filter_var($bound, FILTER_VALIDATE_INT) !== false ? (int) $bound : (float) $bound);
     }
 
     public function inputType(): string

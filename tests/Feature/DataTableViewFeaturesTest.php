@@ -130,6 +130,25 @@ class DataTableViewFeaturesTest extends TestCase
         $this->assertSame(['1' => 'On', '0' => 'Off'], BooleanFilter::make('is_admin')->labels('On', 'Off')->getOptions());
     }
 
+    public function test_a_boolean_filter_refuses_multiple(): void
+    {
+        $this->assertFalse(BooleanFilter::make('is_admin')->multiple(false)->isMultiple());
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('A BooleanFilter picks one value: yes, no or either.');
+
+        BooleanFilter::make('is_admin')->multiple();
+    }
+
+    public function test_a_range_filter_gives_each_input_its_own_id(): void
+    {
+        $html = NumberRangeFilter::make('id')->withAttribute('id', 'price')->render(DataTableState::fromArray([]), 'posts')->render();
+
+        $this->assertStringContainsString('id="price-from"', $html);
+        $this->assertStringContainsString('id="price-to"', $html);
+        $this->assertStringNotContainsString('id="price"', $html);
+    }
+
     public function test_a_date_range_includes_both_days_and_ignores_what_is_not_a_date(): void
     {
         foreach (['2026-01-01 10:00:00', '2026-01-02 23:59:00', '2026-01-03 00:00:00'] as $i => $at) {

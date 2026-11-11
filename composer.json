@@ -50,7 +50,6 @@
     },
     "suggest": {
         "ext-intl": "Formats numbers for the app's locale (NumberColumn, summaries, counts) and reads decimal commas on CSV import; without it, numbers fall back to number_format() (\".\" and \",\" unless config/datatable.php sets other separators) and CSV decimals to \".\".",
-        "datalogix/laravel-builder-macros": "Required (^5.2) for search and filters to go through its whereLike macro; without it, or with an older version, Laravel's own whereLike() is used.",
         "laravel/scout": "Required to use Model::search()-driven global search via DataTableBuilder::searchUsingScout().",
         "league/csv": "Required (^9.27) to import/export DataTable data as CSV via DataTableBuilder::importable()/exportable().",
         "openspout/openspout": "Required (^4.19 on PHP 8.2+, or ^5.0 on PHP 8.3+; 5.4+ needs PHP 8.4) to import/export DataTable data as XLSX via DataTableBuilder::importable()/exportable(). XLSX import also needs league/csv, for its error report."

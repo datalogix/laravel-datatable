@@ -15,6 +15,9 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
+/**
+ * @phpstan-consistent-constructor
+ */
 abstract class Filter
 {
     use InteractsWithAttributes;

@@ -343,7 +343,7 @@ $builder->searchUsingScout(fn ($scoutBuilder) => $scoutBuilder->where('published
 
 With Scout and no sort to follow (the user's or the table's default), the hits are listed in the order the engine ranked them, best match first; `->searchUsingScout(orderByRelevance: false)` lists them by primary key instead.
 
-Matching ignores case on every database: without the whereLike macro (see below), it goes through Laravel's own `whereLike()`, which Postgres runs as `ILIKE` — a plain `LIKE` there would tell "Ada" from "ada". An exact match (a `SelectFilter`, a `false` mode) compares by the column's type on every database, and still uses its index: `10` finds `10.00`, `1` finds `true`, a uuid matches whatever its case, and a value the column can't hold (`abc` against a number, an invalid date) finds nothing — instead of MySQL reading it as `0`, or an error on Postgres or SQL Server. The search term is cut to 255 characters (`'max_search_length'`, `null` for no limit). Scout search asks the engine for up to 1000 hits (`'scout_limit'`), since engines otherwise return a single page of 20; call `->take()` in the callback to choose your own.
+Matching ignores case on every database (see below): Postgres runs it as `ILIKE` — a plain `LIKE` there would tell "Ada" from "ada". An exact match (a `SelectFilter`, a `false` mode) compares by the column's type on every database, and still uses its index: `10` finds `10.00`, `1` finds `true`, a uuid matches whatever its case, and a value the column can't hold (`abc` against a number, an invalid date) finds nothing — instead of MySQL reading it as `0`, or an error on Postgres or SQL Server. The search term is cut to 255 characters (`'max_search_length'`, `null` for no limit). Scout search asks the engine for up to 1000 hits (`'scout_limit'`), since engines otherwise return a single page of 20; call `->take()` in the callback to choose your own.
 
 Rows are always ordered by the primary key last, after any sort, so rows that tie on the sorted column keep a stable order between pages (grouped, distinct and union queries are left alone). Turn it off with `->stableSort(false)`.
 
@@ -522,6 +522,6 @@ public function commentsTable(): DataTableBuilder
 }
 ```
 
-### whereLike macro
+### Like matching
 
-Text search/filters use a `like`-based match by default. Install [`datalogix/laravel-builder-macros`](https://github.com/datalogix/laravel-builder-macros) to get the `whereLike` query builder macro (accent-insensitive matching too, where supported); without it, the package uses Laravel's own `whereLike()`, which ignores case on every database (`ILIKE` on Postgres).
+Text search/filters use a `like`-based match, which ignores case on every database (`ILIKE` on Postgres) and matches `%` and `_` literally. It goes through Laravel's own `whereLike()`. Whether accents are ignored depends on the column's collation.

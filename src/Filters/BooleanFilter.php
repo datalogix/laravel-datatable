@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Filters;
 
 use Illuminate\Database\Eloquent\Builder;
+use LogicException;
 
 /**
  * Yes, no, or either (nothing picked): for a boolean column.
@@ -20,6 +21,11 @@ class BooleanFilter extends SelectFilter
     public function labels(string $true, string $false): static
     {
         return $this->options(['1' => $true, '0' => $false]);
+    }
+
+    public function multiple(bool $multiple = true): static
+    {
+        return $multiple ? throw new LogicException('A BooleanFilter picks one value: yes, no or either.') : $this;
     }
 
     public function getOptions(): array
