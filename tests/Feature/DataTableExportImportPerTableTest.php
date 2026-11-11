@@ -2,10 +2,8 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
-use Datalogix\DataTable\Columns\TextColumn;
-use Datalogix\DataTable\DataTableBuilder;
-use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\Fixtures\TwoExportableTables;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
@@ -125,33 +123,5 @@ class DataTableExportImportPerTableTest extends TestCase
         $test->call('runDataTableImport', 'published')->call('cancelDataTableImport', 'drafts');
 
         $this->assertSame(['published'], array_keys($test->get('dataTableImportJobs')));
-    }
-}
-
-class TwoExportableTables extends Component
-{
-    use InteractsWithDataTable;
-
-    public function drafts(): DataTableBuilder
-    {
-        return DataTableBuilder::make()
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->exportable(fn ($config) => $config->async(1))
-            ->importable();
-    }
-
-    public function published(): DataTableBuilder
-    {
-        return DataTableBuilder::make()
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->exportable(fn ($config) => $config->async(1))
-            ->importable();
-    }
-
-    public function render()
-    {
-        return '<div>{{ $this->drafts() }}{{ $this->published() }}</div>';
     }
 }

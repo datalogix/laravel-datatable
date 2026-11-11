@@ -10,6 +10,7 @@ use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableImportUnauthorized;
+use Datalogix\DataTable\Tests\Fixtures\TwoExportableTables;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Http\Testing\File;
 use Illuminate\Http\UploadedFile;
