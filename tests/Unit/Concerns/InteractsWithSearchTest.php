@@ -324,6 +324,33 @@ class InteractsWithSearchTest extends TestCase
         $this->assertSame(['First', 'Second', 'Third'], $byKey->apply(DataTableState::fromArray(['search' => 'hello']))->pluck('title')->all());
     }
 
+    public function test_scout_relevance_replaces_the_order_the_query_came_with(): void
+    {
+        $first = PostWithFakeScout::create(['title' => 'a']);
+        $second = PostWithFakeScout::create(['title' => 'b']);
+        $third = PostWithFakeScout::create(['title' => 'c']);
+
+        PostWithFakeScout::$keys = [$second->id, $third->id, $first->id];
+
+        $query = DataTableBuilder::make(key: 'search-scout-reorder')
+            ->for(PostWithFakeScout::query()->orderBy('title'))
+            ->column(TextColumn::make('title'))
+            ->searchUsingScout()
+            ->apply(DataTableState::fromArray(['search' => 'hello']));
+
+        $this->assertStringContainsString('order by case "posts"."id" when', $query->toSql());
+        $this->assertStringNotContainsString('"title" asc', $query->toSql());
+        $this->assertSame(['b', 'c', 'a'], $query->pluck('title')->all());
+
+        // Without relevance, the query's own order stays.
+        $byQuery = DataTableBuilder::make(key: 'search-scout-keep-order')
+            ->for(PostWithFakeScout::query()->orderByDesc('title'))
+            ->searchUsingScout(orderByRelevance: false)
+            ->apply(DataTableState::fromArray(['search' => 'hello']));
+
+        $this->assertSame(['c', 'b', 'a'], $byQuery->pluck('title')->all());
+    }
+
     public function test_scout_with_no_hits_lists_nothing_and_adds_no_relevance_order(): void
     {
         PostWithFakeScout::create(['title' => 'First']);
@@ -334,6 +361,23 @@ class InteractsWithSearchTest extends TestCase
 
         $this->assertSame([], $query->get()->all());
         $this->assertStringNotContainsString('case', strtolower($query->toSql()));
+    }
+
+    public function test_the_order_of_selected_records_does_not_depend_on_an_earlier_scout_search(): void
+    {
+        PostWithFakeScout::$keys = [3, 1, 2];
+
+        $builder = DataTableBuilder::make(key: 'search-scout-selected')
+            ->for(PostWithFakeScout::class)
+            ->column(TextColumn::make('title'))
+            ->searchUsingScout();
+        $state = DataTableState::fromArray(['search' => 'hello']);
+
+        $before = $builder->selectedRecordsQuery([1, 2], $state)->toSql();
+        $builder->apply($state);
+
+        $this->assertSame($before, $builder->selectedRecordsQuery([1, 2], $state)->toSql());
+        $this->assertStringNotContainsString('case', strtolower($before));
     }
 
     public function test_search_using_takes_booleans_like_searchable_does_and_refuses_anything_else(): void

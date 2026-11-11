@@ -58,9 +58,7 @@ trait InteractsWithPagination
 
     public function hasPerPageOptions(): bool
     {
-        $availablePerPageOptions = $this->availablePerPageOptions();
-
-        return $this->hasPagination() && count($availablePerPageOptions) > 1;
+        return $this->hasPagination() && count($this->availablePerPageOptions()) > 1;
     }
 
     public function hasPagination(): bool

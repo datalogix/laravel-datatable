@@ -5,8 +5,11 @@ namespace Datalogix\DataTable\Tests\Unit\Concerns;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Tests\Fixtures\Author;
 use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\Fixtures\PostWithRelations;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Database\Eloquent\Model;
 
 class InteractsWithRecordsTest extends TestCase
 {
@@ -100,6 +103,28 @@ class InteractsWithRecordsTest extends TestCase
             [$first->getKey(), $second->getKey()],
             $records->pluck('id')->all(),
         );
+    }
+
+    public function test_resolved_records_come_with_the_relations_the_columns_read(): void
+    {
+        PostWithRelations::createSchema();
+
+        $author = Author::create(['name' => 'Ada']);
+        $post = PostWithRelations::create(['title' => 'Hello', 'author_id' => $author->id]);
+
+        $builder = DataTableBuilder::make(key: 'records-with-relations')
+            ->for(PostWithRelations::class)
+            ->column(TextColumn::make('author.name'));
+
+        Model::preventLazyLoading();
+
+        try {
+            // A visible() or authorize() closure reading the author on a run works as it does on render.
+            $this->assertSame('Ada', $builder->resolveRecord($post->getKey())->author->name);
+            $this->assertSame(['Ada'], $builder->resolveSelectedRecords([$post->getKey()])->map(fn ($record) => $record->author->name)->all());
+        } finally {
+            Model::preventLazyLoading(false);
+        }
     }
 
     public function test_selected_records_query_finds_nothing_for_no_keys(): void

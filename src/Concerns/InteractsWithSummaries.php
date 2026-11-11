@@ -5,7 +5,6 @@ namespace Datalogix\DataTable\Concerns;
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Support\RelationPath;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Str;
 use LogicException;
 
 trait InteractsWithSummaries
@@ -39,11 +38,11 @@ trait InteractsWithSummaries
         $aliases = [];
 
         foreach ($this->columns() as $column) {
-            foreach ($column->getSummaries() as $function) {
-                if (RelationPath::relationPrefix($model, $column->name()) !== null) {
-                    throw new LogicException("The data table can't summarize [{$column->name()}]: it is read through a relation, not a column of the table's own.");
-                }
+            if ($column->getSummaries() !== [] && RelationPath::relationPrefix($model, $column->name()) !== null) {
+                throw new LogicException("The data table can't summarize [{$column->name()}]: it is read through a relation, not a column of the table's own.");
+            }
 
+            foreach ($column->getSummaries() as $function) {
                 $alias = 'datatable_summary_'.count($aliases);
                 $aliases[$alias] = [$column->name(), $function];
                 $summarized = $grammar->wrap('datatable_summarized.'.$this->summarizedColumn($query, $column->name()));
@@ -67,7 +66,9 @@ trait InteractsWithSummaries
 
     /**
      * The name of $name as a column of the table's query, which the aggregates read as a subquery: "posts.id"
-     * there is "id". A dotted name of anything else (a JSON "meta.price") is no column of it.
+     * there is "id". That subquery has only what the query selects, so a joined table's column must be selected
+     * by name ("stats.score", or "stats.score as stats_score", then read through its alias): next to a "*", a bare
+     * "score" there could be the table's own column of the same name. A dotted name of anything else (a JSON "meta.price") is no column.
      */
     protected function summarizedColumn(Builder $query, string $name): string
     {
@@ -76,18 +77,37 @@ trait InteractsWithSummaries
         }
 
         [$table, $column] = explode('.', $name, 2);
-        $tables = [$query->getModel()->getTable()];
 
-        foreach ($query->getQuery()->joins ?? [] as $join) {
-            if (is_string($join->table)) {
-                $tables[] = Str::afterLast(preg_replace('/\s+as\s+/i', ' as ', $join->table), ' as ');
-            }
-        }
-
-        if (! in_array($table, $tables, true) || str_contains($column, '.')) {
+        if (str_contains($column, '.')) {
             throw new LogicException("The data table can't summarize [{$name}]: it isn't a column of the table's query.");
         }
 
-        return $column;
+        if ($table === $query->getModel()->getTable()) {
+            return $column;
+        }
+
+        $selects = array_filter($query->getQuery()->columns ?? [], 'is_string');
+        $wildcard = $selects === [] || array_filter($selects, fn (string $select): bool => $select === '*' || str_ends_with($select, '.*')) !== [];
+
+        foreach ($selects as $select) {
+            $parts = preg_split('/\s+as\s+/i', trim($select));
+
+            if (strtolower(trim($parts[0])) !== strtolower($name)) {
+                continue;
+            }
+
+            if (isset($parts[1])) {
+                return trim($parts[1]);
+            }
+
+            // Next to a "*", another table's column of the same name may come first: only an alias tells them apart.
+            if (! $wildcard) {
+                return $column;
+            }
+        }
+
+        $alias = str_replace('.', '_', $name);
+
+        throw new LogicException("The data table can't summarize [{$name}]: it isn't a column of the table's query. Another table's column must be selected by name, with an alias of its own: [{$name} as {$alias}].");
     }
 }

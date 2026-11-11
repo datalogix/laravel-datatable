@@ -21,13 +21,6 @@ trait InteractsWithSearch
 
     protected bool $scoutRelevanceSort = true;
 
-    /**
-     * The keys Scout found for the query being built, best match first; null when Scout isn't searching.
-     *
-     * @var array<int, int|string>|null
-     */
-    protected ?array $scoutKeys = null;
-
     public function searchUsing(array $columns): static
     {
         $this->searchColumns = [];
@@ -92,24 +85,23 @@ trait InteractsWithSearch
         return $columns;
     }
 
-    protected function applySearch(Builder $query, DataTableState $state): void
+    /**
+     * @return array<int, int|string>|null The keys Scout found, best match first, for a relevance sort; null otherwise.
+     */
+    protected function applySearch(Builder $query, DataTableState $state): ?array
     {
-        $this->scoutKeys = null;
-
         if ($state->search === '') {
-            return;
+            return null;
         }
 
         if ($this->scoutSearch) {
-            $this->applyScoutSearch($query, $state);
-
-            return;
+            return $this->applyScoutSearch($query, $state);
         }
 
         $columns = $this->resolvedSearchColumns();
 
         if ($columns === []) {
-            return;
+            return null;
         }
 
         $query->where(function (Builder $nestedQuery) use ($columns, $state): void {
@@ -124,6 +116,8 @@ trait InteractsWithSearch
                 }
             }
         });
+
+        return null;
     }
 
     protected function whereSearchMatches(Builder $query, string $column, LikeMode|FullTextMode|null $mode, string $search): void
@@ -135,7 +129,7 @@ trait InteractsWithSearch
         };
     }
 
-    protected function applyScoutSearch(Builder $query, DataTableState $state): void
+    protected function applyScoutSearch(Builder $query, DataTableState $state): ?array
     {
         $model = $query->getModel();
 
@@ -146,7 +140,7 @@ trait InteractsWithSearch
             ));
         }
 
-        $scoutBuilder = $model::search($state->search);
+        $scoutBuilder = $model->search($state->search);
 
         if ($this->scoutSearchCallback) {
             ($this->scoutSearchCallback)($scoutBuilder);
@@ -165,29 +159,23 @@ trait InteractsWithSearch
         // Qualified: the table's query may join another table that has an "id" column too.
         $query->whereIn($model->getQualifiedKeyName(), $keys);
 
-        if ($this->scoutRelevanceSort) {
-            $this->scoutKeys = $keys;
-        }
+        return $this->scoutRelevanceSort ? $keys : null;
     }
 
     /**
      * ORDER BY the position of each key in Scout's hits: CASE key WHEN k1 THEN 0 WHEN k2 THEN 1 ... END.
      */
-    protected function applyScoutRelevanceSort(Builder $query): void
+    protected function applyScoutRelevanceSort(Builder $query, array $scoutKeys): void
     {
-        if ($this->scoutKeys === null || $this->scoutKeys === []) {
-            return;
-        }
-
         $column = $query->getQuery()->getGrammar()->wrap($query->getModel()->getQualifiedKeyName());
         // The positions are ours, written as numbers: as parameters, SQL Server would run out of them (2100,
         // a whereIn of the same keys already takes as many) and Postgres may sort them as text. Integer keys
         // go in as numbers too; any other key is a parameter.
-        $integers = array_filter($this->scoutKeys, 'is_int') === $this->scoutKeys;
+        $integers = array_filter($scoutKeys, 'is_int') === $scoutKeys;
         $cases = '';
         $bindings = [];
 
-        foreach (array_values($this->scoutKeys) as $position => $key) {
+        foreach (array_values($scoutKeys) as $position => $key) {
             $cases .= $integers ? " when {$key} then {$position}" : " when ? then {$position}";
 
             if (! $integers) {
@@ -195,6 +183,6 @@ trait InteractsWithSearch
             }
         }
 
-        $query->orderByRaw("case {$column}{$cases} else ".count($this->scoutKeys).' end', $bindings);
+        $query->orderByRaw("case {$column}{$cases} else ".count($scoutKeys).' end', $bindings);
     }
 }

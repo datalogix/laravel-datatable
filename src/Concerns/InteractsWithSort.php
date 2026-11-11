@@ -71,21 +71,24 @@ trait InteractsWithSort
         return false;
     }
 
-    protected function applySort(Builder $query, DataTableState $state): void
+    protected function applySort(Builder $query, DataTableState $state, ?array $scoutKeys = null): void
     {
         $this->assertDefaultSortsAreSortable();
         $this->assertSortableColumnsCanSort($query);
 
         $sorts = $this->allowedSorts($state->sorts) ?: $this->sorts();
 
-        // The table's sort, the user's above all, replaces any order the query came with (Post::latest()...).
-        if ($sorts !== []) {
+        // Searched through Scout with no sort to follow: the most relevant hits first, as the engine ranked them.
+        $byRelevance = $sorts === [] && $scoutKeys !== null && $scoutKeys !== [];
+
+        // The table's sort, the user's above all, or Scout's relevance replaces any order the query came with
+        // (Post::latest()...).
+        if ($sorts !== [] || $byRelevance) {
             $query->reorder();
         }
 
-        // Searched through Scout with no sort to follow: the most relevant hits first, as the engine ranked them.
-        if ($sorts === [] && $this->scoutKeys !== null) {
-            $this->applyScoutRelevanceSort($query);
+        if ($byRelevance) {
+            $this->applyScoutRelevanceSort($query, $scoutKeys);
         }
 
         foreach ($sorts as $sortColumn => $sortDirection) {
@@ -93,7 +96,7 @@ trait InteractsWithSort
 
             $query->orderBy(
                 $relationPath ? $this->relationSortQuery($query, $relationPath, $sortColumn) : $sortColumn,
-                $sortDirection === 'desc' ? 'desc' : 'asc',
+                $sortDirection,
             );
         }
 

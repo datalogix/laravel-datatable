@@ -50,9 +50,13 @@ trait InteractsWithRecords
         return $row instanceof Model ? $row->getAttribute($attribute) : data_get($row, $attribute);
     }
 
+    /**
+     * The record a row action runs on, with the relations the columns read: a visible() or authorize() closure
+     * that reads one on render works the same here, even with Model::preventLazyLoading().
+     */
     public function resolveRecord(mixed $recordKey): mixed
     {
-        $query = $this->query();
+        $query = $this->withColumnRelations($this->query());
 
         if ($this->recordKeyName !== null) {
             return $query->where($this->recordKeyColumn($query), $recordKey)->first();
@@ -69,7 +73,7 @@ trait InteractsWithRecords
             return collect();
         }
 
-        $query = $this->query();
+        $query = $this->withColumnRelations($this->query());
 
         return $query->whereIn($this->recordKeyColumn($query), $recordKeys)->get();
     }

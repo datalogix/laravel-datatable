@@ -140,6 +140,29 @@ class DataTableRelationColumnsTest extends TestCase
         $this->assertSame([true], $loaded);
     }
 
+    public function test_a_constrained_eager_load_of_the_query_is_kept(): void
+    {
+        $builder = DataTableBuilder::make(key: 'relations')
+            ->for(PostWithRelations::query()->with(['tags' => fn ($query) => $query->where('name', 'php')]))
+            ->column(TextColumn::make('title'))
+            ->column(RelationColumn::make('tags')->attribute('name'));
+
+        $row = $builder->apply(DataTableState::fromArray([]))->where('title', 'By Ada')->first();
+
+        $this->assertSame(['php'], $row->tags->pluck('name')->all());
+    }
+
+    public function test_a_constrained_parent_of_a_nested_path_is_kept(): void
+    {
+        $builder = DataTableBuilder::make(key: 'relations')
+            ->for(PostWithRelations::query()->with(['author' => fn ($query) => $query->where('name', 'Nobody')]))
+            ->column(TextColumn::make('author.company.name'));
+
+        $rows = $builder->apply(DataTableState::fromArray([]))->get();
+
+        $this->assertSame([null], $rows->map(fn ($row) => $row->author)->unique()->values()->all());
+    }
+
     public function test_a_table_with_no_relation_columns_loads_nothing_extra(): void
     {
         $builder = DataTableBuilder::make(key: 'plain')->for(PostWithRelations::class)->column(TextColumn::make('title'));
@@ -368,5 +391,50 @@ class DataTableRelationColumnsTest extends TestCase
 
         $this->assertNull(RelationPath::resolve(new PostWithRelations, 'summary.x'));
         $this->assertSame(0, PostWithRelations::$summaryCalls);
+    }
+
+    public function test_a_user_column_on_a_relation_sorts_searches_and_filters_by_the_users_name(): void
+    {
+        // Declared before for(), and after it: the column learns it names a relation either way.
+        $before = DataTableBuilder::make(key: 'user-before')
+            ->column(UserColumn::make('author')->sortable()->searchable()->filterable())
+            ->for(PostWithRelations::class);
+        $after = DataTableBuilder::make(key: 'user-after')
+            ->for(PostWithRelations::class)
+            ->column(UserColumn::make('author')->sortable()->searchable()->filterable());
+
+        foreach ([$before, $after] as $builder) {
+            $column = $builder->columns()[0];
+
+            $this->assertSame(['author.name', 'author.name', 'author.name'], [$column->sortColumn(), $column->searchColumn(), $column->filter()->getColumn()]);
+            $this->assertSame(['By Cid', 'By Bob', 'By Ada'], $builder->apply(DataTableState::fromArray(['sorts' => ['author.name' => 'desc']]))->pluck('title')->all());
+            $this->assertSame(['By Bob'], $builder->apply(DataTableState::fromArray(['search' => 'bo']))->pluck('title')->all());
+            $this->assertSame(['By Ada'], $builder->apply(DataTableState::fromArray(['filters' => ['author' => 'ad']]))->pluck('title')->all());
+        }
+    }
+
+    public function test_a_user_column_on_an_attribute_of_a_table_of_users_queries_that_attribute(): void
+    {
+        $builder = DataTableBuilder::make(key: 'users')
+            ->for(Author::class)
+            ->column(UserColumn::make('name')->sortable()->searchable());
+
+        $column = $builder->columns()[0];
+        $author = Author::where('name', 'Ada')->first();
+
+        $this->assertSame(['name', 'name'], [$column->sortColumn(), $column->searchColumn()]);
+        $this->assertSame(['Ada'], $builder->apply(DataTableState::fromArray(['search' => 'ad']))->pluck('name')->all());
+        $this->assertSame($author, $column->user('Ada', $author));
+    }
+
+    public function test_a_user_column_on_a_relation_without_a_user_shows_nobody(): void
+    {
+        $post = PostWithRelations::create(['title' => 'Anonymous']);
+        $column = UserColumn::make('author');
+
+        $ada = PostWithRelations::where('title', 'By Ada')->first();
+
+        $this->assertSame('Ada', $column->user($ada->author, $ada)->name);
+        $this->assertNull($column->user($post->author, $post));
     }
 }

@@ -2,13 +2,15 @@
 
 namespace Datalogix\DataTable\Tests\Unit\Concerns;
 
+use Datalogix\DataTable\Actions\BulkAction;
+use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
-use Error;
 use Illuminate\Database\Eloquent\Builder;
 use InvalidArgumentException;
+use LogicException;
 use stdClass;
 
 class InteractsWithQueryTest extends TestCase
@@ -91,8 +93,84 @@ class InteractsWithQueryTest extends TestCase
     {
         $builder = DataTableBuilder::make(key: 'query-before-for');
 
-        $this->expectException(Error::class);
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The data table [query-before-for] has no query: call ->for(Post::class) or ->for(Post::query()) on it.');
 
         $builder->query();
+    }
+
+    public function test_a_base_query_with_or_where_keeps_the_tables_own_wheres_inside_of_it(): void
+    {
+        Post::create(['title' => 'mine-a', 'slug' => 'mine']);
+        Post::create(['title' => 'mine-b', 'slug' => 'mine']);
+        Post::create(['title' => 'public', 'slug' => 'pub']);
+        $other = Post::create(['title' => 'other']);
+
+        $builder = DataTableBuilder::make(key: 'query-or-where')
+            ->for(Post::query()->where('slug', 'mine')->orWhere('slug', 'pub'))
+            ->column(TextColumn::make('title')->searchable())
+            ->bulkAction(BulkAction::make('noop')->handleUsing(fn () => null));
+
+        $this->assertSame(['public'], $builder->apply(DataTableState::fromArray(['search' => 'public']))->pluck('title')->all());
+        $this->assertSame([], $builder->apply(DataTableState::fromArray(['search' => 'other']))->pluck('title')->all());
+        $this->assertSame(3, $builder->apply(DataTableState::fromArray([]))->count());
+        $this->assertSame(['mine-a', 'mine-b', 'public'], $builder->matchingRecords(DataTableState::fromArray([]))->pluck('title')->all());
+
+        // A key outside of the table's rows, forged by the client, finds nothing.
+        $this->assertNull($builder->resolveRecord($other->id));
+        $this->assertSame([], $builder->resolveSelectedRecords([$other->id])->all());
+        $this->assertFalse($builder->hasSelectedRecords([$other->id]));
+        $this->assertSame('public', $builder->resolveRecord(3)?->title);
+    }
+
+    public function test_an_or_where_added_by_modify_query_using_is_grouped_too(): void
+    {
+        Post::create(['title' => 'mine', 'slug' => 'mine']);
+        $other = Post::create(['title' => 'other']);
+
+        $builder = DataTableBuilder::make(key: 'query-modifier-or-where')
+            ->for(Post::query()->where('is_admin', false))
+            ->modifyQueryUsing(fn (Builder $query) => $query->where('slug', 'mine')->orWhere('slug', 'pub'))
+            ->column(TextColumn::make('title')->searchable());
+
+        $this->assertNull($builder->resolveRecord($other->id));
+        $this->assertSame([], $builder->apply(DataTableState::fromArray(['search' => 'other']))->pluck('title')->all());
+    }
+
+    public function test_grouped_or_wheres_keep_their_bindings_and_global_scopes_still_apply(): void
+    {
+        $model = new class extends Post
+        {
+            protected $table = 'posts';
+
+            protected static function booted(): void
+            {
+                self::addGlobalScope('not-admin', fn (Builder $query) => $query->where('posts.is_admin', false));
+            }
+        };
+
+        Post::create(['title' => 'mine', 'slug' => 'mine']);
+        Post::forceCreate(['title' => 'admin', 'slug' => 'pub', 'is_admin' => true]);
+
+        $builder = DataTableBuilder::make(key: 'query-or-where-scoped')
+            ->for($model->newQuery()->join('posts as parents', 'parents.id', '=', 'posts.id')->select('posts.*')->where('posts.slug', 'mine')->orWhere('posts.slug', 'pub'));
+
+        $query = $builder->query()->whereKey(2);
+
+        $this->assertSame(
+            'select "posts".* from "posts" inner join "posts" as "parents" on "parents"."id" = "posts"."id" where ("posts"."slug" = ? or "posts"."slug" = ?) and "posts"."id" = ? and "posts"."is_admin" = ?',
+            $query->toSql(),
+        );
+        $this->assertSame(['mine', 'pub', 2, false], $query->getBindings());
+        $this->assertNull($query->first());
+        $this->assertSame(['mine'], $builder->query()->pluck('title')->all());
+    }
+
+    public function test_a_query_without_or_where_is_left_as_it_is(): void
+    {
+        $builder = DataTableBuilder::make(key: 'query-and-where')
+            ->for(Post::query()->where('slug', 'mine')->where('title', 'a'));
+
+        $this->assertStringContainsString('where "slug" = ? and "title" = ?', $builder->query()->toSql());
     }
 }

@@ -31,12 +31,6 @@ parameters:
 			path: src/Columns/Column.php
 
 		-
-			message: '#^Static call to instance method stdClass\:\:search\(\)\.$#'
-			identifier: method.staticCall
-			count: 1
-			path: src/DataTableBuilder.php
-
-		-
 			message: '#^Unsafe usage of new static\(\)\.$#'
 			identifier: new.static
 			count: 1
