@@ -20,11 +20,6 @@ class ColumnMapping
         return in_array($field, $this->allowedFields, true) ? $field : null;
     }
 
-    public function toArray(): array
-    {
-        return $this->mapping;
-    }
-
     public function mapRow(array $row): array
     {
         $mapped = [];

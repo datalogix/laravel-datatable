@@ -51,16 +51,6 @@ class ColumnMappingTest extends TestCase
         $this->assertNull($mapping->fieldFor('Name'));
     }
 
-    public function test_to_array_returns_the_raw_mapping_as_given(): void
-    {
-        $mapping = new ColumnMapping(
-            mapping: ['Name' => 'title', 'Is Admin' => ''],
-            allowedFields: ['title'],
-        );
-
-        $this->assertSame(['Name' => 'title', 'Is Admin' => ''], $mapping->toArray());
-    }
-
     public function test_it_handles_purely_numeric_looking_headers_as_strings(): void
     {
         // PHP normalizes numeric string array keys to integers, so a header row

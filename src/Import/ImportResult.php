@@ -2,6 +2,9 @@
 
 namespace Datalogix\DataTable\Import;
 
+/**
+ * @phpstan-consistent-constructor
+ */
 class ImportResult
 {
     public function __construct(

@@ -131,7 +131,9 @@
                             'label' => $header,
                             'value' => null,
                             'placeholder' => 'Ignore',
-                            'options' => collect($livewire->dataTableImportFields)->pluck('label', 'name')->all(),
+                            'options' => collect($livewire->dataTableImportFields)->mapWithKeys(fn (array $field) => [
+                                $field['name'] => ($field['required'] ?? false) ? __(':label (required)', ['label' => __($field['label'])]) : $field['label'],
+                            ])->all(),
                             // Named like its wire:model, so a mapping error is shown under its own select.
                             'attributes' => TALLKit::attributesMerge(['name' => "dataTableImportMapping[{$position}]"]),
                         ])

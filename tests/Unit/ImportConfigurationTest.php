@@ -9,6 +9,7 @@ use Datalogix\DataTable\Import\ImportConfiguration;
 use Datalogix\DataTable\Import\UpsertStrategy;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
+use InvalidArgumentException;
 
 class ImportConfigurationTest extends TestCase
 {
@@ -125,6 +126,13 @@ class ImportConfigurationTest extends TestCase
         $this->assertSame(['email'], $config->upsertKeys());
         $this->assertNull($config->upsertColumns());
         $this->assertFalse($config->isFastUpsert());
+    }
+
+    public function test_upsert_refuses_an_empty_unique_by(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        (new ImportConfiguration)->upsert(uniqueBy: []);
     }
 
     public function test_strategy_defaults_to_create_only(): void

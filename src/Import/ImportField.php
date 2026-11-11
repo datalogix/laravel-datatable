@@ -5,6 +5,9 @@ namespace Datalogix\DataTable\Import;
 use Closure;
 use Datalogix\DataTable\Support\Label;
 
+/**
+ * @phpstan-consistent-constructor
+ */
 class ImportField
 {
     protected bool $required = false;

@@ -4,6 +4,7 @@ namespace Datalogix\DataTable\Tests\Feature;
 
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\Exceptions\ImportRowRejectedException;
 use Datalogix\DataTable\Import\ColumnMapping;
 use Datalogix\DataTable\Import\DataTableImporter;
 use Datalogix\DataTable\Import\ImportResult;
@@ -12,7 +13,9 @@ use Datalogix\DataTable\Tests\Fixtures\ArrayImportReader;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use LogicException;
 
@@ -638,5 +641,47 @@ class DataTableImporterTest extends TestCase
         });
 
         $this->assertSame([7, 'More!2'], $rows);
+    }
+
+    public function test_a_slow_upsert_only_updates_the_update_columns(): void
+    {
+        $post = Post::create(['title' => 'Old title', 'slug' => 'hello']);
+
+        $builder = DataTableBuilder::make(name: 'posts')
+            ->for(Post::class)
+            ->importable(fn ($config) => $config->field('title')->field('slug')->upsert(uniqueBy: ['slug'], updateColumns: ['slug']));
+        $config = $builder->importConfiguration();
+
+        $mapping = new ColumnMapping(['Name' => 'title', 'Slug' => 'slug'], array_keys($config->fields()));
+        $reader = new ArrayImportReader(['Name', 'Slug'], [['Name' => 'New title', 'Slug' => 'hello']]);
+
+        $result = (new DataTableImporter)->run($builder, $config, $reader, $mapping);
+
+        $this->assertSame(1, $result->updated);
+        $this->assertSame('Old title', $post->fresh()->title);
+    }
+
+    public function test_an_expected_row_rejection_does_not_spend_the_error_report(): void
+    {
+        Exceptions::fake();
+
+        $builder = DataTableBuilder::make(name: 'posts')
+            ->for(Post::class)
+            ->importable(fn ($config) => $config
+                ->field('title', fn ($field) => $field->castUsing(fn ($value) => $value === 'NULL' ? null : $value))
+                ->upsert(uniqueBy: ['id']));
+        $config = $builder->importConfiguration();
+
+        $mapping = new ColumnMapping(['Id' => 'id', 'Name' => 'title'], array_keys($config->fields()));
+        $reader = new ArrayImportReader(['Id', 'Name'], [
+            ['Id' => '999', 'Name' => 'Unknown id'],
+            ['Id' => '', 'Name' => 'NULL'],
+        ]);
+
+        $result = (new DataTableImporter)->run($builder, $config, $reader, $mapping);
+
+        $this->assertSame(2, $result->errorCount);
+        Exceptions::assertNotReported(ImportRowRejectedException::class);
+        Exceptions::assertReported(QueryException::class);
     }
 }

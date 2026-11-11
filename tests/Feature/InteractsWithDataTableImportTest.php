@@ -276,6 +276,65 @@ class InteractsWithDataTableImportTest extends TestCase
         Bus::assertNotDispatched(ImportDataTableJob::class);
     }
 
+    public function test_running_an_import_with_a_required_field_unmatched_is_refused(): void
+    {
+        Bus::fake();
+
+        $test = Livewire::test(ImportRequiredFieldsPostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title,other\nHello,x\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->set('dataTableImportMapping', ['title', ''])
+            ->call('runDataTableImport', 'posts')
+            ->assertHasErrors(['dataTableImportMapping'])
+            ->assertSet('dataTableImportJobs', []);
+
+        $this->assertSame('Match a file column to each required field: Summary.', $test->errors()->first('dataTableImportMapping'));
+
+        Bus::assertNotDispatched(ImportDataTableJob::class);
+    }
+
+    public function test_running_an_import_with_an_upsert_key_unmatched_is_refused(): void
+    {
+        Bus::fake();
+
+        $test = Livewire::test(ImportUpsertKeyPostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title,other\nHello,x\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->set('dataTableImportMapping', ['title', ''])
+            ->call('runDataTableImport', 'posts')
+            ->assertHasErrors(['dataTableImportMapping'])
+            ->assertSet('dataTableImportJobs', []);
+
+        $this->assertSame('Match a file column to each required field: Slug.', $test->errors()->first('dataTableImportMapping'));
+
+        Bus::assertNotDispatched(ImportDataTableJob::class);
+    }
+
+    public function test_an_unmatched_primary_key_does_not_hold_up_an_upsert_by_it(): void
+    {
+        Bus::fake();
+
+        Livewire::test(ImportByPrimaryKeyPostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->set('dataTableImportMapping', ['title'])
+            ->call('runDataTableImport', 'posts')
+            ->assertHasNoErrors();
+
+        Bus::assertDispatched(ImportDataTableJob::class);
+    }
+
+    public function test_the_fields_a_file_must_match_are_marked_as_required(): void
+    {
+        Livewire::test(ImportRequiredFieldsPostsTable::class)
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title,other\nHello,x\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->assertSet('dataTableImportFields', [
+                ['name' => 'title', 'label' => 'Title', 'required' => false],
+                ['name' => 'slug', 'label' => 'Summary', 'required' => true],
+            ]);
+    }
+
     public function test_a_file_with_two_columns_by_one_name_is_refused_when_it_is_sent(): void
     {
         Livewire::test(PostsTable::class)
@@ -537,6 +596,62 @@ class NonImportablePostsTable extends Component
         return DataTableBuilder::make()
             ->for(Post::class)
             ->column(TextColumn::make('title'));
+    }
+
+    public function render()
+    {
+        return view('fixtures::posts-table');
+    }
+}
+
+class ImportRequiredFieldsPostsTable extends Component
+{
+    use InteractsWithDataTable;
+
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title'))
+            ->column(TextColumn::make('slug')->label('Summary'))
+            ->importable(fn ($config) => $config->field('slug', fn ($field) => $field->required()));
+    }
+
+    public function render()
+    {
+        return view('fixtures::posts-table');
+    }
+}
+
+class ImportUpsertKeyPostsTable extends Component
+{
+    use InteractsWithDataTable;
+
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title'))
+            ->column(TextColumn::make('slug'))
+            ->importable(fn ($config) => $config->upsert(uniqueBy: ['slug']));
+    }
+
+    public function render()
+    {
+        return view('fixtures::posts-table');
+    }
+}
+
+class ImportByPrimaryKeyPostsTable extends Component
+{
+    use InteractsWithDataTable;
+
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title'))
+            ->importable(fn ($config) => $config->upsert(uniqueBy: ['id']));
     }
 
     public function render()

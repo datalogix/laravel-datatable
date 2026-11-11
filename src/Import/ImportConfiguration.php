@@ -9,6 +9,7 @@ use Datalogix\DataTable\Columns\NumberColumn;
 use Datalogix\DataTable\Concerns\ConfiguresTransfer;
 use Datalogix\DataTable\Support\CsvDialect;
 use Datalogix\DataTable\Support\RelationPath;
+use InvalidArgumentException;
 
 class ImportConfiguration
 {
@@ -82,6 +83,10 @@ class ImportConfiguration
 
     public function upsert(array $uniqueBy, ?array $updateColumns = null, bool $fast = false): static
     {
+        if ($uniqueBy === []) {
+            throw new InvalidArgumentException('An upsert needs at least one uniqueBy column to match rows to records.');
+        }
+
         $this->strategy = UpsertStrategy::Upsert;
         $this->upsertKeys = $uniqueBy;
         $this->upsertColumns = $updateColumns;
@@ -136,6 +141,23 @@ class ImportConfiguration
         );
     }
 
+    /**
+     * The fields a file must have a column matched to: the required() ones and the upsert keys, but for the primary
+     * key, which a new record leaves blank.
+     *
+     * @return array<string, ImportField>
+     */
+    public function requiredFields(): array
+    {
+        $primaryKey = $this->upsertsByPrimaryKey() ? $this->primaryKey() : null;
+
+        return array_filter(
+            $this->fields(),
+            fn (ImportField $field): bool => $field->isRequired()
+                || ($field->name() !== $primaryKey && in_array($field->name(), $this->upsertKeys, true)),
+        );
+    }
+
     public function primaryKey(): ?string
     {
         return $this->primaryKeyResolver ? ($this->primaryKeyResolver)() : null;
@@ -187,7 +209,7 @@ class ImportConfiguration
                 $field->label($column->getLabel());
             }
 
-            $field->castFromColumn(self::columnCaster($column));
+            $field->castFromColumn(static::columnCaster($column));
 
             $fields[$name] = $field;
         }

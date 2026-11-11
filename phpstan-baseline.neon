@@ -19,24 +19,6 @@ parameters:
 			path: src/Http/DataTableDownloadController.php
 
 		-
-			message: '#^Parameter &\$errors by\-ref type of method Datalogix\\DataTable\\Import\\DataTableImporter\:\:upsertChunk\(\) expects array\<int, Datalogix\\DataTable\\Import\\ImportRowError\>, array given\.$#'
-			identifier: parameterByRef.type
-			count: 2
-			path: src/Import/DataTableImporter.php
-
-		-
-			message: '#^Unsafe usage of new static\(\)\.$#'
-			identifier: new.static
-			count: 1
-			path: src/Import/ImportField.php
-
-		-
-			message: '#^Unsafe usage of new static\(\)\.$#'
-			identifier: new.static
-			count: 2
-			path: src/Import/ImportResult.php
-
-		-
 			message: '#^Access to an undefined property Datalogix\\DataTable\\Tests\\Fixtures\\PostWithRelations\:\:\$title\.$#'
 			identifier: property.notFound
 			count: 2

@@ -4,6 +4,7 @@ namespace Datalogix\DataTable\Import;
 
 use Datalogix\DataTable\Export\Writers\CsvExportWriter;
 use DateTimeInterface;
+use Stringable;
 
 class ImportErrorReportWriter
 {
@@ -56,7 +57,7 @@ class ImportErrorReportWriter
         return match (true) {
             $value === null => '',
             is_bool($value) => $value ? '1' : '0',
-            is_scalar($value), $value instanceof \Stringable => (string) $value,
+            is_scalar($value), $value instanceof Stringable => (string) $value,
             $value instanceof DateTimeInterface => $value->format('Y-m-d H:i:s'),
             default => (string) json_encode($value),
         };

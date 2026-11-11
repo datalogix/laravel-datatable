@@ -195,8 +195,9 @@ trait InteractsWithDataTableImport
         unset($this->dataTableImportJobs[$builder->key]);
         $this->dataTableImportTable = $builder->key;
         $this->dataTableImportHeader = $this->filterDataTableImportHeader($header, $config);
+        $requiredFields = $config->requiredFields();
         $this->dataTableImportFields = array_map(
-            static fn (ImportField $field): array => ['name' => $field->name(), 'label' => $field->getLabel()],
+            static fn (ImportField $field): array => ['name' => $field->name(), 'label' => $field->getLabel(), 'required' => isset($requiredFields[$field->name()])],
             array_values($config->fields()),
         );
         $this->dataTableImportMapping = $this->guessDataTableImportMapping($this->dataTableImportHeader, $config);
@@ -533,6 +534,14 @@ trait InteractsWithDataTableImport
 
         if ($requireOne && $mapping->mappedFields() === []) {
             return ['dataTableImportMapping' => __('Match at least one file column to a field.')];
+        }
+
+        $unmatched = $requireOne ? array_diff_key($config->requiredFields(), array_flip($mapping->mappedFields())) : [];
+
+        if ($unmatched !== []) {
+            return ['dataTableImportMapping' => __('Match a file column to each required field: :fields.', [
+                'fields' => implode(', ', array_map(static fn (ImportField $field): string => __($field->getLabel()), $unmatched)),
+            ])];
         }
 
         $duplicates = $mapping->duplicateTargets();
