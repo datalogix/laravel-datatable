@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Tests;
 
 use Datalogix\DataTable\DataTableServiceProvider;
+use Datalogix\DataTable\Tests\Support\FixturesServiceProvider;
 use Datalogix\DataTable\Tests\Support\TallKitFacadeStub;
 use GrahamCampbell\TestBench\AbstractPackageTestCase;
 use Illuminate\Database\Query\Grammars\Grammar;
@@ -64,6 +65,7 @@ abstract class TestCase extends AbstractPackageTestCase
     {
         return [
             DataTableServiceProvider::class,
+            FixturesServiceProvider::class,
             LivewireServiceProvider::class,
         ];
     }
@@ -74,9 +76,7 @@ abstract class TestCase extends AbstractPackageTestCase
 
         $app['config']->set('app.key', 'base64:'.base64_encode(random_bytes(32)));
 
-        $app['view']->addNamespace('fixtures', __DIR__.'/Fixtures');
-
-        // The views call tallkit's TALLKit facade, and tallkit isn't installed in the package's own vendor/.
+        // The views call tallkit's TALLKit facade, whose alias tallkit's service provider registers: the tests don't load it.
         if (! class_exists('TALLKit')) {
             class_alias(TallKitFacadeStub::class, 'TALLKit');
         }

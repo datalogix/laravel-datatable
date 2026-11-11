@@ -42,7 +42,7 @@ Import safety invariants: `Import/ColumnMapping` only maps to allowlisted import
 
 ## Tests
 
-- Base class `tests/TestCase.php` (graham-campbell/testbench) creates a `posts` table and registers the `fixtures::` view namespace (`tests/Fixtures`, which holds the sample Livewire components).
+- Base class `tests/TestCase.php` (graham-campbell/testbench) creates a `posts` table; `tests/Support/FixturesServiceProvider` (in `getPackageProviders()`) registers the `fixtures::` view namespace (`tests/Fixtures`, which holds the sample Livewire components). `testbench.yaml` lists it with the package provider so Larastan sees `datatable::` and `fixtures::` views.
 - tallkit is in `vendor/`, but tests don't register its service provider: `tk:` tags render as inert literal markup and `TALLKit` is aliased to `Tests\Support\TallKitFacadeStub` (keep it in sync with the real facade's API). Tests that need evaluated `tk:` attributes use the `RendersTallKitStubs` trait, which clears compiled views before and after. Attributes merged by tallkit closures can't be observed in PHPUnit at all — those need a browser check in a real app.
 - `tests/Support/*_override.php` (autoloaded files) shadow `debug_backtrace`, `class_exists` and `register_shutdown_function` inside the package namespaces, toggled by `OverrideFlags` to reach otherwise-unreachable branches. Reset any flag you set in a `finally`.
 - `TestCase::withQueryGrammar()` compiles SQL for another driver (Postgres, MySQL, SQL Server) without that database.
