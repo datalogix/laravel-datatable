@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
+use Datalogix\DataTable\Columns\NumberColumn;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
@@ -148,6 +149,23 @@ class DataTableExporterTest extends TestCase
         $rows = $this->export($builder, columns: null);
 
         $this->assertSame(['Post 1', 'Post 2', 'Post 3', 'Post 4', 'Post 5'], array_column(array_slice($rows, 1), 0));
+    }
+
+    public function test_a_number_with_fifteen_significant_digits_is_written_whole(): void
+    {
+        config(['datatable.export.csv.bom' => false, 'datatable.export.csv.delimiter' => ',']);
+
+        Post::create(['title' => 'First post']);
+
+        $builder = DataTableBuilder::make(name: 'posts', key: 'posts')
+            ->for(Post::class)
+            ->column(NumberColumn::make('amount', 'Amount')->exportUsing(fn (): float => (float) '123456789012.345'))
+            ->exportable();
+
+        $precision = ini_get('precision');
+
+        $this->assertSame('123456789012.345', $this->export($builder, columns: null)[1][0]);
+        $this->assertSame($precision, ini_get('precision'));
     }
 
     protected function builder(): DataTableBuilder

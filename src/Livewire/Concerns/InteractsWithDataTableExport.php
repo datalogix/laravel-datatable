@@ -267,7 +267,7 @@ trait InteractsWithDataTableExport
 
         // Gone since the modal last looked (expired, pruned): the modal says so instead of a download that fails,
         // and keeps saying so when it is opened again.
-        if (($status['status'] ?? null) !== 'finished' || empty($status['path']) || ! Storage::disk($status['disk'] ?? config('datatable.export.disk', 'local'))->exists($status['path'])) {
+        if (($status['status'] ?? null) !== 'finished' || empty($status['path']) || ! Storage::disk($status['disk'] ?? ExportFile::disk())->exists($status['path'])) {
             $message = ['The export file is no longer available. Start the export again.', []];
 
             if ($status !== null) {

@@ -139,9 +139,6 @@ class ExportDataTableJob implements ShouldQueue
 
         DataTableStatusStore::fail('export', $this->exportId, $exception instanceof DataTableJobException ? $exception->userMessage() : null);
 
-        $disk = config('datatable.export.disk', 'local');
-        $path = 'datatable-exports/'.$this->exportId.'.'.$this->format;
-
-        Storage::disk($disk)->delete($path);
+        Storage::disk(ExportFile::disk())->delete(ExportFile::path($this->exportId, $this->format));
     }
 }

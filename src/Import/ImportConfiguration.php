@@ -6,12 +6,13 @@ use Closure;
 use Datalogix\DataTable\Columns\Column;
 use Datalogix\DataTable\Columns\DateColumn;
 use Datalogix\DataTable\Columns\NumberColumn;
+use Datalogix\DataTable\Concerns\ConfiguresTransfer;
 use Datalogix\DataTable\Support\CsvDialect;
 use Datalogix\DataTable\Support\RelationPath;
 
 class ImportConfiguration
 {
-    protected int $chunkSize;
+    use ConfiguresTransfer;
 
     protected array $fields = [];
 
@@ -27,10 +28,6 @@ class ImportConfiguration
 
     protected bool $fastUpsert = false;
 
-    protected ?Closure $authorizeUsing = null;
-
-    protected array $mountState = [];
-
     protected ?Closure $primaryKeyResolver = null;
 
     protected ?Closure $modelResolver = null;
@@ -44,8 +41,6 @@ class ImportConfiguration
 
     protected bool $atomic = false;
 
-    protected ?int $asyncThreshold = null;
-
     /**
      * @param  array<int, Column>|Closure(): array<int, Column>  $columns  A closure is read each time the fields are, so
      *                                                                     columns added after importable() still become fields.
@@ -56,13 +51,6 @@ class ImportConfiguration
         $this->primaryKeyResolver = $primaryKeyResolver;
         $this->modelResolver = $modelResolver;
         $this->columns = $columns;
-    }
-
-    public function chunkSize(int $chunkSize): static
-    {
-        $this->chunkSize = max(1, $chunkSize);
-
-        return $this;
     }
 
     public function field(string $name, ?Closure $callback = null): static
@@ -133,42 +121,6 @@ class ImportConfiguration
     public function isAtomic(): bool
     {
         return $this->atomic;
-    }
-
-    /**
-     * Queues a file of $thresholdRows rows or more, and imports a smaller one right away, in the request, the
-     * way ExportConfiguration::async() does for exports. Without it, every import runs in the request: like an
-     * export, nothing waits on a queue worker the app may not run.
-     */
-    public function async(int $thresholdRows): static
-    {
-        $this->asyncThreshold = max(1, $thresholdRows);
-
-        return $this;
-    }
-
-    public function asyncThreshold(): ?int
-    {
-        return $this->asyncThreshold;
-    }
-
-    public function authorize(Closure $callback): static
-    {
-        $this->authorizeUsing = $callback;
-
-        return $this;
-    }
-
-    public function withMountState(array $properties): static
-    {
-        $this->mountState = $properties;
-
-        return $this;
-    }
-
-    public function getChunkSize(): int
-    {
-        return $this->chunkSize;
     }
 
     public function fields(): array
@@ -280,19 +232,5 @@ class ImportConfiguration
     public function isFastUpsert(): bool
     {
         return $this->fastUpsert;
-    }
-
-    public function mountStateProperties(): array
-    {
-        return $this->mountState;
-    }
-
-    public function authorized(mixed ...$arguments): bool
-    {
-        if ($this->authorizeUsing === null) {
-            return true;
-        }
-
-        return (bool) ($this->authorizeUsing)(...$arguments);
     }
 }

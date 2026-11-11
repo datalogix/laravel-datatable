@@ -217,6 +217,31 @@ class LocalPathTest extends TestCase
         @unlink($localFile);
     }
 
+    public function test_the_working_path_on_a_local_disk_is_the_file_itself(): void
+    {
+        Storage::fake('local');
+
+        $this->assertSame(
+            Storage::disk('local')->path('datatable-exports/x.csv'),
+            LocalPath::workingPath(Storage::disk('local'), 'local', 'datatable-exports/x.csv'),
+        );
+    }
+
+    public function test_the_working_path_on_a_remote_disk_is_a_temporary_file_removed_at_shutdown(): void
+    {
+        Storage::fake('remote');
+        config(['filesystems.disks.remote.driver' => 's3']);
+
+        $path = LocalPath::workingPath(Storage::disk('remote'), 'remote', 'datatable-exports/x.csv');
+
+        $this->assertNotSame(Storage::disk('remote')->path('datatable-exports/x.csv'), $path);
+        $this->assertFileExists($path);
+
+        LocalPath::releaseTemporaryFiles();
+
+        $this->assertFileDoesNotExist($path);
+    }
+
     public function test_register_temporary_file_cleanup_does_not_throw_and_leaves_the_file_in_place_immediately_after(): void
     {
         // Under the real register_shutdown_function(), the cleanup only runs once

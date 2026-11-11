@@ -19,12 +19,16 @@ class DataTableExporter
         ?array $columns = null,
         ?Closure $onChunkWritten = null,
     ): void {
-        $columns = $this->resolveColumns($builder, $config, $columns);
+        $exportColumns = $this->resolveColumns($builder, $config, $columns);
+
+        // A float becomes text with the `precision` setting, 14 digits by default: 123456789012.345 would be written
+        // as 123456789012.35. 15 is what a spreadsheet keeps, and still writes 0.1 + 0.2 as 0.3.
+        $precision = ini_set('precision', '15');
 
         $writer->open();
 
         try {
-            $writer->writeHeader(array_map(static fn (Column $column): string => __($column->getLabel()), $columns));
+            $writer->writeHeader(array_map(static fn (Column $column): string => __($column->getLabel()), $exportColumns));
 
             // In the order the table shows them, sort included: by offset, chunk after chunk, on the table's own
             // ORDER BY (whose primary key tiebreaker keeps the pages from overlapping, see applyStableSort()).
@@ -39,7 +43,7 @@ class DataTableExporter
             $written = 0;
 
             foreach ($query->lazy($chunkSize) as $row) {
-                $writer->writeRow($this->rowValues($columns, $row));
+                $writer->writeRow($this->rowValues($exportColumns, $row));
 
                 // How far it got, once per chunk: a job reports its progress there, and stops if it was cancelled.
                 $written++;
@@ -54,6 +58,10 @@ class DataTableExporter
             }
         } finally {
             $writer->close();
+
+            if ($precision !== false) {
+                ini_set('precision', $precision);
+            }
         }
     }
 

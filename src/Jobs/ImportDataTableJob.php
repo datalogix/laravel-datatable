@@ -101,11 +101,7 @@ class ImportDataTableJob implements ShouldQueue
 
         $mapping = new ColumnMapping($this->columnMapping, array_keys($config->fields()));
         $errorReportPath = 'datatable-imports/'.$this->importId.'-errors.csv';
-        $localErrorPath = $isLocalDisk ? $storage->path($errorReportPath) : tempnam(sys_get_temp_dir(), 'datatable-import-errors-');
-
-        if (! $isLocalDisk) {
-            LocalPath::registerTemporaryFileCleanup($localErrorPath);
-        }
+        $localErrorPath = LocalPath::workingPath($storage, $this->disk, $errorReportPath);
 
         $errorWriter = null;
         $result = null;

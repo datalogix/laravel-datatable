@@ -17,6 +17,18 @@ use Throwable;
  */
 class ExportFile
 {
+    public const DIRECTORY = 'datatable-exports';
+
+    public static function disk(): string
+    {
+        return (string) config('datatable.export.disk', 'local');
+    }
+
+    public static function path(string $exportId, string $format): string
+    {
+        return static::DIRECTORY.'/'.$exportId.'.'.$format;
+    }
+
     /**
      * @param  Closure(int): void|null  $onChunkWritten  Told how many rows are written, after each chunk.
      * @return array{disk: string, path: string, filename: string}
@@ -32,15 +44,10 @@ class ExportFile
         ?string $delimiter,
         ?Closure $onChunkWritten = null,
     ): array {
-        $disk = config('datatable.export.disk', 'local');
+        $disk = static::disk();
         $storage = Storage::disk($disk);
-        $isLocalDisk = LocalPath::isLocalDisk($disk);
-        $path = 'datatable-exports/'.$exportId.'.'.$format;
-        $localPath = $isLocalDisk ? $storage->path($path) : tempnam(sys_get_temp_dir(), 'datatable-export-');
-
-        if (! $isLocalDisk) {
-            LocalPath::registerTemporaryFileCleanup($localPath);
-        }
+        $path = static::path($exportId, $format);
+        $localPath = LocalPath::workingPath($storage, $disk, $path);
 
         try {
             app(DataTableExporter::class)->run(
@@ -56,15 +63,13 @@ class ExportFile
             LocalPath::persist($storage, $disk, $path, $localPath);
         } catch (Throwable $exception) {
             // Cancelled or failed: the half-written file is left to remove.
-            if ($isLocalDisk) {
-                LocalPath::releaseTemporaryFile($localPath);
-            }
+            LocalPath::releaseTemporaryFile($localPath);
 
             throw $exception;
-        } finally {
-            if (! $isLocalDisk) {
-                LocalPath::releaseTemporaryFile($localPath);
-            }
+        }
+
+        if (! LocalPath::isLocalDisk($disk)) {
+            LocalPath::releaseTemporaryFile($localPath);
         }
 
         return [

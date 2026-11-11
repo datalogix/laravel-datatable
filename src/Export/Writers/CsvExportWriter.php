@@ -18,7 +18,7 @@ class CsvExportWriter implements ExportWriter
     protected string $decimalSeparator = '.';
 
     /**
-     * @param  string|null  $delimiter  One of CsvDialect::EXPORT_DELIMITERS, else the configured/locale default.
+     * @param  string|null  $delimiter  One of CsvDialect::exportDelimiters(), else the configured/locale default.
      */
     public function __construct(protected string $destination, protected ?string $delimiter = null)
     {
@@ -61,9 +61,12 @@ class CsvExportWriter implements ExportWriter
     public function writeRow(array $row): void
     {
         // After the guard: a number is no formula, and "-12,5" isn't numeric to it.
-        $row = array_map(fn (mixed $cell): mixed => is_float($cell) && $this->decimalSeparator !== '.' ? str_replace('.', $this->decimalSeparator, (string) $cell) : $cell, CsvFormulaGuard::sanitizeRow($row));
+        $this->writer?->insertOne(array_map($this->localizeNumber(...), CsvFormulaGuard::sanitizeRow($row)));
+    }
 
-        $this->writer?->insertOne($row);
+    protected function localizeNumber(mixed $cell): mixed
+    {
+        return is_float($cell) && $this->decimalSeparator !== '.' ? str_replace('.', $this->decimalSeparator, (string) $cell) : $cell;
     }
 
     public function close(): void

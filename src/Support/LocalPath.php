@@ -71,6 +71,22 @@ class LocalPath
     }
 
     /**
+     * Where to write a file meant for $path on $disk: the file itself on a local disk, else a temporary file to
+     * persist() and release afterwards, removed at shutdown if the caller never gets to.
+     */
+    public static function workingPath(Filesystem $storage, string $disk, string $path): string
+    {
+        if (static::isLocalDisk($disk)) {
+            return $storage->path($path);
+        }
+
+        $local = tempnam(sys_get_temp_dir(), 'datatable-');
+        static::registerTemporaryFileCleanup($local);
+
+        return $local;
+    }
+
+    /**
      * A disk that doesn't throw (Laravel's default) gives no stream for a file it can't read: an error here, not
      * an empty file to import.
      */

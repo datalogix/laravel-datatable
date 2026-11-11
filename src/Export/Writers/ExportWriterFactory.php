@@ -8,24 +8,26 @@ use LogicException;
 class ExportWriterFactory
 {
     /**
+     * @var array<string, class-string<CsvExportWriter|XlsxExportWriter>>
+     */
+    protected const WRITERS = [
+        'csv' => CsvExportWriter::class,
+        'xlsx' => XlsxExportWriter::class,
+    ];
+
+    /**
      * @param  string|null  $delimiter  For a CSV only.
      */
     public static function make(string $format, string $destination, ?string $delimiter = null): ExportWriter
     {
-        return match (strtolower($format)) {
-            'csv' => new CsvExportWriter($destination, $delimiter),
-            'xlsx' => new XlsxExportWriter($destination),
-            default => throw new InvalidArgumentException("Unsupported export format [{$format}]. Supported formats: csv, xlsx."),
-        };
+        $writer = static::writerClass($format);
+
+        return $writer === CsvExportWriter::class ? new CsvExportWriter($destination, $delimiter) : new $writer($destination);
     }
 
     public static function assertSupported(string $format): void
     {
-        match (strtolower($format)) {
-            'csv' => CsvExportWriter::assertSupported(),
-            'xlsx' => XlsxExportWriter::assertSupported(),
-            default => throw new InvalidArgumentException("Unsupported export format [{$format}]. Supported formats: csv, xlsx."),
-        };
+        static::writerClass($format)::assertSupported();
     }
 
     /**
@@ -33,10 +35,16 @@ class ExportWriterFactory
      */
     public static function supportedFormats(): array
     {
-        return array_keys(array_filter([
-            'csv' => CsvExportWriter::isSupported(),
-            'xlsx' => XlsxExportWriter::isSupported(),
-        ]));
+        return array_keys(array_filter(static::WRITERS, static fn (string $writer): bool => $writer::isSupported()));
+    }
+
+    /**
+     * @return class-string<CsvExportWriter|XlsxExportWriter>
+     */
+    protected static function writerClass(string $format): string
+    {
+        return static::WRITERS[strtolower($format)]
+            ?? throw new InvalidArgumentException("Unsupported export format [{$format}]. Supported formats: ".implode(', ', array_keys(static::WRITERS)).'.');
     }
 
     public static function assertAnySupported(): void
