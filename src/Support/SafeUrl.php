@@ -23,6 +23,6 @@ class SafeUrl
             return $url;
         }
 
-        return in_array(strtolower($matches[1]), self::ALLOWED_SCHEMES, true) ? $url : null;
+        return in_array(strtolower($matches[1]), static::ALLOWED_SCHEMES, true) ? $url : null;
     }
 }

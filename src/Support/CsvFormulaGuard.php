@@ -25,6 +25,6 @@ class CsvFormulaGuard
      */
     public static function sanitizeRow(array $cells): array
     {
-        return array_map(static fn (mixed $cell): mixed => is_string($cell) ? self::sanitize($cell) : $cell, $cells);
+        return array_map(static fn (mixed $cell): mixed => is_string($cell) ? static::sanitize($cell) : $cell, $cells);
     }
 }
