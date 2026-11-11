@@ -45,7 +45,13 @@ class ExactMatch
     protected static function valueFor(string $category, string|int|float|bool $value): string|int|float|bool|null
     {
         $text = is_bool($value) ? (string) (int) $value : trim((string) $value);
-        $boolean = filter_var($text, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE);
+        // Only true/false and 1/0, the words a boolean column takes on every database: "yes" or "on" would find
+        // rows on Postgres and SQL Server, and none where booleans are tinyint (MySQL, SQLite).
+        $boolean = match (strtolower($text)) {
+            'true', '1' => true,
+            'false', '0' => false,
+            default => null,
+        };
 
         return match ($category) {
             'integer' => match (true) {
@@ -55,19 +61,21 @@ class ExactMatch
                 in_array(strtolower($text), ['true', 'false'], true) => (int) $boolean,
                 default => null,
             },
-            'decimal' => is_numeric($text) ? $text : null,
+            'decimal' => is_numeric($decimal = CsvDialect::normalizeDecimal($text)) ? $decimal : null,
             'boolean' => $boolean,
             'uuid' => Str::isUuid($text) ? strtolower($text) : null,
-            'date' => static::isDate($text) ? $text : null,
+            'date' => static::isDateOrTime($text) && Str::contains($text, '-') ? static::dateAsStored($text) : null,
+            'time' => static::isDateOrTime($text) && ! Str::contains($text, '-') ? $text : null,
             default => is_bool($value) ? $value : (string) $value,
         };
     }
 
     /**
-     * A date, a date-time or a time written the way every database reads it ("2026-01-02", "2026-01-02 10:00:00",
+     * A date, a date-time or a time written the way every database reads it (a date column takes the first two, a
+     * time column the last: Postgres refuses the others) ("2026-01-02", "2026-01-02 10:00:00",
      * "10:00"), and a real one: not "now", nor a 31st of February.
      */
-    protected static function isDate(string $value): bool
+    protected static function isDateOrTime(string $value): bool
     {
         if (! preg_match('/^(\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?)?|\d{2}:\d{2}(:\d{2})?)$/', $value)) {
             return false;
@@ -80,6 +88,17 @@ class ExactMatch
         }
 
         return ! Str::contains($value, '-') || $date->format('Y-m-d') === substr($value, 0, 10);
+    }
+
+    /**
+     * "2026-01-02T10:00" as "2026-01-02 10:00:00", the way Eloquent writes a date-time: SQLite compares dates as
+     * text, so only that form finds it there.
+     */
+    protected static function dateAsStored(string $value): string
+    {
+        $value = str_replace('T', ' ', $value);
+
+        return strlen($value) === 16 ? $value.':00' : $value;
     }
 
     protected static function applyAsText(Builder $query, string $column, string|int|float|bool $value): void

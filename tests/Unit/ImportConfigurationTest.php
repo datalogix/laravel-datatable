@@ -214,7 +214,7 @@ class ImportConfigurationTest extends TestCase
 
         $column = DateColumn::make('published_at')->timezone('America/Sao_Paulo');
         $config = new ImportConfiguration([$column, DateColumn::make('born_on')->timezone('America/Sao_Paulo')->date()]);
-        $exported = $column->exportValue(new Post(['title' => 'x'])->forceFill(['published_at' => '2026-01-01 12:00:00']));
+        $exported = $column->exportValue((new Post(['title' => 'x']))->forceFill(['published_at' => '2026-01-01 12:00:00']));
 
         $this->assertSame('2026-01-01 09:00:00', $exported);
         $this->assertSame('2026-01-01 12:00:00', $config->findField('published_at')->cast($exported));

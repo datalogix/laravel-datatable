@@ -16,7 +16,8 @@ class CsvDialect
     protected const DELIMITERS = [',', ';', "\t", '|'];
 
     /**
-     * The separators a user can pick when exporting: Excel splits a file on the one its system's locale uses.
+     * The separators every export modal offers, Excel splitting a file on the one its system's locale uses;
+     * exportDelimiters() adds the configured one.
      */
     public const EXPORT_DELIMITERS = [',', ';'];
 
@@ -30,9 +31,9 @@ class CsvDialect
     {
         $configured = config('datatable.export.csv.delimiter');
 
-        return is_string($configured) && $configured !== '' && ! in_array($configured, self::EXPORT_DELIMITERS, true)
-            ? [...self::EXPORT_DELIMITERS, $configured]
-            : self::EXPORT_DELIMITERS;
+        return is_string($configured) && $configured !== '' && ! in_array($configured, static::EXPORT_DELIMITERS, true)
+            ? [...static::EXPORT_DELIMITERS, $configured]
+            : static::EXPORT_DELIMITERS;
     }
 
     /**
@@ -40,7 +41,7 @@ class CsvDialect
      */
     public static function exportDelimiter(?string $delimiter = null): string
     {
-        if ($delimiter !== null && in_array($delimiter, self::exportDelimiters(), true)) {
+        if ($delimiter !== null && in_array($delimiter, static::exportDelimiters(), true)) {
             return $delimiter;
         }
 
@@ -50,7 +51,7 @@ class CsvDialect
             return $delimiter;
         }
 
-        return self::localeUsesDecimalComma(app()->getLocale()) ? ';' : ',';
+        return static::localeUsesDecimalComma(app()->getLocale()) ? ';' : ',';
     }
 
     /**
@@ -70,7 +71,7 @@ class CsvDialect
         $best = ',';
         $bestCount = 0;
 
-        foreach (self::DELIMITERS as $delimiter) {
+        foreach (static::DELIMITERS as $delimiter) {
             if (($count = substr_count($unquoted, $delimiter)) > $bestCount) {
                 [$best, $bestCount] = [$delimiter, $count];
             }
@@ -89,16 +90,25 @@ class CsvDialect
     }
 
     /**
-     * "1234,5" as "1234.5", for a number read from a file. "1,500" is only taken for 1.5 where the app's locale
-     * writes decimals with a comma: elsewhere it may be a thousands separator, and is left for validation.
+     * "1234,5" as "1234.5", for a number read from a file, and "1.234,5" (Excel's thousands points) as "1234.5"
+     * too: a point before a decimal comma can be nothing else. "1,500" is only taken for 1.5 where the app's
+     * locale writes decimals with a comma: elsewhere it may be a thousands separator, and is left for validation.
      */
-    public static function decimalPoint(mixed $value): mixed
+    public static function normalizeDecimal(mixed $value): mixed
     {
-        if (! is_string($value) || ! preg_match('/^\s*[+-]?\d+,(\d+)\s*$/', $value, $matches)) {
+        if (! is_string($value)) {
             return $value;
         }
 
-        if (strlen($matches[1]) === 3 && ! self::localeUsesDecimalComma(app()->getLocale())) {
+        if (preg_match('/^\s*[+-]?\d{1,3}(\.\d{3})+,\d+\s*$/', $value)) {
+            return str_replace(['.', ','], ['', '.'], trim($value));
+        }
+
+        if (! preg_match('/^\s*[+-]?\d+,(\d+)\s*$/', $value, $matches)) {
+            return $value;
+        }
+
+        if (strlen($matches[1]) === 3 && ! static::localeUsesDecimalComma(app()->getLocale())) {
             return $value;
         }
 

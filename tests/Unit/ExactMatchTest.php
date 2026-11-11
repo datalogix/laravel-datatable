@@ -109,6 +109,18 @@ class ExactMatchTest extends TestCase
         $this->assertSame(0, $count('id', 'abc'));
     }
 
+    public function test_a_decimal_comma_matches_a_decimal_column(): void
+    {
+        app()->setLocale('pt_BR');
+        $this->matchesQuery()->insert(['code' => 'a', 'price' => 10.5]);
+
+        $query = $this->matchesQuery();
+        ExactMatch::apply($query, 'price', '10,50');
+
+        $this->assertSame(['10.50'], $query->getBindings());
+        $this->assertSame(1, $query->count());
+    }
+
     public function test_the_type_is_read_for_the_grammar_in_use_without_casting_the_column(): void
     {
         $this->withQueryGrammar(PostgresGrammar::class, function () {
@@ -119,6 +131,51 @@ class ExactMatchTest extends TestCase
             $this->assertSame(['select * from [exact_matches] where 1 = 0', []], $this->match('id', 'abc'));
             $this->assertSame(['select * from [exact_matches] where [day] = ?', ['2026-01-02 10:00:00']], $this->match('day', '2026-01-02 10:00:00'));
         });
+    }
+
+    public function test_a_date_column_takes_no_bare_time_and_a_time_column_no_date(): void
+    {
+        $valueFor = (new \ReflectionMethod(ExactMatch::class, 'valueFor'))->getClosure();
+
+        $this->assertSame('date', ColumnType::category('timestamp'));
+        $this->assertSame('time', ColumnType::category('time'));
+        // Written as Eloquent stores a date-time, which SQLite compares as text.
+        $this->assertSame('2026-01-02 10:00:00', $valueFor('date', '2026-01-02 10:00'));
+        $this->assertSame('2026-01-02 10:00:00', $valueFor('date', '2026-01-02T10:00'));
+        $this->assertSame('2026-01-02 10:00:30', $valueFor('date', '2026-01-02T10:00:30'));
+        $this->assertNull($valueFor('date', '10:00'));
+        $this->assertSame('10:00', $valueFor('time', '10:00'));
+        $this->assertNull($valueFor('time', '2026-01-02'));
+
+        // Postgres refuses "10:00" for a date: it matches nothing instead of failing the page.
+        $this->withQueryGrammar(PostgresGrammar::class, function () {
+            $this->assertSame(['select * from "exact_matches" where 1 = 0', []], $this->match('day', '10:00'));
+        });
+    }
+
+    public function test_a_type_not_known_to_be_text_is_compared_as_text_on_postgres_and_sql_server(): void
+    {
+        foreach (['jsonb', 'inet', 'interval', 'xml', 'ntext', 'mood'] as $type) {
+            $this->assertNull(ColumnType::category($type), $type);
+        }
+
+        foreach (['varchar', 'text', 'nvarchar', 'bpchar', 'citext', 'enum'] as $type) {
+            $this->assertSame('text', ColumnType::category($type), $type);
+        }
+    }
+
+    public function test_only_true_false_one_and_zero_match_a_boolean_on_every_database(): void
+    {
+        $valueFor = (new \ReflectionMethod(ExactMatch::class, 'valueFor'))->getClosure();
+
+        $this->assertTrue($valueFor('boolean', 'TRUE'));
+        $this->assertFalse($valueFor('boolean', '0'));
+
+        // Postgres and SQL Server have a boolean type, MySQL and SQLite a tinyint: "yes" finds nothing on either.
+        foreach (['yes', 'no', 'on', 'off'] as $word) {
+            $this->assertNull($valueFor('boolean', $word), $word);
+            $this->assertNull($valueFor('integer', $word), $word);
+        }
     }
 
     public function test_a_column_whose_type_cant_be_read_is_compared_as_text_on_postgres_and_sql_server(): void

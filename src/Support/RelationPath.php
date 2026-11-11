@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasOneThrough;
 use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use ReflectionMethod;
 use ReflectionNamedType;
 
@@ -138,6 +139,11 @@ final class RelationPath
             if ($method->getNumberOfRequiredParameters() > 0
                 || ($type instanceof ReflectionNamedType && ($type->isBuiltin() || ! is_a($type->getName(), Relation::class, true)))
                 || ($type !== null && ! $type instanceof ReflectionNamedType)) {
+                return null;
+            }
+
+            // Nor SoftDeletes' restore() or forceDelete(), which have no return type and write.
+            if ($type === null && method_exists(SoftDeletes::class, $name)) {
                 return null;
             }
         }

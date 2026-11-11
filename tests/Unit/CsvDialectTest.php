@@ -78,4 +78,15 @@ class CsvDialectTest extends TestCase
         $this->assertSame(',', CsvDialect::exportDelimiter('|'));
         $this->assertSame(',', CsvDialect::exportDelimiter(''));
     }
+
+    public function test_a_decimal_comma_after_thousands_points_is_read_as_a_number(): void
+    {
+        app()->setLocale('en');
+
+        $this->assertSame('1234.56', CsvDialect::normalizeDecimal('1.234,56'));
+        $this->assertSame('-1234567.5', CsvDialect::normalizeDecimal(' -1.234.567,5 '));
+        // Not grouped by three: not a number this reads, left for validation.
+        $this->assertSame('12.34,5', CsvDialect::normalizeDecimal('12.34,5'));
+        $this->assertSame('1.234', CsvDialect::normalizeDecimal('1.234'));
+    }
 }

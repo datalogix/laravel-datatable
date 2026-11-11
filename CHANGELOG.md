@@ -34,11 +34,13 @@ First release.
 ### Sorting, search and filters
 
 - A header click sorts by that column alone (asc, desc, back to the default); shift-click adds it to a multiple sort, whose order shows on the headers. The primary key is always the last sort, so pages never overlap (`stableSort()`).
-- Search across searchable columns with case-insensitive `LIKE` (`ILIKE` on Postgres, the `whereLike` macro when installed), full text, or Laravel Scout (`searchUsingScout()`, `scout_limit`); the search term is capped at `max_search_length`.
+- Search across searchable columns with case-insensitive `LIKE` (`ILIKE` on Postgres; through the `whereLike` macro of laravel-builder-macros ^5.2 when installed), full text, or Laravel Scout (`searchUsingScout()`, `scout_limit`); the search term is capped at `max_search_length`.
 - `InputFilter` (contains, like a filterable column), `SelectFilter` (only declared options get through, `multiple()`), `BooleanFilter`, `DateRangeFilter` (days in `date.timezone`, `dateOnly()` for a DATE column without a `date` cast), `NumberRangeFilter`, filterable columns, `like()`/`fullText()` modes; an unknown mode name or sort direction throws.
-- A saved or typed sort on a column the table can't sort by gives way to the default sort; Back/Forward in the browser brings the search and filters along. Scout hits are listed by relevance when nothing else sorts them.
+- A saved or typed sort on a column the table can't sort by gives way to the default sort; Back/Forward in the browser brings the search and filters along. Scout hits are listed by relevance when nothing else sorts them, ahead of any order the table's query came with (`Post::latest()`).
 - `SelectFilter::options()` (and `filterable(options:)`) take a Collection, an enum class or its cases, and lists of records, read as tallkit's select reads them. Exact matches compare by value on Postgres (numbers, booleans) and as text on SQL Server; `DateRangeFilter` reads a DATE column without a cast as days.
 - Exact matches go by the column's type (and keep its index): a value the column can't hold finds nothing on every database. `SelectFilter::options()` also takes a model class or a query, and `filterable(Status::class)` an enum class.
+- An exact match on a date column takes no bare time (`10:00`), nor a time column a date, and a column type not known to be text (`jsonb`, `inet`, a Postgres enum, `xml`) is compared as text: neither is a database error any more. A boolean matches `true`/`false`/`1`/`0` only, the same on every database (`yes`/`on` matched on Postgres and SQL Server only). `ColumnType::category()` tells `time` from `date`, and is `null` for an unknown type.
+- An exact match on a decimal column takes a decimal comma (`10,50`), and one on a date-time column takes `2026-01-02T10:00` or no seconds, written as the date-time is stored, so SQLite finds it too.
 
 ### Export and import
 
@@ -55,6 +57,6 @@ First release.
 
 ### Internals
 
-- `Support\QueueSetup` holds the job timeouts' defaults and the queue setup warnings; `DataTableStatusStore::lastHeartbeat()` is protected. `CsvDialect::decimalPoint()` is now `normalizeDecimal()`, the old name a deprecated alias; `LocalPath::ensureDirectoryExists()` is now `ensureParentDirectoryExists()`.
+- `Support\QueueSetup` holds the job timeouts' defaults and the queue setup warnings; `DataTableStatusStore::lastHeartbeat()` is protected. `CsvDialect::decimalPoint()` is now `normalizeDecimal()`; `LocalPath::ensureDirectoryExists()` is now `ensureParentDirectoryExists()`.
 
 [0.1.0]: https://github.com/datalogix/laravel-datatable/releases/tag/v0.1.0

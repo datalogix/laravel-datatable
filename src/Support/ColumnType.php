@@ -42,7 +42,9 @@ class ColumnType
     }
 
     /**
-     * What kind of value the column holds: integer, decimal, boolean, uuid, date (a date, a time or both) or text.
+     * What kind of value the column holds: integer, decimal, boolean, uuid, date (a date, with or without a time),
+     * time or text; null for a type not known to be one of them (jsonb, inet, an enum of Postgres, SQL Server's
+     * xml...), which only a comparison as text can't fail on.
      */
     public static function category(?string $type): ?string
     {
@@ -52,8 +54,10 @@ class ColumnType
             in_array($type, ['decimal', 'numeric', 'float', 'double', 'real', 'double precision', 'float4', 'float8', 'money', 'smallmoney'], true) => 'decimal',
             in_array($type, ['bool', 'boolean', 'bit'], true) => 'boolean',
             in_array($type, ['uuid', 'uniqueidentifier'], true) => 'uuid',
-            in_array($type, ['date', 'datetime', 'datetime2', 'smalldatetime', 'datetimeoffset', 'timestamp', 'timestamptz', 'time', 'timetz'], true) => 'date',
-            default => 'text',
+            in_array($type, ['date', 'datetime', 'datetime2', 'smalldatetime', 'datetimeoffset', 'timestamp', 'timestamptz'], true) => 'date',
+            in_array($type, ['time', 'timetz'], true) => 'time',
+            in_array($type, ['varchar', 'char', 'bpchar', 'character varying', 'character', 'text', 'citext', 'name', 'nvarchar', 'nchar', 'string', 'tinytext', 'mediumtext', 'longtext', 'enum', 'set'], true) => 'text',
+            default => null,
         };
     }
 }

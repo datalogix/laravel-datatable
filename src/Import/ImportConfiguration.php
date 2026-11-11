@@ -257,7 +257,7 @@ class ImportConfiguration
     {
         return match (true) {
             $column instanceof DateColumn => $column->importValue(...),
-            $column instanceof NumberColumn => CsvDialect::decimalPoint(...),
+            $column instanceof NumberColumn => CsvDialect::normalizeDecimal(...),
             default => null,
         };
     }

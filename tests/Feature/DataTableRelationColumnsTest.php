@@ -18,6 +18,8 @@ use Datalogix\DataTable\Tests\Fixtures\PostWithRelations;
 use Datalogix\DataTable\Tests\Fixtures\Tag;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use LogicException;
@@ -84,6 +86,25 @@ class DataTableRelationColumnsTest extends TestCase
         $this->assertSame('tags', RelationPath::relationPrefix($model, 'tags'));
         $this->assertSame('author.company', RelationPath::relationPrefix($model, 'author.company.name'));
         $this->assertNull(RelationPath::relationPrefix($model, 'title'));
+    }
+
+    public function test_soft_delete_methods_are_never_called_to_find_a_relation(): void
+    {
+        $model = new class extends Model
+        {
+            use Notifiable, SoftDeletes;
+
+            protected $table = 'posts';
+        };
+        $restoring = 0;
+        $model::restoring(function () use (&$restoring): void {
+            $restoring++;
+        });
+
+        $this->assertNull(RelationPath::relationPrefix($model, 'restore'));
+        $this->assertNull(RelationPath::relationPrefix($model, 'restoreQuietly.name'));
+        $this->assertSame(0, $restoring);
+        $this->assertSame('notifications', RelationPath::relationPrefix($model, 'notifications.data'));
     }
 
     public function test_a_relation_registered_with_resolve_relation_using_is_followed_too(): void
