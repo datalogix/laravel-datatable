@@ -1,6 +1,6 @@
 @php
     $searchModel = $builder->name ? "dataTableStates.{$builder->name}.search" : 'dataTableStates.search';
-    $actionsSlot = $actionsSlot ?? (isset($actions) ? $actions : null);
+    $actionsSlot = $actions ?? null;
     $hasSearch = $builder->hasSearch();
     $hasFilters = $builder->hasFilters();
     $hasActionsSlot = $actionsSlot && $actionsSlot->isNotEmpty();
@@ -19,7 +19,13 @@
                 @if ($hasSearch)
                     @include('datatable::filters.input', [
                         'model' => $searchModel,
-                        'attributes' => TALLKit::attributesMerge(['name' => 'search', 'type' => 'search', 'aria-label' => __('Search')]),
+                        'attributes' => TALLKit::attributesMerge([
+                            'name' => 'search',
+                            'type' => 'search',
+                            'aria-label' => __('Search'),
+                            // What the search keeps of it: typed past this, the rest would be dropped without a word.
+                            'maxlength' => config('datatable.max_search_length'),
+                        ]),
                         'label' => null,
                         'value' => null,
                         'placeholder' => 'Search...',

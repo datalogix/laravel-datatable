@@ -27,7 +27,8 @@
             @endforeach
 
             @if ($builder->hasActions())
-                <td class="tk-table-sticky-column"></td>
+                {{-- Pinned to the right edge by the table's own cell, like the actions header and cells. --}}
+                <tk:table.cell sticky />
             @endif
         </tr>
     </tk:table.footer>

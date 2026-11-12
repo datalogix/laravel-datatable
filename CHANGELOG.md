@@ -22,6 +22,7 @@ First release.
 - pt_BR translations, publishable (`datatable-lang`) and overridable key by key from the app's own JSON files; the app's `pagination.php` is never overridden.
 - Bulk checkboxes show only when a bulk action is visible; a remembered page is dropped when the URL brings another search or other filters; cleared filters leave the URL.
 - A URL that carries any of a table's state shows exactly that, without the session filling in the rest; an emptied filter that has a default stays in the URL as empty. Table names that aren't JS identifiers (`my-table`) work, and a data table nested in an expanded row keeps its events to itself.
+- The page number typed into the pagination is sent when it changes (Enter, leaving the field), not on every key; the pagination is a labelled `nav`, a multi-column sort says each column's position to screen readers, and the search box takes no more than `max_search_length`.
 
 ### Columns
 

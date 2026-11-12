@@ -32,4 +32,30 @@ class DataTableSortPriorityTest extends TestCase
         $this->assertMatchesRegularExpression('/name="title"[^>]*container:suffix="1"/', $html);
         $this->assertMatchesRegularExpression('/name="slug"[^>]*container:suffix="2"/', $html);
     }
+
+    public function test_with_several_sorts_each_sorted_header_is_named_with_its_place(): void
+    {
+        $html = Livewire::test(PostsTableWithDefaultSort::class)
+            ->call('sortDataTableBy', 'posts', 'slug', true)
+            ->html();
+
+        $this->assertMatchesRegularExpression('/name="title"[^>]*container:aria-label="Title \(sort 1\)"/', $html);
+        $this->assertMatchesRegularExpression('/name="slug"[^>]*container:aria-label="Slug \(sort 2\)"/', $html);
+    }
+
+    public function test_with_one_sort_a_header_is_named_by_its_label_alone(): void
+    {
+        $this->assertStringNotContainsString('container:aria-label', Livewire::test(PostsTableWithDefaultSort::class)->html());
+    }
+
+    public function test_the_sort_place_in_a_headers_name_is_translated(): void
+    {
+        app()->setLocale('pt_BR');
+
+        $html = Livewire::test(PostsTableWithDefaultSort::class)
+            ->call('sortDataTableBy', 'posts', 'slug', true)
+            ->html();
+
+        $this->assertMatchesRegularExpression('/name="slug"[^>]*container:aria-label="Slug \(ordenação 2\)"/', $html);
+    }
 }

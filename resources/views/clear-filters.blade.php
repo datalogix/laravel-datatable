@@ -1,5 +1,6 @@
 @php
-    $hasNonDefaultState = $builder->hasNonDefaultState($state);
+    // Already known when search.blade.php includes it.
+    $hasNonDefaultState ??= $builder->hasNonDefaultState($state);
 @endphp
 @if ($hasNonDefaultState)
     <tk:button

@@ -29,4 +29,24 @@ class DataTableComponentTest extends TestCase
             ->assertSeeHtml('<div class="mb-4"><h2>Posts header</h2></div>')
             ->assertSeeHtml('<div class="ms-auto"><a href="/posts/create">New post</a></div>');
     }
+
+    public function test_an_x_data_on_the_tag_is_dropped_so_the_tables_own_stays_the_only_one(): void
+    {
+        $html = Livewire::test(PostsTableWithOwnXData::class)
+            ->assertSeeHtml('data-testid="posts-table"')
+            ->html();
+
+        $this->assertStringNotContainsString('mine: 1', $html);
+        $this->assertSame(1, substr_count($html, 'x-data="{'."\n".'            // The columns'));
+    }
+}
+
+class PostsTableWithOwnXData extends PostsTable
+{
+    public function render()
+    {
+        return <<<'BLADE'
+            <div><x-datatable :builder="$this->posts()" x-data="{ mine: 1 }" data-testid="posts-table" /></div>
+        BLADE;
+    }
 }

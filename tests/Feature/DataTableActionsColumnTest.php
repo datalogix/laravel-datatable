@@ -18,21 +18,39 @@ class DataTableActionsColumnTest extends TestCase
 {
     use ComparesTallKitColumnAttributes;
 
+    // Whitespace and the block markers Livewire puts around @if.
+    private const MARKERS = '(?:\s*<!--\[if (?:BLOCK|ENDBLOCK)\]><!\[endif\]-->)*\s*';
+
+    /**
+     * The cells under the actions header are tallkit's own sticky cell, like the header and the rows: the sticky
+     * class and its name are tallkit's to give (the tk: tags render inert here), never written by hand.
+     */
     public function test_the_actions_column_is_pinned_to_the_right_edge_in_the_header_the_rows_and_the_filter_row(): void
     {
         Post::create(['title' => 'Hello', 'slug' => 'hello']);
 
-        Livewire::test(PostsTableWithActionsColumn::class)
+        $html = Livewire::test(PostsTableWithActionsColumn::class)
             ->assertSeeHtml('<tk:table.column label="Actions" class="w-0" sticky />')
             ->assertSeeHtml('<tk:table.cell align="right" sticky>')
-            ->assertSeeHtml('<td class="tk-table-sticky-column">&nbsp;</td>');
+            ->html();
+
+        $this->assertMatchesRegularExpression('/<tk:table\.cell sticky \/>'.self::MARKERS.'<\/tr>'.self::MARKERS.'<tk:table\.columns\.row>/', $html);
+        $this->assertStringNotContainsString('table-sticky-column', $html);
+    }
+
+    public function test_the_summary_row_pins_its_actions_cell_with_the_tables_own_sticky_cell(): void
+    {
+        $html = Livewire::test(SummarizedActionsPostsTable::class)->html();
+
+        $this->assertMatchesRegularExpression('/<tk:table\.cell sticky \/>'.self::MARKERS.'<\/tr>'.self::MARKERS.'<\/tk:table\.footer>/', $html);
+        $this->assertStringNotContainsString('table-sticky-column', $html);
     }
 
     public function test_a_table_without_actions_renders_no_pinned_column(): void
     {
         Livewire::test(PostsTable::class)
             ->assertDontSeeHtml('label="Actions"')
-            ->assertDontSeeHtml('tk-table-sticky-column');
+            ->assertDontSeeHtml('<tk:table.cell sticky');
     }
 
     public function test_the_actions_column_takes_no_part_in_the_order_the_visibility_or_the_resizing(): void
@@ -75,6 +93,24 @@ class RoutedActionsPostsTable extends Component
 
                 return "/posts/{$post->id}";
             }));
+    }
+
+    public function render()
+    {
+        return view('fixtures::posts-table');
+    }
+}
+
+class SummarizedActionsPostsTable extends Component
+{
+    use InteractsWithDataTable;
+
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->summarize('count'))
+            ->action(Action::show()->call('show'));
     }
 
     public function render()

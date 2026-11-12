@@ -7,7 +7,7 @@
         ])
     }}>
         @if ($builder->isExpandable())
-            <tk:table.column class="w-0" />
+            <td></td>
         @endif
 
         @if ($builder->hasBulkActions())
@@ -23,7 +23,8 @@
         @endforeach
 
         @if ($builder->hasActions())
-            <td class="tk-table-sticky-column">&nbsp;</td>
+            {{-- Pinned to the right edge by the table's own cell, like the actions header and cells. --}}
+            <tk:table.cell sticky />
         @endif
     </tr>
 @endif

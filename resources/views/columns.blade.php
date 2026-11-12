@@ -26,6 +26,8 @@
             :sortable="$column->isSortable() ? $state->sorts[$column->sortColumn()] ?? true : false"
             :sortableAction="$column->sortAction($builder)"
             :container:suffix="isset($sortPriorities[$column->sortColumn()]) ? (string) ($sortPriorities[$column->sortColumn()] + 1) : null"
+            {{-- The button is named by its label alone, so its place in the sorts has to be said there too. --}}
+            :container:aria-label="isset($sortPriorities[$column->sortColumn()]) ? __(':label (sort :position)', ['label' => __($column->getLabel()), 'position' => $sortPriorities[$column->sortColumn()] + 1]) : null"
             :draggable="$draggable && $builder->isColumnDraggable($column)"
             :resizable="$resizable && $builder->isColumnResizable($column)"
             :pinnable="$pinnable && $builder->isColumnPinnable($column)"

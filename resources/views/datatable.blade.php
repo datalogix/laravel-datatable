@@ -1,6 +1,7 @@
 @if ($builder->hasColumns())
     <div
-        {{ $attributes->class('relative space-y-4') }}
+        {{-- An x-data of the tag's own would come first and win over this one, which the whole table needs. --}}
+        {{ $attributes->except('x-data')->class('relative space-y-4') }}
         x-data="{
             // The columns (order, widths, visibility, pins) belong to the table component, which sits inside this one: this is the way to it for what is outside of it, the settings menu.
             table: null,

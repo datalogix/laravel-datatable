@@ -13,6 +13,8 @@
     "No records found.": "Nenhum registro encontrado.",
     "Page": "Página",
     "of": "de",
+    "Table pagination": "Paginação da tabela",
+    ":label (sort :position)": ":label (ordenação :position)",
     "or": "ou",
     "Import": "Importar",
     ":processed rows processed so far...": ":processed linhas processadas até agora...",
