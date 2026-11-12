@@ -206,11 +206,17 @@ class InteractsWithDataTableExportTest extends TestCase
 
     public function test_the_export_modal_only_offers_the_columns_that_are_exported(): void
     {
-        // Two columns, "slug" left out by except(): a single checkbox.
-        $html = Livewire::test(ExportRestrictedPostsTable::class)->html();
+        // Two columns, "slug" left out by except(): a single option.
+        $names = fn (Testable $test) => array_map(
+            fn ($column) => $column->name(),
+            $test->instance()->dataTableExportColumnsInOrder($test->instance()->posts()),
+        );
 
-        $this->assertSame(1, substr_count($html, 'wire:model="dataTableExportColumns"'));
-        $this->assertSame(2, substr_count(Livewire::test(PostsTable::class)->html(), 'wire:model="dataTableExportColumns"'));
+        $this->assertSame(['title'], $names(Livewire::test(ExportRestrictedPostsTable::class)));
+        $this->assertSame(['title', 'slug'], $names(Livewire::test(PostsTable::class)));
+
+        // One group for the list, so a refused export shows its error once, under it.
+        $this->assertSame(1, substr_count(Livewire::test(PostsTable::class)->html(), 'wire:model="dataTableExportColumns"'));
     }
 
     public function test_the_export_button_sends_the_format_chosen_in_the_modal(): void
@@ -346,6 +352,20 @@ class InteractsWithDataTableExportTest extends TestCase
             ->call('exportDataTable', 'posts', 'csv', null, ['secret', 42])
             ->assertHasErrors(['dataTableExportColumns' => 'Choose at least one column to export.'])
             ->assertNoRedirect();
+    }
+
+    public function test_an_export_refusal_is_cleared_when_the_modal_opens_again(): void
+    {
+        Post::create(['title' => 'Hello', 'slug' => 'hello']);
+
+        Livewire::test(PostsTable::class)
+            ->set('dataTableExportColumns', [])
+            ->call('runDataTableExport', 'posts')
+            ->assertHasErrors('dataTableExportColumns')
+            ->set('dataTableExportFormat', 'csv')
+            ->assertHasErrors('dataTableExportColumns')
+            ->call('openDataTableExport', 'posts')
+            ->assertHasNoErrors('dataTableExportColumns');
     }
 
     public function test_a_tampered_column_order_that_is_not_column_names_is_ignored(): void

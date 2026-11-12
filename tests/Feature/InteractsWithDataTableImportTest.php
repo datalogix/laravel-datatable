@@ -392,8 +392,8 @@ class InteractsWithDataTableImportTest extends TestCase
         DataTableStatusStore::finish('import', $importId, ['processed' => 3, 'created' => 0, 'updated' => 0, 'errorCount' => 2, 'rolledBack' => true]);
 
         $test->call('refreshDataTableImportStatus')
-            ->assertSee('Nothing was imported')
-            ->assertDontSee(':created created');
+            ->assertSee('Nothing was imported: 2 rows have errors.')
+            ->assertDontSee('0 created');
     }
 
     public function test_a_committed_import_shows_its_counts(): void
@@ -403,7 +403,7 @@ class InteractsWithDataTableImportTest extends TestCase
         DataTableStatusStore::finish('import', $importId, ['processed' => 3, 'created' => 3, 'updated' => 0, 'errorCount' => 0, 'rolledBack' => false]);
 
         $test->call('refreshDataTableImportStatus')
-            ->assertSee(':created created')
+            ->assertSee('3 created, 0 updated, 0 with errors.')
             ->assertDontSee('Nothing was imported');
     }
 

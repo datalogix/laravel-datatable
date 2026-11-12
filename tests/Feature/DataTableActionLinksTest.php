@@ -62,10 +62,13 @@ class DataTableActionLinksTest extends TestCase
 
         ConfiguredActionsPostsTable::$actions = [Action::delete()->call('delete')];
 
-        $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
+        $test = Livewire::test(ConfiguredActionsPostsTable::class);
+        $html = $test->html();
+        $message = $test->instance()->dataTableModalName('confirm', $test->instance()->posts()).'-message';
 
         // tk:text renders nothing without content of its own: the message needs an element in its slot.
-        $this->assertStringContainsString('<span x-text="confirmMessage"></span>', $html);
+        $this->assertStringContainsString('<span id="'.$message.'" x-text="confirmMessage"></span>', $html);
+        $this->assertStringContainsString('aria-describedby="'.$message.'"', $html);
         $this->assertStringContainsString("this.\$dispatch('tallkit:modal-show'", $html);
     }
 

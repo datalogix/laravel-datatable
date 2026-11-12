@@ -36,6 +36,8 @@
     "Download": "Baixar",
     "The export failed.": "A exportação falhou.",
     "Choose which fields to export.": "Escolha quais campos exportar.",
+    "The export runs in the background.": "A exportação é feita em segundo plano.",
+    "The import runs in the background.": "A importação é feita em segundo plano.",
     "Choose at least one column to export.": "Escolha ao menos uma coluna para exportar.",
     "Format": "Formato",
     ":count selected": "{1} :count selecionado|[2,*] :count selecionados",

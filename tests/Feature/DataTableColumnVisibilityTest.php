@@ -26,7 +26,7 @@ class DataTableColumnVisibilityTest extends TestCase
         config(['datatable.column_toggle' => true]);
 
         Livewire::test(PostsTable::class)
-            ->assertSee('Columns')
+            ->assertSeeHtml('<tk:menu.submenu icon="columns" label="Columns">')
             ->assertSeeHtml('x-model="visibleColumns['.Js::from('title').']"')
             ->assertSeeHtml('x-model="visibleColumns['.Js::from('slug').']"');
     }
@@ -129,7 +129,7 @@ class DataTableColumnVisibilityTest extends TestCase
     public function test_the_columns_toggle_can_be_disabled_per_table(): void
     {
         Livewire::test(PostsTableWithoutColumnToggle::class)
-            ->assertDontSeeHtml('label="Columns"')
+            ->assertDontSeeHtml('<tk:menu.submenu icon="columns"')
             ->assertDontSeeHtml('x-model="visibleColumns[');
     }
 
@@ -138,7 +138,7 @@ class DataTableColumnVisibilityTest extends TestCase
         config(['datatable.column_toggle' => false]);
 
         Livewire::test(PostsTable::class)
-            ->assertDontSeeHtml('label="Columns"')
+            ->assertDontSeeHtml('<tk:menu.submenu icon="columns"')
             ->assertDontSeeHtml('x-model="visibleColumns[');
     }
 

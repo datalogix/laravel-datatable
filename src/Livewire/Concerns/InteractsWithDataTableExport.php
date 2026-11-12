@@ -101,6 +101,9 @@ trait InteractsWithDataTableExport
     {
         $this->prepareDataTableExport($key, $this->dataTableExportRecordKeys, $this->dataTableExportColumnOrder ?: null);
 
+        // A refusal from the last time the modal was open is not about this form.
+        $this->resetErrorBag('dataTableExportColumns');
+
         // A background export shows as it is now, not as it was when the modal was last open.
         $this->refreshDataTableExportStatus();
     }

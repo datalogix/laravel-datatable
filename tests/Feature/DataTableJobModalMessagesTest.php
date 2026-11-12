@@ -12,6 +12,7 @@ use Illuminate\Http\Testing\File;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
 use Livewire\Livewire;
+use Symfony\Component\Finder\Finder;
 
 /**
  * What the export and import modals tell the user when something is wrong: a mapping refused before the
@@ -29,6 +30,19 @@ class DataTableJobModalMessagesTest extends TestCase
             ->html();
 
         $this->assertStringContainsString('name="dataTableImportMapping[1]"', $html);
+    }
+
+    public function test_the_mapping_selects_show_the_file_headers_as_written_and_escaped(): void
+    {
+        $html = Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', File::createWithContent('posts.csv', "Actions,<b>x</b>\nOlá,x\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->html();
+
+        // An HtmlString label skips the translations a plain one goes through ("Actions" would read "Ações").
+        $this->assertStringContainsString('label:label="Actions"', $html);
+        $this->assertStringContainsString('label:label="&lt;b&gt;x&lt;/b&gt;"', $html);
+        $this->assertStringNotContainsString('<b>x</b>', $html);
     }
 
     public function test_a_mapping_with_nothing_matched_says_so_in_the_modal(): void
@@ -122,8 +136,8 @@ class DataTableJobModalMessagesTest extends TestCase
         $html = html_entity_decode($test->html(), ENT_QUOTES);
         $modal = $test->instance()->dataTableModalName('export', $test->instance()->posts());
 
-        $this->assertStringContainsString("\$wire.cancelDataTableExport('posts').then(() => \$dispatch('modal-close', { name: '{$modal}' }))", $html);
-        $this->assertStringContainsString("\$wire.resetDataTableExport('posts').then(() => \$dispatch('modal-close', { name: '{$modal}' }))", $html);
+        $this->assertStringContainsString("\$wire.cancelDataTableExport('posts').then(() => \$dispatch('tallkit:modal-close', { name: '{$modal}' }))", $html);
+        $this->assertStringContainsString("\$wire.resetDataTableExport('posts').then(() => \$dispatch('tallkit:modal-close', { name: '{$modal}' }))", $html);
         $this->assertStringContainsString('wire:target="cancelDataTableExport(\'posts\')"', $html);
 
         $test = Livewire::test(PostsTable::class)
@@ -134,8 +148,30 @@ class DataTableJobModalMessagesTest extends TestCase
         DataTableStatusStore::start('import', $test->get('dataTableImportJobs.posts.id'));
         $html = html_entity_decode($test->call('refreshDataTableImportStatus')->html(), ENT_QUOTES);
 
-        $this->assertStringContainsString("\$wire.cancelDataTableImport('posts').then(() => \$dispatch('modal-close'", $html);
+        $this->assertStringContainsString("\$wire.cancelDataTableImport('posts').then(() => \$dispatch('tallkit:modal-close'", $html);
         $this->assertStringContainsString('wire:target="cancelDataTableImport(\'posts\')"', $html);
         $this->assertStringContainsString('wire:poll.2s.visible="refreshDataTableImportStatus(\'posts\')"', $html);
+    }
+
+    public function test_the_settings_menu_opens_the_import_and_export_modals_through_tallkit(): void
+    {
+        $test = Livewire::test(PostsTable::class);
+        $html = html_entity_decode($test->html(), ENT_QUOTES);
+
+        foreach (['import', 'export'] as $modal) {
+            $name = $test->instance()->dataTableModalName($modal, $test->instance()->posts());
+
+            $this->assertStringContainsString('$wire.openDataTable'.ucfirst($modal)."('posts').then(() => \$dispatch('tallkit:modal-show', { name: '{$name}' }))", $html);
+        }
+    }
+
+    public function test_no_view_dispatches_an_unprefixed_modal_event(): void
+    {
+        $files = Finder::create()->files()->in(__DIR__.'/../../resources/views')->name('*.blade.php');
+
+        // tallkit's modals only listen to tallkit:modal-show and tallkit:modal-close.
+        foreach ($files as $file) {
+            $this->assertDoesNotMatchRegularExpression("/dispatch\\(\\s*'modal-/", $file->getContents(), $file->getRelativePathname());
+        }
     }
 }

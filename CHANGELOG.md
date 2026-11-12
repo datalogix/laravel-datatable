@@ -68,6 +68,7 @@ First release.
 - The CSV the package exports (`;`, BOM) is accepted back on import, its translated headers are matched automatically, its decimal commas are read back, and a date-time exported in the display timezone is imported back in it. XLSX cells come in as text, like a CSV's. Upsert keys are looked up as the model stores them; expression indexes never back a fast upsert. Download URLs keep the app's subdirectory.
 - `upsert(updateColumns: [...])` limits the update to those columns without `fast: true` too, and `upsert(uniqueBy: [])` throws. The mapping step refuses to run until every `required()` field and upsert key (but for the primary key) has a file column, and marks them as required in its selects. A row refused for a key outside of the table is translated and no longer spends the import's one error report.
 - The modal no longer lets a stray Download call fail a running export, flags a field guessed for two file columns as soon as the mapping step opens, refuses an export with no column, and shows the import result again instead of an error when its error report was already downloaded.
+- The export modal keeps a refused export open with its error under the columns, now grouped under a "Columns" label; the modals tell screen readers the confirmation message and each change of a job's status, without reading out every progress update.
 
 ### Internals
 

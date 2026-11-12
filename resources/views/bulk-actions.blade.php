@@ -25,6 +25,7 @@
             class="p-2"
         >
             <span
+                role="status"
                 x-text="allMatching
                 ? {{ Js::from(trans_choice('All :count results selected', $matchingCount)) }}
                 : (selectedIds.length === 1 ? {{ Js::from($selectedOne) }} : {{ Js::from($selectedMany) }}).replace('__COUNT__', selectedIds.length)"
