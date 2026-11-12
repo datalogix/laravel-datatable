@@ -342,7 +342,7 @@ class DataTableStatusStore
         static::store($type)->put(static::key($id), $data, now()->addSeconds($ttl ?? static::ttl($type)));
     }
 
-    protected static function ttl(string $type): int
+    public static function ttl(string $type): int
     {
         return (int) config("datatable.{$type}.job_status.ttl", 3600);
     }

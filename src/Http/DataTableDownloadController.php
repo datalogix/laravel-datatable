@@ -2,6 +2,8 @@
 
 namespace Datalogix\DataTable\Http;
 
+use Datalogix\DataTable\Export\ExportFile;
+use Datalogix\DataTable\Import\ImportFile;
 use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Support\DiskDownload;
 use Illuminate\Support\Facades\URL;
@@ -32,8 +34,8 @@ class DataTableDownloadController
     {
         $status = DataTableStatusStore::get($type, $id);
         [$disk, $path] = $type === 'export'
-            ? [$status['disk'] ?? config('datatable.export.disk', 'local'), $status['path'] ?? null]
-            : [$status['errorReportDisk'] ?? config('datatable.import.disk', 'local'), $status['errorReportPath'] ?? null];
+            ? [$status['disk'] ?? ExportFile::disk(), $status['path'] ?? null]
+            : [$status['errorReportDisk'] ?? ImportFile::disk(), $status['errorReportPath'] ?? null];
 
         // Only for whoever started the job, and only while there is a file to send: the file is opened before the
         // status is taken, so a failed attempt leaves it for another try, and so does a download cut short.

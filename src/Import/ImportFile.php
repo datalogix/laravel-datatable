@@ -10,8 +10,15 @@ class ImportFile
 {
     public const DIRECTORY = 'datatable-imports';
 
+    public const ERROR_REPORT_SUFFIX = '-errors';
+
+    public static function disk(): string
+    {
+        return (string) config('datatable.import.disk', 'local');
+    }
+
     public static function errorReportPath(string $importId): string
     {
-        return static::DIRECTORY.'/'.$importId.'-errors.csv';
+        return static::DIRECTORY.'/'.$importId.static::ERROR_REPORT_SUFFIX.'.csv';
     }
 }

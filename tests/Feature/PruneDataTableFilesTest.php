@@ -6,6 +6,7 @@ use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use League\Flysystem\UnableToRetrieveMetadata;
 use Mockery;
@@ -30,7 +31,9 @@ class PruneDataTableFilesTest extends TestCase
 
         touch(Storage::disk('local')->path('datatable-exports/old.csv'), now()->subHours(2)->getTimestamp());
 
-        $this->artisan('datatable:prune-files')->assertSuccessful();
+        $this->artisan('datatable:prune-files')
+            ->expectsOutputToContain('Deleted 1 expired DataTable file(s).')
+            ->assertSuccessful();
 
         Storage::disk('local')->assertMissing('datatable-exports/old.csv');
         Storage::disk('local')->assertExists('datatable-exports/fresh.csv');
@@ -176,5 +179,50 @@ class PruneDataTableFilesTest extends TestCase
         Storage::set('local', $disk);
 
         $this->artisan('datatable:prune-files')->assertSuccessful();
+    }
+
+    public function test_an_export_whose_status_still_lives_is_kept_however_old(): void
+    {
+        Storage::fake('local');
+        // Each type on its own store: a status looked up under the wrong type would not be found.
+        config([
+            'cache.stores.export-status' => ['driver' => 'array'],
+            'cache.stores.import-status' => ['driver' => 'array'],
+            'datatable.export.job_status' => ['cache_store' => 'export-status', 'ttl' => 3600],
+            'datatable.import.job_status' => ['cache_store' => 'import-status', 'ttl' => 3600],
+        ]);
+
+        DataTableStatusStore::finish('export', 'offered', ['path' => 'datatable-exports/offered.csv']);
+
+        foreach (['datatable-exports/offered.csv', 'datatable-exports/gone.csv'] as $file) {
+            Storage::disk('local')->put($file, 'x');
+            touch(Storage::disk('local')->path($file), now()->subHours(2)->getTimestamp());
+        }
+
+        $this->artisan('datatable:prune-files')->assertSuccessful();
+
+        Storage::disk('local')->assertExists('datatable-exports/offered.csv');
+        Storage::disk('local')->assertMissing('datatable-exports/gone.csv');
+    }
+
+    public function test_a_file_still_there_after_a_failure_is_reported_and_the_prune_goes_on(): void
+    {
+        Exceptions::fake();
+
+        $disk = Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('exists')->with('datatable-exports')->andReturnTrue();
+        $disk->shouldReceive('files')->with('datatable-exports')->andReturn(['datatable-exports/stuck.csv', 'datatable-exports/old.csv']);
+        $disk->shouldReceive('lastModified')->with('datatable-exports/stuck.csv')->andThrow(UnableToRetrieveMetadata::lastModified('datatable-exports/stuck.csv'));
+        $disk->shouldReceive('exists')->with('datatable-exports/stuck.csv')->andReturnTrue();
+        $disk->shouldReceive('lastModified')->with('datatable-exports/old.csv')->andReturn(now()->subDay()->getTimestamp());
+        $disk->shouldReceive('delete')->once()->with('datatable-exports/old.csv')->andReturnTrue();
+        $disk->shouldReceive('exists')->with('datatable-imports')->andReturnFalse();
+        Storage::set('local', $disk);
+
+        $this->artisan('datatable:prune-files')
+            ->expectsOutputToContain('Deleted 1 expired DataTable file(s).')
+            ->assertSuccessful();
+
+        Exceptions::assertReported(UnableToRetrieveMetadata::class);
     }
 }

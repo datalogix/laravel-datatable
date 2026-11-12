@@ -19,19 +19,10 @@ class PruneDataTableFiles extends Command
 
     public function handle(): int
     {
-        $this->pruneDirectory(
-            'export',
-            ExportFile::disk(),
-            ExportFile::DIRECTORY,
-            (int) config('datatable.export.job_status.ttl', 3600),
-        );
+        $count = $this->pruneDirectory('export', ExportFile::disk(), ExportFile::DIRECTORY)
+            + $this->pruneDirectory('import', ImportFile::disk(), ImportFile::DIRECTORY);
 
-        $this->pruneDirectory(
-            'import',
-            (string) config('datatable.import.disk', 'local'),
-            ImportFile::DIRECTORY,
-            (int) config('datatable.import.job_status.ttl', 3600),
-        );
+        $this->components->info("Deleted {$count} expired DataTable file(s).");
 
         return self::SUCCESS;
     }
@@ -41,15 +32,16 @@ class PruneDataTableFiles extends Command
      * upload waiting in a busy queue, an export being written, a report the modal still offers) is kept however
      * old it is.
      */
-    protected function pruneDirectory(string $type, string $disk, string $directory, int $ttl): void
+    protected function pruneDirectory(string $type, string $disk, string $directory): int
     {
         $storage = Storage::disk($disk);
 
         if (! $storage->exists($directory)) {
-            return;
+            return 0;
         }
 
-        $cutoff = now()->subSeconds($ttl)->getTimestamp();
+        $cutoff = now()->subSeconds(DataTableStatusStore::ttl($type))->getTimestamp();
+        $count = 0;
 
         foreach ($storage->files($directory) as $file) {
             // A file can go while the directory is walked (downloaded, removed by its job): on to the next one.
@@ -58,17 +50,21 @@ class PruneDataTableFiles extends Command
                     continue;
                 }
 
-                $id = Str::before(pathinfo($file, PATHINFO_FILENAME), '-errors');
+                $id = Str::before(pathinfo($file, PATHINFO_FILENAME), ImportFile::ERROR_REPORT_SUFFIX);
 
                 // Kept while its job's status lives: still being written, waiting in the queue, or offered for download.
                 if (DataTableStatusStore::get($type, $id) !== null) {
                     continue;
                 }
 
-                $storage->delete($file);
+                if ($storage->delete($file)) {
+                    $count++;
+                }
             } catch (UnableToRetrieveMetadata|UnableToDeleteFile $exception) {
                 $storage->exists($file) && report($exception);
             }
         }
+
+        return $count;
     }
 }

@@ -301,7 +301,7 @@ trait InteractsWithDataTableImport
         $sync = $config->asyncThreshold() === null
             || $this->countDataTableImportRows($extension, $config->asyncThreshold()) < $config->asyncThreshold();
 
-        $disk = config('datatable.import.disk', 'local');
+        $disk = ImportFile::disk();
         $importId = (string) Str::uuid();
         // Named after the import, so datatable:prune-files can tell an upload still waiting in the queue.
         $path = $this->dataTableImportFile->storeAs(ImportFile::DIRECTORY, $importId.'.'.$extension, $disk);
@@ -415,7 +415,7 @@ trait InteractsWithDataTableImport
         }
 
         // The file is gone (pruned): the modal says so instead of a download that fails.
-        if (! Storage::disk($status['errorReportDisk'] ?? config('datatable.import.disk', 'local'))->exists($status['errorReportPath'])) {
+        if (! Storage::disk($status['errorReportDisk'] ?? ImportFile::disk())->exists($status['errorReportPath'])) {
             $this->dataTableImportJobs[$key]['status'] = [...Arr::except($status, ['errorReportPath', 'errorReportDisk']), 'errorReportGone' => true];
 
             return;
