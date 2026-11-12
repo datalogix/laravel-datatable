@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
+use Closure;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Jobs\ImportDataTableJob;
@@ -12,6 +13,7 @@ use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableImportUnauthorized;
 use Datalogix\DataTable\Tests\Fixtures\TwoExportableTables;
 use Datalogix\DataTable\Tests\TestCase;
+use Exception;
 use Illuminate\Http\Testing\File;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Bus;
@@ -22,6 +24,7 @@ use Livewire\Component;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
+use Livewire\Wireable;
 use LogicException;
 
 class InteractsWithDataTableImportTest extends TestCase
@@ -167,10 +170,10 @@ class InteractsWithDataTableImportTest extends TestCase
         $test->assertSet('dataTableImportJobs.posts.status', $expected);
         $this->assertSame($expected, DataTableStatusStore::get('import', $importId));
 
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('No import error report is available for this data table.');
-
-        $test->call('downloadDataTableImportErrors', 'posts');
+        // Asked again (a double click), the modal shows the result again instead of an error.
+        $test->call('downloadDataTableImportErrors', 'posts')
+            ->assertNoRedirect()
+            ->assertSet('dataTableImportJobs.posts.status', $expected);
     }
 
     public function test_preparing_the_import_is_forbidden_server_side_when_not_authorized(): void
@@ -436,6 +439,62 @@ class InteractsWithDataTableImportTest extends TestCase
             ->assertForbidden();
     }
 
+    public function test_a_field_guessed_for_two_columns_is_flagged_right_away(): void
+    {
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', File::createWithContent('posts.csv', "Title,title_\nOne,Two\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->assertSet('dataTableImportMapping', ['title', 'title'])
+            ->assertHasErrors([
+                'dataTableImportMapping.0' => 'This field is already matched to another file column.',
+                'dataTableImportMapping.1' => 'This field is already matched to another file column.',
+            ]);
+    }
+
+    public function test_a_tampered_mapping_value_that_is_not_a_field_name_is_ignored(): void
+    {
+        Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', File::createWithContent('posts.csv', "title\nOne\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->set('dataTableImportMapping', [['title']])
+            ->assertHasNoErrors()
+            ->call('runDataTableImport', 'posts')
+            ->assertHasErrors(['dataTableImportMapping' => 'Match at least one file column to a field.']);
+    }
+
+    public function test_an_import_whose_job_never_ran_in_the_request_is_not_swallowed(): void
+    {
+        Storage::fake('local');
+
+        try {
+            Livewire::test(ImportUnserializableMountStatePostsTable::class)
+                ->set('dataTableImportFile', File::createWithContent('posts.csv', "title\nOne\n"))
+                ->call('prepareDataTableImport', 'posts')
+                ->call('runDataTableImport', 'posts');
+
+            $this->fail('The import should have thrown.');
+        } catch (Exception $exception) {
+            $this->assertStringContainsString("Serialization of 'Closure' is not allowed", $exception->getMessage());
+        }
+
+        $this->assertSame(0, Post::count());
+    }
+
+    public function test_a_differently_cased_table_key_is_tracked_under_the_table_own_key(): void
+    {
+        Bus::fake();
+
+        $test = Livewire::test(PostsTable::class)
+            ->call('openDataTableImport', 'POSTS')
+            ->set('dataTableImportFile', File::createWithContent('posts.csv', "title\nOne\n"))
+            ->call('prepareDataTableImport', 'POSTS')
+            ->assertSet('dataTableImportTable', 'posts')
+            ->call('runDataTableImport', 'POSTS');
+
+        $this->assertSame(['posts'], array_keys($test->get('dataTableImportJobs')));
+        Bus::assertDispatchedSync(ImportDataTableJob::class, fn (ImportDataTableJob $job): bool => $job->dataTableKey === 'posts');
+    }
+
     protected function startImport(): array
     {
         Bus::fake();
@@ -658,5 +717,50 @@ class ImportByPrimaryKeyPostsTable extends Component
     public function render()
     {
         return view('fixtures::posts-table');
+    }
+}
+
+class ImportUnserializableMountStatePostsTable extends Component
+{
+    use InteractsWithDataTable;
+
+    public ClosureHolder $holder;
+
+    public function mount(): void
+    {
+        $this->holder = new ClosureHolder;
+    }
+
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title'))
+            ->importable(fn ($config) => $config->withMountState(['holder']));
+    }
+
+    public function render()
+    {
+        return '<div>{{ $this->posts() }}</div>';
+    }
+}
+
+class ClosureHolder implements Wireable
+{
+    public Closure $callback;
+
+    public function __construct()
+    {
+        $this->callback = fn () => null;
+    }
+
+    public function toLivewire(): array
+    {
+        return [];
+    }
+
+    public static function fromLivewire($value): static
+    {
+        return new static;
     }
 }

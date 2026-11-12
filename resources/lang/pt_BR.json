@@ -34,6 +34,7 @@
     "Download": "Baixar",
     "The export failed.": "A exportação falhou.",
     "Choose which fields to export.": "Escolha quais campos exportar.",
+    "Choose at least one column to export.": "Escolha ao menos uma coluna para exportar.",
     "Format": "Formato",
     ":count selected": "{1} :count selecionado|[2,*] :count selecionados",
     "Columns": "Colunas",

@@ -55,7 +55,7 @@ trait InteractsWithDataTableImport
      * not by header: the select binds to "dataTableImportMapping.<key>", and a header like "Qtd." or "Obs."
      * would turn into a nested path there. Keys that are header names are still read as such.
      *
-     * @var array<int|string, string>
+     * @var array<int|string, mixed>
      */
     public array $dataTableImportMapping = [];
 
@@ -102,7 +102,7 @@ trait InteractsWithDataTableImport
     public function openDataTableImport(string $key): void
     {
         $builder = $this->resolveDataTableBuilder($key);
-        $config = $this->requireImportConfiguration($builder, $key);
+        $config = $this->requireImportConfiguration($builder, $builder->key);
 
         if (! $config->authorized($builder)) {
             abort(403);
@@ -139,14 +139,14 @@ trait InteractsWithDataTableImport
     public function prepareDataTableImport(string $key): void
     {
         $builder = $this->resolveDataTableBuilder($key);
-        $config = $this->requireImportConfiguration($builder, $key);
+        $config = $this->requireImportConfiguration($builder, $builder->key);
 
         if (! $config->authorized($builder)) {
             abort(403);
         }
 
         if ($this->dataTableImportFile !== null && ! $this->hasDataTableImportFile($builder)) {
-            throw new LogicException("The file was sent in data table [{$this->dataTableImportUploadTable}]'s import modal, not [{$key}]'s.");
+            throw new LogicException("The file was sent in data table [{$this->dataTableImportUploadTable}]'s import modal, not [{$builder->key}]'s.");
         }
 
         ImportErrorReportWriter::assertSupported();
@@ -177,14 +177,14 @@ trait InteractsWithDataTableImport
             ]);
         }
 
-        // Rows are read by header name: two columns by one name can't both be read (the job would fail on it).
-        $duplicates = array_unique(array_diff_assoc($header, array_unique($header)));
-
         if (in_array('', array_map('trim', $header), true)) {
             throw ValidationException::withMessages([
                 'dataTableImportFile' => __('Every column of the file needs a name in its first row.'),
             ]);
         }
+
+        // Rows are read by header name: two columns by one name can't both be read (the job would fail on it).
+        $duplicates = array_unique(array_diff_assoc($header, array_unique($header)));
 
         if ($duplicates !== []) {
             throw ValidationException::withMessages([
@@ -192,16 +192,20 @@ trait InteractsWithDataTableImport
             ]);
         }
 
+        $requiredFields = $config->requiredFields();
+
         // A new file of this table: a finished import of it makes way for the new mapping.
         unset($this->dataTableImportJobs[$builder->key]);
         $this->dataTableImportTable = $builder->key;
         $this->dataTableImportHeader = $this->filterDataTableImportHeader($header, $config);
-        $requiredFields = $config->requiredFields();
         $this->dataTableImportFields = array_map(
             static fn (ImportField $field): array => ['name' => $field->name(), 'label' => $field->getLabel(), 'required' => isset($requiredFields[$field->name()])],
             array_values($config->fields()),
         );
         $this->dataTableImportMapping = $this->guessDataTableImportMapping($this->dataTableImportHeader, $config);
+
+        // A field guessed for two columns is flagged under both selects right away, as when one is picked.
+        $this->updatedDataTableImportMapping();
     }
 
     protected static function normalizeDataTableImportText(string $value): string
@@ -221,11 +225,11 @@ trait InteractsWithDataTableImport
             return $headers;
         }
 
-        $normalizedPrimaryKey = self::normalizeDataTableImportText($primaryKey);
+        $normalizedPrimaryKey = static::normalizeDataTableImportText($primaryKey);
 
         return array_values(array_filter(
             $headers,
-            static fn (string $header): bool => self::normalizeDataTableImportText($header) !== $normalizedPrimaryKey,
+            static fn (string $header): bool => static::normalizeDataTableImportText($header) !== $normalizedPrimaryKey,
         ));
     }
 
@@ -238,17 +242,17 @@ trait InteractsWithDataTableImport
         $fieldsByNormalizedName = [];
 
         foreach ($config->fields() as $field) {
-            $fieldsByNormalizedName[self::normalizeDataTableImportText($field->name())] ??= $field->name();
-            $fieldsByNormalizedName[self::normalizeDataTableImportText(__($field->name()))] ??= $field->name();
-            $fieldsByNormalizedName[self::normalizeDataTableImportText($field->getLabel())] ??= $field->name();
+            $fieldsByNormalizedName[static::normalizeDataTableImportText($field->name())] ??= $field->name();
+            $fieldsByNormalizedName[static::normalizeDataTableImportText(__($field->name()))] ??= $field->name();
+            $fieldsByNormalizedName[static::normalizeDataTableImportText($field->getLabel())] ??= $field->name();
             // As the export writes its header: translated.
-            $fieldsByNormalizedName[self::normalizeDataTableImportText(__($field->getLabel()))] ??= $field->name();
+            $fieldsByNormalizedName[static::normalizeDataTableImportText(__($field->getLabel()))] ??= $field->name();
         }
 
         $mapping = [];
 
         foreach ($headers as $position => $header) {
-            $mapping[$position] = $fieldsByNormalizedName[self::normalizeDataTableImportText($header)] ?? '';
+            $mapping[$position] = $fieldsByNormalizedName[static::normalizeDataTableImportText($header)] ?? '';
         }
 
         return $mapping;
@@ -265,7 +269,7 @@ trait InteractsWithDataTableImport
 
         foreach ($this->dataTableImportMapping as $key => $field) {
             $header = is_int($key) && array_key_exists($key, $this->dataTableImportHeader) ? $this->dataTableImportHeader[$key] : (string) $key;
-            $mapping[$header] = (string) $field;
+            $mapping[$header] = is_string($field) ? $field : '';
         }
 
         return $mapping;
@@ -274,7 +278,7 @@ trait InteractsWithDataTableImport
     public function runDataTableImport(string $key): void
     {
         $builder = $this->resolveDataTableBuilder($key);
-        $config = $this->requireImportConfiguration($builder, $key);
+        $config = $this->requireImportConfiguration($builder, $builder->key);
 
         if (! $config->authorized($builder)) {
             abort(403);
@@ -286,8 +290,8 @@ trait InteractsWithDataTableImport
         // table doesn't import, like the primary key) and the mapping is for this table's fields.
         if ($this->dataTableImportTable !== $builder->key) {
             throw new LogicException($this->dataTableImportTable === null
-                ? "No file was prepared for data table [{$key}]: call prepareDataTableImport() first."
-                : "The file being imported was prepared for data table [{$this->dataTableImportTable}], not [{$key}].");
+                ? "No file was prepared for data table [{$builder->key}]: call prepareDataTableImport() first."
+                : "The file being imported was prepared for data table [{$this->dataTableImportTable}], not [{$builder->key}].");
         }
 
         $this->validateDataTableImportFile();
@@ -299,7 +303,7 @@ trait InteractsWithDataTableImport
         $this->validateDataTableImportMapping($config);
 
         $sync = $config->asyncThreshold() === null
-            || $this->countDataTableImportRows($extension, $config->asyncThreshold()) < $config->asyncThreshold();
+            || $this->countDataTableImportRows($extension, $config->asyncThreshold(), $config->getChunkSize()) < $config->asyncThreshold();
 
         $disk = ImportFile::disk();
         $importId = (string) Str::uuid();
@@ -310,7 +314,7 @@ trait InteractsWithDataTableImport
 
         $job = new ImportDataTableJob(
             componentName: $this->getName(),
-            dataTableKey: $key,
+            dataTableKey: $builder->key,
             mountState: MountStateSnapshot::capture($this, $config->mountStateProperties()),
             disk: $disk,
             path: $path,
@@ -324,8 +328,12 @@ trait InteractsWithDataTableImport
         if ($sync) {
             try {
                 dispatch_sync($job);
-            } catch (Throwable) {
-                // Already reported and marked failed by the job's failed(), which the modal shows.
+            } catch (Throwable $exception) {
+                // Already reported and marked failed by the job's failed(), which the modal shows. Not so when
+                // it never ran (its payload couldn't be made): rethrown rather than left processing forever.
+                if ((DataTableStatusStore::get('import', $importId)['status'] ?? null) === 'processing') {
+                    throw $exception;
+                }
             }
         } else {
             dispatch($job);
@@ -345,12 +353,12 @@ trait InteractsWithDataTableImport
      * How many rows the uploaded file has, counting no further than $limit: whether it is small enough to
      * import right away. A file that can't be read counts as big, so the job reports why in the background.
      */
-    protected function countDataTableImportRows(string $extension, int $limit): int
+    protected function countDataTableImportRows(string $extension, int $limit, int $chunkSize): int
     {
         $count = 0;
 
         try {
-            foreach (ImportReaderFactory::make($extension, $this->dataTableImportFile->getRealPath())->chunks($limit) as $chunk) {
+            foreach (ImportReaderFactory::make($extension, $this->dataTableImportFile->getRealPath())->chunks(min($limit, $chunkSize)) as $chunk) {
                 $count += count($chunk);
 
                 if ($count >= $limit) {
@@ -403,15 +411,11 @@ trait InteractsWithDataTableImport
 
         $status = DataTableStatusStore::get('import', $id);
 
-        // The status is gone (expired): the modal says so instead of a download that fails.
-        if ($status === null) {
+        // The status is gone (expired), or there is no report (any more): the modal shows what there is instead.
+        if ($status === null || empty($status['errorReportPath'])) {
             $this->refreshDataTableImportStatus($key);
 
             return;
-        }
-
-        if (empty($status['errorReportPath'])) {
-            throw new LogicException('No import error report is available for this data table.');
         }
 
         // The file is gone (pruned): the modal says so instead of a download that fails.

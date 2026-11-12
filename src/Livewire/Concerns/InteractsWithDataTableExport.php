@@ -17,6 +17,7 @@ use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Support\MountStateSnapshot;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use LogicException;
 use Throwable;
@@ -71,7 +72,7 @@ trait InteractsWithDataTableExport
     public function prepareDataTableExport(string $key, ?array $recordKeys = null, ?array $layout = null): void
     {
         $builder = $this->resolveDataTableBuilder($key);
-        $config = $this->requireExportConfiguration($builder, $key);
+        $config = $this->requireExportConfiguration($builder, $builder->key);
 
         if (! $config->authorized($builder)) {
             abort(403);
@@ -79,10 +80,7 @@ trait InteractsWithDataTableExport
 
         $this->dataTableExportRecordKeys = $recordKeys === null ? null : $builder->normalizeRecordKeys($recordKeys);
 
-        $exportable = array_values(array_filter(
-            array_map(static fn (Column $column): string => $column->name(), $builder->columns()),
-            static fn (string $name): bool => $config->isColumnExportable($name),
-        ));
+        $exportable = $this->exportableDataTableColumnNames($builder, $config);
 
         // Only names of exportable columns count, whatever the client sent.
         $visible = $layout === null ? $exportable : array_values(array_intersect(array_filter($layout, 'is_string'), $exportable));
@@ -104,7 +102,7 @@ trait InteractsWithDataTableExport
         $this->prepareDataTableExport($key, $this->dataTableExportRecordKeys, $this->dataTableExportColumnOrder ?: null);
 
         // A background export shows as it is now, not as it was when the modal was last open.
-        $this->refreshDataTableExportStatus($key);
+        $this->refreshDataTableExportStatus();
     }
 
     /**
@@ -115,15 +113,17 @@ trait InteractsWithDataTableExport
     public function dataTableExportColumnsInOrder(DataTableBuilder $builder): array
     {
         $config = $builder->exportConfiguration();
+        $exportable = $config === null ? [] : array_flip($this->exportableDataTableColumnNames($builder, $config));
         $columns = [];
 
         foreach ($builder->columns() as $column) {
-            if ($config?->isColumnExportable($column->name())) {
+            if (isset($exportable[$column->name()])) {
                 $columns[$column->name()] = $column;
             }
         }
 
-        $ordered = array_intersect_key(array_flip($this->dataTableExportColumnOrder), $columns);
+        // A client-set property: anything but a column name is ignored.
+        $ordered = array_intersect_key(array_flip(array_filter($this->dataTableExportColumnOrder, 'is_string')), $columns);
 
         return array_values(array_replace($ordered, $columns));
     }
@@ -193,7 +193,7 @@ trait InteractsWithDataTableExport
     public function exportDataTable(string $key, string $format = 'csv', ?array $recordKeys = null, ?array $columns = null, ?string $delimiter = null): void
     {
         $builder = $this->resolveDataTableBuilder($key);
-        $config = $this->requireExportConfiguration($builder, $key);
+        $config = $this->requireExportConfiguration($builder, $builder->key);
 
         if (! $config->authorized($builder)) {
             abort(403);
@@ -203,6 +203,10 @@ trait InteractsWithDataTableExport
 
         ExportWriterFactory::assertSupported($format);
 
+        if ($columns !== null && array_intersect(array_filter($columns, 'is_string'), $this->exportableDataTableColumnNames($builder, $config)) === []) {
+            throw ValidationException::withMessages(['dataTableExportColumns' => __('Choose at least one column to export.')]);
+        }
+
         // Checked before the file is written: a refusal is an error the modal shows, not a broken download.
         $recordKeys = $recordKeys === null ? null : $builder->normalizeRecordKeys($recordKeys);
 
@@ -210,7 +214,7 @@ trait InteractsWithDataTableExport
         $state = $this->resolveDataTableState($builder);
 
         if ($recordKeys === null && $config->asyncThreshold() !== null && $builder->apply($state)->count() >= $config->asyncThreshold()) {
-            $this->dispatchDataTableExportJob($builder, $config, $key, $format, $state, $columns, $delimiter);
+            $this->dispatchDataTableExportJob($builder, $config, $builder->key, $format, $state, $columns, $delimiter);
 
             return;
         }
@@ -232,7 +236,7 @@ trait InteractsWithDataTableExport
         DataTableStatusStore::finish('export', $exportId, $file);
         DataTableExportFinished::dispatchSafely(
             exportId: $exportId,
-            dataTableKey: $key,
+            dataTableKey: $builder->key,
             disk: $file['disk'],
             path: $file['path'],
             filename: $file['filename'],
@@ -273,9 +277,16 @@ trait InteractsWithDataTableExport
 
         $status = DataTableStatusStore::get('export', $id);
 
+        // Still running, failed or cancelled: the modal shows that, the job is left alone.
+        if ($status !== null && $status['status'] !== 'finished') {
+            $this->refreshDataTableExportStatus($key);
+
+            return;
+        }
+
         // Gone since the modal last looked (expired, pruned): the modal says so instead of a download that fails,
         // and keeps saying so when it is opened again.
-        if (($status['status'] ?? null) !== 'finished' || empty($status['path']) || ! Storage::disk($status['disk'] ?? ExportFile::disk())->exists($status['path'])) {
+        if ($status === null || empty($status['path']) || ! Storage::disk($status['disk'] ?? ExportFile::disk())->exists($status['path'])) {
             $message = ['The export file is no longer available. Start the export again.', []];
 
             if ($status !== null) {
@@ -326,6 +337,17 @@ trait InteractsWithDataTableExport
     public function dataTableExportStatus(DataTableBuilder $builder): ?array
     {
         return $this->dataTableExportJobs[$builder->key]['status'] ?? null;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function exportableDataTableColumnNames(DataTableBuilder $builder, ExportConfiguration $config): array
+    {
+        return array_values(array_filter(
+            array_map(static fn (Column $column): string => $column->name(), $builder->columns()),
+            static fn (string $name): bool => $config->isColumnExportable($name),
+        ));
     }
 
     protected function requireExportConfiguration(DataTableBuilder $builder, string $key): ExportConfiguration

@@ -5,6 +5,7 @@ namespace Datalogix\DataTable\Tests\Feature;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Http\DataTableDownloadController;
+use Datalogix\DataTable\Jobs\ExportDataTableJob;
 use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Tests\Fixtures\FlatNameExportablePostsTable;
@@ -322,6 +323,54 @@ class InteractsWithDataTableExportTest extends TestCase
      *
      * @return array{0: Testable, 1: string}
      */
+    public function test_downloading_an_export_still_running_leaves_the_job_alone(): void
+    {
+        [$test, $exportId] = $this->startAsyncExport();
+
+        $test->call('downloadDataTableExport', 'posts')
+            ->assertNoRedirect()
+            ->assertSet('dataTableExportJobs.posts.status', ['status' => 'processing']);
+
+        $this->assertSame(['status' => 'processing'], DataTableStatusStore::get('export', $exportId));
+        $this->assertTrue(DataTableStatusStore::update('export', $exportId, ['processed' => 1]));
+    }
+
+    public function test_an_export_without_any_exportable_column_is_refused(): void
+    {
+        Post::create(['title' => 'Hello', 'slug' => 'hello']);
+
+        Livewire::test(PostsTable::class)
+            ->call('exportDataTable', 'posts', 'csv', null, [])
+            ->assertHasErrors(['dataTableExportColumns' => 'Choose at least one column to export.'])
+            ->assertNoRedirect()
+            ->call('exportDataTable', 'posts', 'csv', null, ['secret', 42])
+            ->assertHasErrors(['dataTableExportColumns' => 'Choose at least one column to export.'])
+            ->assertNoRedirect();
+    }
+
+    public function test_a_tampered_column_order_that_is_not_column_names_is_ignored(): void
+    {
+        $test = Livewire::test(PostsTable::class)
+            ->call('prepareDataTableExport', 'posts', null, ['slug', 'title'])
+            ->set('dataTableExportColumnOrder', [['slug'], 'slug']);
+
+        $this->assertSame(['slug', 'title'], array_map(
+            fn ($column) => $column->name(),
+            $test->instance()->dataTableExportColumnsInOrder($test->instance()->posts()),
+        ));
+    }
+
+    public function test_a_differently_cased_table_key_is_tracked_under_the_table_own_key(): void
+    {
+        Bus::fake();
+        Post::create(['title' => 'First post']);
+
+        $test = Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'POSTS', 'csv');
+
+        $this->assertSame(['posts'], array_keys($test->get('dataTableExportJobs')));
+        Bus::assertDispatched(ExportDataTableJob::class, fn (ExportDataTableJob $job): bool => $job->dataTableKey === 'posts');
+    }
+
     protected function startAsyncExport(): array
     {
         Bus::fake();
