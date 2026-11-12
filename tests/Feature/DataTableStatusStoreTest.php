@@ -206,6 +206,29 @@ class DataTableStatusStoreTest extends TestCase
         $this->assertSame($claimed, DataTableStatusStore::claim('export', 'export-unclaim'));
     }
 
+    public function test_a_status_put_back_after_a_download_cut_short_keeps_its_owner_as_long_as_itself(): void
+    {
+        config(['datatable.export.job_status.ttl' => 100]);
+
+        DataTableStatusStore::start('export', 'export-unclaim-owner', queued: false);
+        DataTableStatusStore::finish('export', 'export-unclaim-owner', ['path' => 'x.csv']);
+
+        $this->travel(90)->seconds();
+
+        $claimed = DataTableStatusStore::claim('export', 'export-unclaim-owner');
+        DataTableStatusStore::unclaim('export', 'export-unclaim-owner', $claimed);
+
+        $this->travel(50)->seconds();
+
+        $this->assertSame($claimed, DataTableStatusStore::get('export', 'export-unclaim-owner'));
+        $this->assertTrue(DataTableStatusStore::isOwnedByCurrentOwner('export', 'export-unclaim-owner'));
+
+        $this->travel(60)->seconds();
+
+        $this->assertNull(DataTableStatusStore::get('export', 'export-unclaim-owner'));
+        $this->assertFalse(DataTableStatusStore::isOwnedByCurrentOwner('export', 'export-unclaim-owner'));
+    }
+
     public function test_a_write_that_cannot_get_the_lock_in_time_still_never_overwrites_a_cancel(): void
     {
         DataTableStatusStore::start('export', 'export-locked');

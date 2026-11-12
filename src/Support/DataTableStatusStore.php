@@ -281,6 +281,7 @@ class DataTableStatusStore
     public static function unclaim(string $type, string $id, array $status): void
     {
         static::put($type, $id, $status);
+        static::keepOwner($type, $id, now()->addSeconds(static::ttl($type)));
     }
 
     /**
