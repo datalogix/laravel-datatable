@@ -30,7 +30,7 @@ A Laravel 12/13 + Livewire ^4.4.8 package (`Datalogix\DataTable\`) for server-dr
 
 - `DataTableBuilder` is composed of `src/Concerns/InteractsWith*` traits (columns, filters, sort, export, import...). Its `key` is the method name (found via `debug_backtrace` in `resolveCallingFunction()`); `name` defaults to the key and can't contain a dot or be one of `RESERVED_NAMES`.
 - The browser calls back with that key. `Support/DataTableBuilderResolver` only invokes public, non-static methods without required parameters whose declared return type is a non-nullable `DataTableBuilder` — this is a security boundary, keep it.
-- `src/Livewire/Concerns/InteractsWithDataTable*` are the component-side traits: public Livewire actions (sort, search, page, runAction, export, import...) that resolve the builder by key and act on it.
+- `src/Livewire/Concerns/InteractsWithDataTable*` are the component-side traits: public Livewire actions (sort, search, page, runDataTableAction, export, import...) that resolve the builder by key and act on it.
 
 **State.** Each table's state (`sorts`, `page`, `perPage`, `search`, `filters`) lives in the component's `dataTableStates` array (`dataTableStates.<name>.<field>`; an unnamed table sits at the root). `DataTableState` is the immutable, normalized value read from it. `updatedDataTableStates()` in `InteractsWithDataTableState` routes every kind of Livewire update back through per-field sync methods. State is also bound to the query string and, by default (`persist_state`), the session (`Concerns/InteractsWithSessionPersistence`, key scoped by component and table).
 

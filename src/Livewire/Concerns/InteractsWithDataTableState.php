@@ -9,6 +9,7 @@ use Datalogix\DataTable\Filters\Filter;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
+use LogicException;
 
 trait InteractsWithDataTableState
 {
@@ -90,12 +91,12 @@ trait InteractsWithDataTableState
 
     /**
      * Puts sorts, page, per-page, search and filters back to what the builder declares. Explicit, like
-     * pageNamedDataTableBy()/sortNamedDataTableBy(): dataTableStates changing under an action method isn't
+     * pageDataTableTo()/sortDataTableBy(): dataTableStates changing under an action method isn't
      * reliably the same "update" updatedDataTableStates() reacts to, so each sync method is called directly.
      * The session is not touched here on purpose: resolveDataTableState() overwrites it with this cleared
      * state on its very next resolve, the same way any other change already flows into the session.
      */
-    public function resetNamedDataTableFilters(string $key): void
+    public function resetDataTableState(string $key): void
     {
         $builder = $this->resolveDataTableBuilder($key);
         $name = $builder->name;
@@ -125,6 +126,7 @@ trait InteractsWithDataTableState
     public function resolveDataTableState(DataTableBuilder $builder): DataTableState
     {
         $name = $builder->name;
+        $this->assertDataTableNamesDontMix($name);
         $state = (array) ($name ? data_get($this->dataTableStates, $name, []) : $this->dataTableStates);
 
         // An empty $state means this is the first time this table resolves in this browser tab: nothing
@@ -177,9 +179,10 @@ trait InteractsWithDataTableState
         }
 
         // Keys must exist before the first interaction: Livewire reports a newly added
-        // key as an update to its parent, which wire:target on the inputs never matches.
-        $state['search'] ??= '';
-        $state['filters'] ??= [];
+        // key as an update to its parent, which wire:target on the inputs never matches. A type the browser
+        // could have sent instead is dropped here, before the session keeps it.
+        $state['search'] = is_string($state['search'] ?? null) ? $state['search'] : '';
+        $state['filters'] = is_array($state['filters'] ?? null) ? $state['filters'] : [];
 
         // A page only means something for the rows it was taken from: a search or filters other than the ones
         // it was remembered with (a shared link over the session's state) start over from the first page.
@@ -292,5 +295,23 @@ trait InteractsWithDataTableState
     protected function dataTableSessionKey(DataTableBuilder $builder): string
     {
         return $this->dataTableStorageKey($builder).'.state';
+    }
+
+    protected function dataTableStatePath(?string $name, string $field): string
+    {
+        return $name ? "{$name}.{$field}" : $field;
+    }
+
+    /**
+     * A table without a name keeps its state, and its URL keys, at the root, where a named table's would be
+     * read as its own: the two can't share a component.
+     */
+    protected function assertDataTableNamesDontMix(?string $name): void
+    {
+        $resolved = $this->resolvedDataTableStateNames();
+
+        if ($resolved !== [] && ($resolved === [null]) !== ! $name) {
+            throw new LogicException('A component can hold either one data table without a name or named ones, not both.');
+        }
     }
 }

@@ -153,7 +153,7 @@ class InteractsWithDataTableSessionPersistenceTest extends TestCase
         $this->createPosts(40);
 
         Livewire::test(PostsTable::class)
-            ->call('pageNamedDataTableBy', 'posts', 2);
+            ->call('pageDataTableTo', 'posts', 2);
 
         $this->assertSame(2, session($this->dataTableSessionKey(PostsTable::class).'.page'));
     }
@@ -163,7 +163,7 @@ class InteractsWithDataTableSessionPersistenceTest extends TestCase
         $this->createPosts(40);
 
         Livewire::test(PostsTable::class)
-            ->call('pageNamedDataTableBy', 'posts', 9)
+            ->call('pageDataTableTo', 'posts', 9)
             ->assertSet('dataTableStates.posts.page', 3);
 
         $this->assertSame(3, session($this->dataTableSessionKey(PostsTable::class).'.page'));
@@ -174,7 +174,7 @@ class InteractsWithDataTableSessionPersistenceTest extends TestCase
         $this->createPosts(40);
 
         Livewire::test(PostsTable::class)
-            ->call('pageNamedDataTableBy', 'posts', 3);
+            ->call('pageDataTableTo', 'posts', 3);
 
         Livewire::test(PostsTableWithFilterableColumn::class)
             ->assertSet('dataTableStates.posts.page', 1);

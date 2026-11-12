@@ -30,10 +30,10 @@ class DataTableBulkActionOptionsTest extends TestCase
         $this->assertStringNotContainsString("'archive'", $html);
         $this->assertStringContainsString("'touch'", $html);
 
-        $test->call('runBulkAction', 'posts', 'archive', [$post->id])->assertForbidden();
+        $test->call('runDataTableBulkAction', 'posts', 'archive', [$post->id])->assertForbidden();
 
         Livewire::test(BulkOptionsPostsTable::class)
-            ->call('getBulkActionConfirmMessage', 'posts', 'archive', [$post->id])
+            ->call('resolveDataTableBulkConfirmMessage', 'posts', 'archive', [$post->id])
             ->assertForbidden();
     }
 
@@ -43,8 +43,8 @@ class DataTableBulkActionOptionsTest extends TestCase
 
         $html = html_entity_decode(Livewire::test(BulkOptionsPostsTable::class)->html(), ENT_QUOTES);
 
-        $this->assertStringContainsString("runBulkAction('posts', 'touch')), false)", $html);
-        $this->assertStringContainsString("runBulkAction('posts', 'delete')).then(() => resetSelection())", $html);
+        $this->assertStringContainsString("runDataTableBulkAction('posts', 'touch')), false)", $html);
+        $this->assertStringContainsString("runDataTableBulkAction('posts', 'delete')).then(() => resetSelection())", $html);
     }
 
     public function test_a_selection_limit_below_the_matching_rows_is_said_in_the_bulk_bar(): void

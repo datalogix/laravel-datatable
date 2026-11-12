@@ -11,7 +11,7 @@
 
     // Methods every table of the component shares, told apart by their first argument, the table key. A
     // wire:target on a method name alone would light up every table; with arguments it must match all of them.
-    $actions = ['sortNamedDataTableBy', 'pageNamedDataTableBy', 'resetNamedDataTableFilters', 'runAction', 'runBulkAction'];
+    $actions = ['sortDataTableBy', 'pageDataTableTo', 'resetDataTableState', 'runDataTableAction', 'runDataTableBulkAction'];
 @endphp
 @if ($loading)
     <div

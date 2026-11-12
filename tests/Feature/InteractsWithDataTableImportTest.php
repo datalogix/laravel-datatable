@@ -480,19 +480,18 @@ class InteractsWithDataTableImportTest extends TestCase
         $this->assertSame(0, Post::count());
     }
 
-    public function test_a_differently_cased_table_key_is_tracked_under_the_table_own_key(): void
+    public function test_a_differently_cased_table_key_is_refused(): void
     {
         Bus::fake();
 
-        $test = Livewire::test(PostsTable::class)
-            ->call('openDataTableImport', 'POSTS')
-            ->set('dataTableImportFile', File::createWithContent('posts.csv', "title\nOne\n"))
-            ->call('prepareDataTableImport', 'POSTS')
-            ->assertSet('dataTableImportTable', 'posts')
-            ->call('runDataTableImport', 'POSTS');
+        try {
+            Livewire::test(PostsTable::class)->call('openDataTableImport', 'POSTS');
+            $this->fail('A differently cased table key was accepted.');
+        } catch (LogicException $exception) {
+            $this->assertSame('Livewire data table [POSTS] is not defined on the component.', $exception->getMessage());
+        }
 
-        $this->assertSame(['posts'], array_keys($test->get('dataTableImportJobs')));
-        Bus::assertDispatchedSync(ImportDataTableJob::class, fn (ImportDataTableJob $job): bool => $job->dataTableKey === 'posts');
+        Bus::assertNotDispatched(ImportDataTableJob::class);
     }
 
     protected function startImport(): array

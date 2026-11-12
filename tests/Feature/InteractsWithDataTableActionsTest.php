@@ -15,7 +15,7 @@ class InteractsWithDataTableActionsTest extends TestCase
         $post = Post::create(['title' => 'First post', 'is_admin' => false]);
 
         Livewire::test(PostsActionsTable::class)
-            ->call('runAction', 'actionsTable', 'approve', $post->id);
+            ->call('runDataTableAction', 'actionsTable', 'approve', $post->id);
 
         $this->assertSame('approved', $post->refresh()->slug);
     }
@@ -28,7 +28,7 @@ class InteractsWithDataTableActionsTest extends TestCase
         $this->expectExceptionMessage('Data table action [missing] is not defined for table.');
 
         Livewire::test(PostsActionsTable::class)
-            ->call('runAction', 'actionsTable', 'missing', $post->id);
+            ->call('runDataTableAction', 'actionsTable', 'missing', $post->id);
     }
 
     public function test_running_an_action_with_a_key_that_is_not_a_plain_one_is_not_found(): void
@@ -37,7 +37,7 @@ class InteractsWithDataTableActionsTest extends TestCase
 
         foreach ([[$post->id], null, '', ['id' => $post->id]] as $recordKey) {
             Livewire::test(PostsActionsTable::class)
-                ->call('runAction', 'actionsTable', 'approve', $recordKey)
+                ->call('runDataTableAction', 'actionsTable', 'approve', $recordKey)
                 ->assertNotFound();
         }
 
@@ -47,7 +47,7 @@ class InteractsWithDataTableActionsTest extends TestCase
     public function test_running_an_action_against_a_record_that_does_not_exist_is_not_found(): void
     {
         Livewire::test(PostsActionsTable::class)
-            ->call('runAction', 'actionsTable', 'approve', 999)
+            ->call('runDataTableAction', 'actionsTable', 'approve', 999)
             ->assertNotFound();
     }
 
@@ -57,7 +57,7 @@ class InteractsWithDataTableActionsTest extends TestCase
         $post->forceFill(['is_admin' => true])->save();
 
         Livewire::test(PostsActionsTable::class)
-            ->call('runAction', 'actionsTable', 'approve', $post->id)
+            ->call('runDataTableAction', 'actionsTable', 'approve', $post->id)
             ->assertForbidden();
 
         $this->assertNull($post->refresh()->slug);
@@ -68,7 +68,7 @@ class InteractsWithDataTableActionsTest extends TestCase
         $post = Post::create(['title' => 'First post']);
 
         Livewire::test(PostsActionsTable::class)
-            ->call('runAction', 'actionsTable', 'forbidden', $post->id)
+            ->call('runDataTableAction', 'actionsTable', 'forbidden', $post->id)
             ->assertForbidden();
 
         $this->assertNull($post->refresh()->slug);

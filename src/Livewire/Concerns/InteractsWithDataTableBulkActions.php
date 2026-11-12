@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Livewire\Concerns;
 
+use Datalogix\DataTable\Actions\BulkAction;
 use Datalogix\DataTable\DataTableBuilder;
 use Illuminate\Support\Collection;
 use LogicException;
@@ -9,7 +10,7 @@ use LogicException;
 trait InteractsWithDataTableBulkActions
 {
     /**
-     * The selection the bulk bar sets (deferred) before calling runBulkAction()/getBulkActionConfirmMessage() without
+     * The selection the bulk bar sets (deferred) before calling runDataTableBulkAction()/resolveDataTableBulkConfirmMessage() without
      * it: the call is then left with the table and action names, the arguments a wire:target can match.
      *
      * @var array<int, int|string>
@@ -23,23 +24,13 @@ trait InteractsWithDataTableBulkActions
      * @param  bool|null  $allMatching  Every record the table lists with its current search, filters and sort, across all pages,
      *                                  instead of the selected keys (the "select all" of the bulk bar); null for $dataTableBulkAllMatching.
      */
-    public function runBulkAction(string $key, string $actionName, ?array $recordKeys = null, ?bool $allMatching = null): mixed
+    public function runDataTableBulkAction(string $key, string $actionName, ?array $recordKeys = null, ?bool $allMatching = null): mixed
     {
         $recordKeys ??= $this->dataTableBulkRecordKeys;
         $allMatching ??= $this->dataTableBulkAllMatching;
         $this->forgetDataTableBulkSelection();
 
-        $builder = $this->resolveDataTableBuilder($key);
-        $bulkAction = $builder->findBulkAction($actionName);
-
-        if (! $bulkAction) {
-            throw new LogicException("Data table bulk action [{$actionName}] is not defined for table.");
-        }
-
-        // Hidden from the bulk bar means not runnable either, like a row action.
-        if (! $bulkAction->isVisible()) {
-            abort(403);
-        }
+        [$builder, $bulkAction] = $this->resolveVisibleDataTableBulkAction($key, $actionName);
 
         $records = $this->resolveBulkActionRecords($builder, $recordKeys, $allMatching);
 
@@ -50,22 +41,13 @@ trait InteractsWithDataTableBulkActions
         return $bulkAction->invoke($this, $records);
     }
 
-    public function getBulkActionConfirmMessage(string $key, string $actionName, ?array $recordKeys = null, ?bool $allMatching = null): ?string
+    public function resolveDataTableBulkConfirmMessage(string $key, string $actionName, ?array $recordKeys = null, ?bool $allMatching = null): ?string
     {
         $recordKeys ??= $this->dataTableBulkRecordKeys;
         $allMatching ??= $this->dataTableBulkAllMatching;
         $this->forgetDataTableBulkSelection();
 
-        $builder = $this->resolveDataTableBuilder($key);
-        $bulkAction = $builder->findBulkAction($actionName);
-
-        if (! $bulkAction) {
-            throw new LogicException("Data table bulk action [{$actionName}] is not defined for table.");
-        }
-
-        if (! $bulkAction->isVisible()) {
-            abort(403);
-        }
+        [$builder, $bulkAction] = $this->resolveVisibleDataTableBulkAction($key, $actionName);
 
         if (! $bulkAction->needsRecordsToConfirm()) {
             if (! $allMatching && ! $builder->hasSelectedRecords($recordKeys)) {
@@ -82,6 +64,23 @@ trait InteractsWithDataTableBulkActions
         }
 
         return $bulkAction->getConfirmMessage($records);
+    }
+
+    /**
+     * @return array{DataTableBuilder, BulkAction}
+     */
+    protected function resolveVisibleDataTableBulkAction(string $key, string $actionName): array
+    {
+        $builder = $this->resolveDataTableBuilder($key);
+        $bulkAction = $builder->findBulkAction($actionName)
+            ?? throw new LogicException("Data table bulk action [{$actionName}] is not defined for table.");
+
+        // Hidden from the bulk bar means not runnable either, like a row action.
+        if (! $bulkAction->isVisible()) {
+            abort(403);
+        }
+
+        return [$builder, $bulkAction];
     }
 
     /**

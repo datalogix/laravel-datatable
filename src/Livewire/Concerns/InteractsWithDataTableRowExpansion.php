@@ -33,7 +33,7 @@ trait InteractsWithDataTableRowExpansion
         $open = in_array($recordKey, $open, true)
             ? array_values(array_diff($open, [$recordKey]))
             // Newest last, and a bounded list: the oldest one closes past the limit.
-            : array_slice([...$open, $recordKey], -self::MAX_EXPANDED_DATA_TABLE_ROWS);
+            : array_slice([...$open, $recordKey], -static::MAX_EXPANDED_DATA_TABLE_ROWS);
 
         $this->dataTableExpandedRows[$builder->key] = $open;
     }

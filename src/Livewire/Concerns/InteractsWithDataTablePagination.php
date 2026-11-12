@@ -47,18 +47,18 @@ trait InteractsWithDataTablePagination
     public function updatedPage(): void
     {
         foreach ($this->resolvedDataTableStateNames() as $name) {
-            data_set($this->dataTableStates, $name ? "{$name}.page" : 'page', $this->parsePageQuery($name) ?? 1);
+            data_set($this->dataTableStates, $this->dataTableStatePath($name, 'page'), $this->parsePageQuery($name) ?? 1);
         }
     }
 
     public function updatedPerPage(): void
     {
         foreach ($this->resolvedDataTableStateNames() as $name) {
-            data_set($this->dataTableStates, $name ? "{$name}.perPage" : 'perPage', $this->parsePerPageQuery($name));
+            data_set($this->dataTableStates, $this->dataTableStatePath($name, 'perPage'), $this->parsePerPageQuery($name));
         }
     }
 
-    public function pageNamedDataTableBy(string $key, mixed $page): void
+    public function pageDataTableTo(string $key, mixed $page): void
     {
         $builder = $this->resolveDataTableBuilder($key);
         $this->setNamedDataTablePage($builder->name, $page);
@@ -66,7 +66,7 @@ trait InteractsWithDataTablePagination
 
     protected function setNamedDataTablePage(?string $name, mixed $page): void
     {
-        data_set($this->dataTableStates, $name ? "{$name}.page" : 'page', max(1, (int) $page));
+        data_set($this->dataTableStates, $this->dataTableStatePath($name, 'page'), max(1, (int) $page));
 
         $this->syncPageFromState($name);
     }
@@ -78,11 +78,11 @@ trait InteractsWithDataTablePagination
 
     protected function syncPageFromState(?string $name = null): void
     {
-        $value = data_get($this->dataTableStates, $name ? "{$name}.page" : 'page', null);
+        $value = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'page'), null);
 
         // The first page is what no page in the URL means already.
         if (! is_numeric($value) || (int) $value <= 1) {
-            if (is_array($this->page)) {
+            if ($name && is_array($this->page)) {
                 data_forget($this->page, $name);
             } else {
                 $this->page = null;
@@ -108,10 +108,10 @@ trait InteractsWithDataTablePagination
 
     protected function syncPerPageFromState(?string $name = null): void
     {
-        $value = data_get($this->dataTableStates, $name ? "{$name}.perPage" : 'perPage', null);
+        $value = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'perPage'), null);
 
         if (! is_numeric($value) || (int) $value < 1) {
-            if (is_array($this->perPage)) {
+            if ($name && is_array($this->perPage)) {
                 data_forget($this->perPage, $name);
             } else {
                 $this->perPage = null;
@@ -120,7 +120,7 @@ trait InteractsWithDataTablePagination
             return;
         }
 
-        $perPage = max(1, (int) $value);
+        $perPage = (int) $value;
 
         if (! $name) {
             $this->perPage = $perPage;

@@ -48,7 +48,7 @@ class DataTableRowExpansionTest extends TestCase
         $this->assertSame(1, PostsTableWithExpandableRows::$built);
 
         // Any other request (here, a page change) renders it open again instead of closing it.
-        $test->call('pageNamedDataTableBy', 'posts', 1)->assertSee('Details of First');
+        $test->call('pageDataTableTo', 'posts', 1)->assertSee('Details of First');
     }
 
     public function test_toggling_an_open_row_closes_it(): void

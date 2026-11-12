@@ -69,11 +69,11 @@ class InteractsWithDataTableStateTest extends TestCase
 
         $test = Livewire::test(MultiplePostsTable::class)
             ->set('dataTableStates.first.perPage', 5)
-            ->call('sortNamedDataTableBy', 'firstTable', 'title')
+            ->call('sortDataTableBy', 'firstTable', 'title')
             ->set('dataTableStates.first.search', 'Post')
             ->set('dataTableStates.first.filters.slug', ['even']);
 
-        $test->call('pageNamedDataTableBy', 'firstTable', 2);
+        $test->call('pageDataTableTo', 'firstTable', 2);
 
         $test->assertSet('perPage', ['first' => 5]);
         $test->assertSet('sort', ['first' => 'title~asc']);
@@ -118,7 +118,7 @@ class InteractsWithDataTableStateTest extends TestCase
         $this->assertSame(2, substr_count($html, '$wire.$intercept('));
         $this->assertStringContainsString("action.params[0] !== 'firstTable'", $html);
         $this->assertStringContainsString("action.params[0] !== 'secondTable'", $html);
-        $this->assertStringContainsString('\\u0022runAction\\u0022,\\u0022runBulkAction\\u0022', $html);
+        $this->assertStringContainsString('\\u0022runDataTableAction\\u0022,\\u0022runDataTableBulkAction\\u0022', $html);
     }
 
     public function test_a_non_array_bulk_update_with_no_key_is_a_no_op(): void
@@ -150,8 +150,8 @@ class InteractsWithDataTableStateTest extends TestCase
         }
 
         $test = Livewire::test(MultiplePostsTable::class)
-            ->call('pageNamedDataTableBy', 'firstTable', 2)
-            ->call('pageNamedDataTableBy', 'secondTable', 3);
+            ->call('pageDataTableTo', 'firstTable', 2)
+            ->call('pageDataTableTo', 'secondTable', 3);
 
         $test->set('dataTableStates.first.filters.slug', ['a']);
 

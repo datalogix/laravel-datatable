@@ -20,7 +20,7 @@ trait InteractsWithDataTableSort
     public function updatedSort(): void
     {
         foreach ($this->resolvedDataTableStateNames() as $name) {
-            data_set($this->dataTableStates, $name ? "{$name}.sorts" : 'sorts', $this->parseSortQuery($name));
+            data_set($this->dataTableStates, $this->dataTableStatePath($name, 'sorts'), $this->parseSortQuery($name));
         }
     }
 
@@ -28,7 +28,7 @@ trait InteractsWithDataTableSort
      * A click sorts by $column alone (asc, then desc, then back to the table's default); with $multiple (a
      * shift-click) it is added after the sorts already there, or flipped in its place among them.
      */
-    public function sortNamedDataTableBy(string $key, string $column, bool $multiple = false): void
+    public function sortDataTableBy(string $key, string $column, bool $multiple = false): void
     {
         $builder = $this->resolveDataTableBuilder($key);
         $name = $builder->name;
@@ -39,7 +39,7 @@ trait InteractsWithDataTableSort
         }
 
         // What the table shows now, a sort restored from the session included: the URL only has what was clicked.
-        $current = $this->normalizeSorts((array) data_get($this->dataTableStates, $name ? "{$name}.sorts" : 'sorts', []));
+        $current = $this->normalizeSorts((array) data_get($this->dataTableStates, $this->dataTableStatePath($name, 'sorts'), []));
 
         if ($current === []) {
             $current = $this->parseSortQuery($name) ?: $builder->sorts();
@@ -60,14 +60,14 @@ trait InteractsWithDataTableSort
             $sorts = [$column => $current[$column] === 'asc' ? 'desc' : 'asc'];
         }
 
-        data_set($this->dataTableStates, $name ? "{$name}.sorts" : 'sorts', $sorts);
+        data_set($this->dataTableStates, $this->dataTableStatePath($name, 'sorts'), $sorts);
 
         $this->syncSortFromState($name);
     }
 
     protected function syncSortFromState(?string $name = null): void
     {
-        $sorts = $this->normalizeSorts((array) data_get($this->dataTableStates, $name ? "{$name}.sorts" : 'sorts', []));
+        $sorts = $this->normalizeSorts((array) data_get($this->dataTableStates, $this->dataTableStatePath($name, 'sorts'), []));
 
         if ($sorts === []) {
             if ($name && is_array($this->sort)) {
@@ -100,8 +100,8 @@ trait InteractsWithDataTableSort
     {
         $value = '';
 
-        if (is_array($this->sort) && $name) {
-            $value = data_get($this->sort, $name, '');
+        if ($name) {
+            $value = is_array($this->sort) ? data_get($this->sort, $name, '') : '';
         } elseif (is_string($this->sort)) {
             $value = $this->sort;
         }
@@ -152,7 +152,7 @@ trait InteractsWithDataTableSort
         foreach ($sorts as $column => $direction) {
             $column = trim((string) $column);
 
-            if ($column === '') {
+            if ($column === '' || ! is_string($direction)) {
                 continue;
             }
 

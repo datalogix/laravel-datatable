@@ -19,7 +19,7 @@ class DataTableActionAuthorizationTest extends TestCase
         $post = Post::create(['title' => 'Open']);
 
         Livewire::test(PostsAuthorizedActionsTable::class)
-            ->call('runAction', 'actionsTable', 'publish', $post->id)
+            ->call('runDataTableAction', 'actionsTable', 'publish', $post->id)
             ->assertOk();
 
         $this->assertSame('published', $post->fresh()->slug);
@@ -30,7 +30,7 @@ class DataTableActionAuthorizationTest extends TestCase
         $post = Post::create(['title' => 'Locked']);
 
         Livewire::test(PostsAuthorizedActionsTable::class)
-            ->call('runAction', 'actionsTable', 'publish', $post->id)
+            ->call('runDataTableAction', 'actionsTable', 'publish', $post->id)
             ->assertForbidden();
 
         $this->assertNull($post->fresh()->slug);
@@ -52,7 +52,7 @@ class DataTableActionAuthorizationTest extends TestCase
         $second = Post::create(['title' => 'Also open']);
 
         Livewire::test(PostsAuthorizedActionsTable::class)
-            ->call('runBulkAction', 'actionsTable', 'archive', [$first->id, $second->id])
+            ->call('runDataTableBulkAction', 'actionsTable', 'archive', [$first->id, $second->id])
             ->assertReturned(2);
     }
 
@@ -62,7 +62,7 @@ class DataTableActionAuthorizationTest extends TestCase
         $locked = Post::create(['title' => 'Locked']);
 
         Livewire::test(PostsAuthorizedActionsTable::class)
-            ->call('runBulkAction', 'actionsTable', 'archive', [$open->id, $locked->id])
+            ->call('runDataTableBulkAction', 'actionsTable', 'archive', [$open->id, $locked->id])
             ->assertForbidden();
 
         $this->assertSame(0, Post::where('slug', 'archived')->count());
@@ -73,7 +73,7 @@ class DataTableActionAuthorizationTest extends TestCase
         $locked = Post::create(['title' => 'Locked']);
 
         Livewire::test(PostsAuthorizedActionsTable::class)
-            ->call('getBulkActionConfirmMessage', 'actionsTable', 'archive', [$locked->id])
+            ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'archive', [$locked->id])
             ->assertForbidden();
     }
 
@@ -96,7 +96,7 @@ class DataTableActionAuthorizationTest extends TestCase
         $posts = collect(['A', 'B', 'C'])->map(fn ($title) => Post::create(['title' => $title]));
 
         Livewire::test(PostsAuthorizedActionsTable::class)
-            ->call('runBulkAction', 'actionsTable', 'archive', $posts->pluck('id')->all())
+            ->call('runDataTableBulkAction', 'actionsTable', 'archive', $posts->pluck('id')->all())
             ->assertStatus(422);
 
         $this->assertSame(0, Post::where('slug', 'archived')->count());
@@ -108,7 +108,7 @@ class DataTableActionAuthorizationTest extends TestCase
         $second = Post::create(['title' => 'B']);
 
         Livewire::test(PostsAuthorizedActionsTable::class)
-            ->call('runBulkAction', 'actionsTable', 'archive', [$first->id, $first->id, (string) $second->id, ['nested'], null, ''])
+            ->call('runDataTableBulkAction', 'actionsTable', 'archive', [$first->id, $first->id, (string) $second->id, ['nested'], null, ''])
             ->assertReturned(2);
     }
 }

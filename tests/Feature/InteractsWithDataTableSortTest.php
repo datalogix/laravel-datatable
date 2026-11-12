@@ -14,16 +14,16 @@ class InteractsWithDataTableSortTest extends TestCase
     public function test_sorting_by_a_new_column_defaults_to_ascending_and_is_namespaced_by_the_derived_table_name(): void
     {
         Livewire::test(PostsTable::class)
-            ->call('sortNamedDataTableBy', 'posts', 'title')
+            ->call('sortDataTableBy', 'posts', 'title')
             ->assertSet('sort', ['posts' => 'title~asc']);
     }
 
     public function test_clicking_the_same_column_again_toggles_to_descending(): void
     {
         $test = Livewire::test(PostsTable::class)
-            ->call('sortNamedDataTableBy', 'posts', 'title');
+            ->call('sortDataTableBy', 'posts', 'title');
 
-        $test->call('sortNamedDataTableBy', 'posts', 'title');
+        $test->call('sortDataTableBy', 'posts', 'title');
 
         $test->assertSet('sort', ['posts' => 'title~desc']);
     }
@@ -31,10 +31,10 @@ class InteractsWithDataTableSortTest extends TestCase
     public function test_clicking_the_same_column_a_third_time_removes_the_sort_entirely(): void
     {
         $test = Livewire::test(PostsTable::class)
-            ->call('sortNamedDataTableBy', 'posts', 'title');
+            ->call('sortDataTableBy', 'posts', 'title');
 
-        $test->call('sortNamedDataTableBy', 'posts', 'title');
-        $test->call('sortNamedDataTableBy', 'posts', 'title');
+        $test->call('sortDataTableBy', 'posts', 'title');
+        $test->call('sortDataTableBy', 'posts', 'title');
 
         $test->assertSet('sort', []);
     }
@@ -42,9 +42,9 @@ class InteractsWithDataTableSortTest extends TestCase
     public function test_clicking_a_different_column_sorts_by_it_alone(): void
     {
         $test = Livewire::test(MultiplePostsTable::class)
-            ->call('sortNamedDataTableBy', 'firstTable', 'title');
+            ->call('sortDataTableBy', 'firstTable', 'title');
 
-        $test->call('sortNamedDataTableBy', 'firstTable', 'slug');
+        $test->call('sortDataTableBy', 'firstTable', 'slug');
 
         $test->assertSet('sort', ['first' => 'slug~asc']);
     }
@@ -52,9 +52,9 @@ class InteractsWithDataTableSortTest extends TestCase
     public function test_shift_clicking_a_different_column_adds_it_after_the_previous_one(): void
     {
         $test = Livewire::test(MultiplePostsTable::class)
-            ->call('sortNamedDataTableBy', 'firstTable', 'title');
+            ->call('sortDataTableBy', 'firstTable', 'title');
 
-        $test->call('sortNamedDataTableBy', 'firstTable', 'slug', true);
+        $test->call('sortDataTableBy', 'firstTable', 'slug', true);
 
         $test->assertSet('sort', ['first' => 'title~asc,slug~asc']);
     }
@@ -62,31 +62,31 @@ class InteractsWithDataTableSortTest extends TestCase
     public function test_shift_clicking_a_sorted_column_flips_it_in_its_place_and_then_takes_it_off(): void
     {
         $test = Livewire::test(MultiplePostsTable::class)
-            ->call('sortNamedDataTableBy', 'firstTable', 'title')
-            ->call('sortNamedDataTableBy', 'firstTable', 'slug', true);
+            ->call('sortDataTableBy', 'firstTable', 'title')
+            ->call('sortDataTableBy', 'firstTable', 'slug', true);
 
-        $test->call('sortNamedDataTableBy', 'firstTable', 'title', true)
+        $test->call('sortDataTableBy', 'firstTable', 'title', true)
             ->assertSet('sort', ['first' => 'title~desc,slug~asc']);
 
-        $test->call('sortNamedDataTableBy', 'firstTable', 'title', true)
+        $test->call('sortDataTableBy', 'firstTable', 'title', true)
             ->assertSet('sort', ['first' => 'slug~asc']);
     }
 
     public function test_clicking_a_column_of_a_multiple_sort_keeps_only_that_column_flipped(): void
     {
         Livewire::test(MultiplePostsTable::class)
-            ->call('sortNamedDataTableBy', 'firstTable', 'title')
-            ->call('sortNamedDataTableBy', 'firstTable', 'slug', true)
-            ->call('sortNamedDataTableBy', 'firstTable', 'title')
+            ->call('sortDataTableBy', 'firstTable', 'title')
+            ->call('sortDataTableBy', 'firstTable', 'slug', true)
+            ->call('sortDataTableBy', 'firstTable', 'title')
             ->assertSet('sort', ['first' => 'title~desc']);
     }
 
     public function test_sorting_one_named_table_does_not_disturb_the_other(): void
     {
         $test = Livewire::test(MultiplePostsTable::class)
-            ->call('sortNamedDataTableBy', 'firstTable', 'title');
+            ->call('sortDataTableBy', 'firstTable', 'title');
 
-        $test->call('sortNamedDataTableBy', 'secondTable', 'slug');
+        $test->call('sortDataTableBy', 'secondTable', 'slug');
 
         $test->assertSet('sort', ['first' => 'title~asc', 'second' => 'slug~asc']);
     }
@@ -104,7 +104,7 @@ class InteractsWithDataTableSortTest extends TestCase
         $test = Livewire::withQueryParams(['sort' => ['first' => 'title:desc']])
             ->test(MultiplePostsTable::class);
 
-        $test->call('sortNamedDataTableBy', 'secondTable', 'title');
+        $test->call('sortDataTableBy', 'secondTable', 'title');
 
         $test->assertSet('sort', ['first' => 'title:desc', 'second' => 'title~asc']);
     }
@@ -114,14 +114,14 @@ class InteractsWithDataTableSortTest extends TestCase
         // Only an explicitly empty name (never an auto-derived one) reaches the
         // bare/flat write and clear branches of the sort syncing logic.
         $test = Livewire::test(FlatNamePostsTable::class)
-            ->call('sortNamedDataTableBy', 'flatTable', 'title');
+            ->call('sortDataTableBy', 'flatTable', 'title');
 
         $test->assertSet('sort', 'title~asc');
 
-        $test->call('sortNamedDataTableBy', 'flatTable', 'title');
+        $test->call('sortDataTableBy', 'flatTable', 'title');
         $test->assertSet('sort', 'title~desc');
 
-        $test->call('sortNamedDataTableBy', 'flatTable', 'title');
+        $test->call('sortDataTableBy', 'flatTable', 'title');
         $test->assertSet('sort', null);
     }
 
@@ -130,7 +130,7 @@ class InteractsWithDataTableSortTest extends TestCase
         $test = Livewire::test(FlatNamePostsTable::class)
             ->set('sort', 'title.desc,,slug,~asc');
 
-        $test->call('sortNamedDataTableBy', 'flatTable', 'slug', true);
+        $test->call('sortDataTableBy', 'flatTable', 'slug', true);
 
         // "title.desc" -> title desc (dot separator); the empty segment is
         // skipped; "slug" (no separator) already defaulted to asc, so the
@@ -144,7 +144,7 @@ class InteractsWithDataTableSortTest extends TestCase
         $test = Livewire::test(FlatNamePostsTable::class)
             ->set('sort', 'author.name,users.email.desc,users.name:ASC,notes.title.descending');
 
-        $test->call('sortNamedDataTableBy', 'flatTable', 'title', true);
+        $test->call('sortDataTableBy', 'flatTable', 'title', true);
 
         // "author.name" used to become column "author" + direction "name". A dot or colon only splits
         // off a real direction; "descending" isn't one, so "notes.title.descending" is a column too.
@@ -154,7 +154,7 @@ class InteractsWithDataTableSortTest extends TestCase
     public function test_sorting_by_an_empty_column_name_normalizes_away_to_nothing(): void
     {
         Livewire::test(FlatNamePostsTable::class)
-            ->call('sortNamedDataTableBy', 'flatTable', '')
+            ->call('sortDataTableBy', 'flatTable', '')
             ->assertSet('sort', null);
     }
 
@@ -164,7 +164,7 @@ class InteractsWithDataTableSortTest extends TestCase
         $directions = [];
 
         foreach (range(1, 4) as $click) {
-            $test->call('sortNamedDataTableBy', 'posts', 'title');
+            $test->call('sortDataTableBy', 'posts', 'title');
             $directions[] = $test->get('dataTableStates.posts.sorts');
         }
 
@@ -179,10 +179,10 @@ class InteractsWithDataTableSortTest extends TestCase
     public function test_taking_off_a_sort_other_than_the_default_goes_back_to_the_default(): void
     {
         Livewire::test(PostsTableWithDefaultSort::class)
-            ->call('sortNamedDataTableBy', 'posts', 'slug')
+            ->call('sortDataTableBy', 'posts', 'slug')
             ->assertSet('dataTableStates.posts.sorts', ['slug' => 'asc'])
-            ->call('sortNamedDataTableBy', 'posts', 'slug')
-            ->call('sortNamedDataTableBy', 'posts', 'slug')
+            ->call('sortDataTableBy', 'posts', 'slug')
+            ->call('sortDataTableBy', 'posts', 'slug')
             ->assertSet('dataTableStates.posts.sorts', ['title' => 'desc']);
     }
 
@@ -192,7 +192,7 @@ class InteractsWithDataTableSortTest extends TestCase
 
         Livewire::test(PostsTableWithDefaultSort::class)
             ->assertSet('dataTableStates.posts.sorts', ['slug' => 'desc'])
-            ->call('sortNamedDataTableBy', 'posts', 'title', true)
+            ->call('sortDataTableBy', 'posts', 'title', true)
             ->assertSet('dataTableStates.posts.sorts', ['slug' => 'desc', 'title' => 'asc']);
     }
 
@@ -207,8 +207,8 @@ class InteractsWithDataTableSortTest extends TestCase
     public function test_a_click_on_a_column_that_is_not_sortable_changes_nothing(): void
     {
         Livewire::test(PostsTable::class)
-            ->call('sortNamedDataTableBy', 'posts', 'title')
-            ->call('sortNamedDataTableBy', 'posts', 'slug')
+            ->call('sortDataTableBy', 'posts', 'title')
+            ->call('sortDataTableBy', 'posts', 'slug')
             ->assertSet('dataTableStates.posts.sorts', ['title' => 'asc'])
             ->assertSet('sort', ['posts' => 'title~asc']);
     }
@@ -216,7 +216,7 @@ class InteractsWithDataTableSortTest extends TestCase
     public function test_going_back_to_a_url_without_the_sort_puts_the_default_back(): void
     {
         Livewire::test(PostsTable::class)
-            ->call('sortNamedDataTableBy', 'posts', 'title')
+            ->call('sortDataTableBy', 'posts', 'title')
             // What Livewire does on Back: the URL-bound property gets the value the earlier URL had.
             ->set('sort', null)
             ->assertSet('dataTableStates.posts.sorts', [])

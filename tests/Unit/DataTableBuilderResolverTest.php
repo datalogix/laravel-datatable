@@ -7,6 +7,7 @@ use Datalogix\DataTable\Support\DataTableBuilderResolver;
 use Datalogix\DataTable\Tests\Fixtures\ComputedPostsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Contracts\Container\BindingResolutionException;
 use Livewire\Livewire;
 use LogicException;
 
@@ -78,6 +79,29 @@ class DataTableBuilderResolverTest extends TestCase
         DataTableBuilderResolver::resolve(new PostsTable, 'missing');
     }
 
+    public function test_a_key_spelled_in_another_case_than_the_method_is_refused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Livewire data table [POSTS] is not defined on the component.');
+
+        DataTableBuilderResolver::resolve(new PostsTable, 'POSTS');
+    }
+
+    public function test_a_key_spelled_in_another_case_than_a_computed_method_is_refused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Livewire data table [POSTS] is not defined on the component.');
+
+        DataTableBuilderResolver::resolve(new ComputedPostsTable, 'POSTS');
+    }
+
+    public function test_the_browser_cant_call_a_method_taking_a_builder(): void
+    {
+        $this->expectException(BindingResolutionException::class);
+
+        Livewire::test(PostsTable::class)->call('resolveDataTableState');
+    }
+
     public function test_it_throws_when_the_method_exists_but_does_not_return_a_data_table_builder(): void
     {
         $this->expectException(LogicException::class);
@@ -134,7 +158,7 @@ class DataTableBuilderResolverTest extends TestCase
         ComputedPostsTable::$builds = 0;
 
         // The action resolves the table, then the render reads it again: both get the same computed builder.
-        $test->call('sortNamedDataTableBy', 'posts', 'title');
+        $test->call('sortDataTableBy', 'posts', 'title');
 
         $this->assertSame(1, ComputedPostsTable::$builds);
     }

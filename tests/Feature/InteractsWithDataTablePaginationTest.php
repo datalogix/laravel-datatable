@@ -18,7 +18,7 @@ class InteractsWithDataTablePaginationTest extends TestCase
         $test = Livewire::test(PostsTable::class)
             ->set('dataTableStates.posts.perPage', 5);
 
-        $test->call('pageNamedDataTableBy', 'posts', 3);
+        $test->call('pageDataTableTo', 'posts', 3);
 
         $test->assertSet('page', ['posts' => 3]);
         $test->assertSet('perPage', ['posts' => 5]);
@@ -29,7 +29,7 @@ class InteractsWithDataTablePaginationTest extends TestCase
         $this->createPosts(6);
 
         Livewire::test(MultiplePostsTable::class)
-            ->call('pageNamedDataTableBy', 'firstTable', 2)
+            ->call('pageDataTableTo', 'firstTable', 2)
             ->assertSet('page', ['first' => 2]);
     }
 
@@ -38,9 +38,9 @@ class InteractsWithDataTablePaginationTest extends TestCase
         $this->createPosts(20);
 
         $test = Livewire::test(MultiplePostsTable::class)
-            ->call('pageNamedDataTableBy', 'firstTable', 2);
+            ->call('pageDataTableTo', 'firstTable', 2);
 
-        $test->call('pageNamedDataTableBy', 'secondTable', 4);
+        $test->call('pageDataTableTo', 'secondTable', 4);
 
         $test->assertSet('page', ['first' => 2, 'second' => 4]);
     }
@@ -48,7 +48,7 @@ class InteractsWithDataTablePaginationTest extends TestCase
     public function test_paging_to_a_value_below_one_is_clamped_to_one(): void
     {
         Livewire::test(PostsTable::class)
-            ->call('pageNamedDataTableBy', 'posts', -5)
+            ->call('pageDataTableTo', 'posts', -5)
             ->assertSet('dataTableStates.posts.page', 1)
             ->assertSet('page', null);
     }
@@ -160,7 +160,7 @@ class InteractsWithDataTablePaginationTest extends TestCase
         $test = Livewire::test(FlatNamePostsTable::class)
             ->set('dataTableStates.perPage', 5);
 
-        $test->call('pageNamedDataTableBy', 'flatTable', 3);
+        $test->call('pageDataTableTo', 'flatTable', 3);
 
         $test->assertSet('page', 3);
         $test->assertSet('perPage', 5);
@@ -210,7 +210,7 @@ class InteractsWithDataTablePaginationTest extends TestCase
         $this->createPosts(40);
 
         Livewire::test(PostsTable::class)
-            ->call('pageNamedDataTableBy', 'posts', 2)
+            ->call('pageDataTableTo', 'posts', 2)
             ->set('dataTableStates.posts.perPage', 30)
             // What Livewire does on Back: the URL-bound properties get the values the earlier URL had.
             ->set('perPage', null)

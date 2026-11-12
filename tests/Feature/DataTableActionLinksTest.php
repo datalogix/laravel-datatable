@@ -77,8 +77,8 @@ class DataTableActionLinksTest extends TestCase
 
         $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
 
-        $this->assertStringContainsString("askConfirm('This action can\\u0027t be undone.', () => \$wire.runAction('posts', 'delete', 1), true)", $html);
-        $this->assertStringContainsString("askConfirm('Archive?', () => \$wire.runAction('posts', 'archive', 1), false)", $html);
+        $this->assertStringContainsString("askConfirm('This action can\\u0027t be undone.', () => \$wire.runDataTableAction('posts', 'delete', 1), true)", $html);
+        $this->assertStringContainsString("askConfirm('Archive?', () => \$wire.runDataTableAction('posts', 'archive', 1), false)", $html);
     }
 
     public function test_an_action_with_nothing_to_do_is_left_out(): void

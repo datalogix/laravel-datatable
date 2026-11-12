@@ -15,7 +15,7 @@ class DataTableSortPriorityTest extends TestCase
     {
         $html = html_entity_decode(Livewire::test(PostsTableWithDefaultSort::class)->html(), ENT_QUOTES);
 
-        $this->assertStringContainsString("sortableAction=\"sortNamedDataTableBy('posts', 'slug', \$event.shiftKey)\"", $html);
+        $this->assertStringContainsString("sortableAction=\"sortDataTableBy('posts', 'slug', \$event.shiftKey)\"", $html);
     }
 
     public function test_with_one_sort_no_header_shows_a_priority(): void
@@ -26,7 +26,7 @@ class DataTableSortPriorityTest extends TestCase
     public function test_with_several_sorts_each_sorted_header_shows_its_place(): void
     {
         $html = Livewire::test(PostsTableWithDefaultSort::class)
-            ->call('sortNamedDataTableBy', 'posts', 'slug', true)
+            ->call('sortDataTableBy', 'posts', 'slug', true)
             ->html();
 
         $this->assertMatchesRegularExpression('/name="title"[^>]*container:suffix="1"/', $html);

@@ -51,7 +51,7 @@
                 :aria-hidden="$onFirstPage"
                 :disabled="$onFirstPage"
                 rel="prev"
-                action="pageNamedDataTableBy({{ Js::from($builder->key) }}, {{ Js::from($currentPage - 1) }})"
+                action="pageDataTableTo({{ Js::from($builder->key) }}, {{ Js::from($currentPage - 1) }})"
                 icon="chevron-left"
                 tooltip="Previous page"
             />
@@ -60,7 +60,7 @@
                 :aria-hidden="! $hasMorePages"
                 :disabled="! $hasMorePages"
                 rel="next"
-                action="pageNamedDataTableBy({{ Js::from($builder->key) }}, {{ Js::from($currentPage + 1) }})"
+                action="pageDataTableTo({{ Js::from($builder->key) }}, {{ Js::from($currentPage + 1) }})"
                 icon="chevron-right"
                 tooltip="Next page"
             />

@@ -141,7 +141,7 @@ class ColumnTest extends TestCase
         $column = TextColumn::make('slug')->sortable();
         $builder = DataTableBuilder::make(name: 'posts', key: 'posts');
 
-        $expected = 'sortNamedDataTableBy('.Js::from('posts').', '.Js::from('slug').', $event.shiftKey)';
+        $expected = 'sortDataTableBy('.Js::from('posts').', '.Js::from('slug').', $event.shiftKey)';
 
         $this->assertSame($expected, $column->sortAction($builder));
     }

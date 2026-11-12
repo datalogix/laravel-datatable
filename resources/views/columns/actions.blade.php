@@ -26,9 +26,9 @@
         $confirmMessage = $action->getConfirmMessage($row);
         $href = $actionRoutes[$action->name()];
         $isDanger = $action->isDanger();
-        $runCall = 'runAction('.Js::from($builder->key).', '.Js::from($action->name()).', '.Js::from($recordKey).')';
+        $runCall = 'runDataTableAction('.Js::from($builder->key).', '.Js::from($action->name()).', '.Js::from($recordKey).')';
 
-        // The click reaches $wire.runAction() through Alpine (directly, or from inside askConfirm's callback),
+        // The click reaches $wire.runDataTableAction() through Alpine (directly, or from inside askConfirm's callback),
         // never through a wire:click attribute tk:button's `loading` could infer a wire:target from on its own.
         // Without one, wire:loading fires for ANY request the component makes, lighting up every row's button.
         $wireTarget = ['wire:target' => $runCall];

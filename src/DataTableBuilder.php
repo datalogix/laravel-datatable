@@ -53,6 +53,8 @@ class DataTableBuilder implements Htmlable, Stringable
 
     public readonly string $name;
 
+    // Private on purpose: Livewire lets the browser call any public component method and builds its
+    // class-typed arguments from the container, so resolveDataTableState() & co. must never get one that way.
     private function __construct(?string $name = null, ?string $key = null)
     {
         $function = $this->resolveCallingFunction();

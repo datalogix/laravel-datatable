@@ -18,7 +18,7 @@ class InteractsWithDataTableTest extends TestCase
         $this->expectExceptionMessage('Livewire data table [missing] is not defined on the component.');
 
         Livewire::test(PostsTable::class)
-            ->call('runAction', 'missing', 'approve', $post->id);
+            ->call('runDataTableAction', 'missing', 'approve', $post->id);
     }
 
     public function test_resolving_a_method_that_does_not_return_a_builder_throws_a_logic_exception(): void
@@ -27,6 +27,6 @@ class InteractsWithDataTableTest extends TestCase
         $this->expectExceptionMessage('Livewire data table [render] must be a public method without required parameters declaring a DataTableBuilder return type.');
 
         Livewire::test(PostsTable::class)
-            ->call('runAction', 'render', 'approve', 1);
+            ->call('runDataTableAction', 'render', 'approve', 1);
     }
 }

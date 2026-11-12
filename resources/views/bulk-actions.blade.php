@@ -53,15 +53,15 @@
                     // names: what lets wire:target below match this button's call alone.
                     $bulkArguments = Js::from($builder->key).', '.Js::from($bulkAction->name());
                     $bulkSelection = "\$wire.\$set('dataTableBulkRecordKeys', selectedIds, false), \$wire.\$set('dataTableBulkAllMatching', allMatching, false), ";
-                    $runBulkAction = "({$bulkSelection}\$wire.runBulkAction({$bulkArguments}))".($bulkAction->keepsSelection() ? '' : '.then(() => resetSelection())');
+                    $bulkRunCall = "({$bulkSelection}\$wire.runDataTableBulkAction({$bulkArguments}))".($bulkAction->keepsSelection() ? '' : '.then(() => resetSelection())');
                     $isDanger = Js::from($bulkAction->isDanger());
 
                     // Only a confirm()/authorize() closure needs the server to look at the selection first: a fixed
                     // message (or none) is known right here, so asking the server for it would be a wasted request.
                     $bulkClick = $bulkAction->needsRecordsToConfirm()
-                        ? "({$bulkSelection}\$wire.getBulkActionConfirmMessage({$bulkArguments})).then((message) => askConfirm(message, () => {$runBulkAction}, {$isDanger}))"
-                        : 'askConfirm('.Js::from($bulkAction->getConfirmMessage(collect())).", () => {$runBulkAction}, {$isDanger})";
-                    $bulkTarget = "runBulkAction({$bulkArguments})".($bulkAction->needsRecordsToConfirm() ? ", getBulkActionConfirmMessage({$bulkArguments})" : '');
+                        ? "({$bulkSelection}\$wire.resolveDataTableBulkConfirmMessage({$bulkArguments})).then((message) => askConfirm(message, () => {$bulkRunCall}, {$isDanger}))"
+                        : 'askConfirm('.Js::from($bulkAction->getConfirmMessage(collect())).", () => {$bulkRunCall}, {$isDanger})";
+                    $bulkTarget = "runDataTableBulkAction({$bulkArguments})".($bulkAction->needsRecordsToConfirm() ? ", resolveDataTableBulkConfirmMessage({$bulkArguments})" : '');
                 @endphp
                 <tk:button
                     :attributes="$bulkAction->attributesBag()"

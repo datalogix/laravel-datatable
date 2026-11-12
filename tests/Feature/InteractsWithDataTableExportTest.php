@@ -360,15 +360,19 @@ class InteractsWithDataTableExportTest extends TestCase
         ));
     }
 
-    public function test_a_differently_cased_table_key_is_tracked_under_the_table_own_key(): void
+    public function test_a_differently_cased_table_key_is_refused(): void
     {
         Bus::fake();
         Post::create(['title' => 'First post']);
 
-        $test = Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'POSTS', 'csv');
+        try {
+            Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'POSTS', 'csv');
+            $this->fail('A differently cased table key was accepted.');
+        } catch (LogicException $exception) {
+            $this->assertSame('Livewire data table [POSTS] is not defined on the component.', $exception->getMessage());
+        }
 
-        $this->assertSame(['posts'], array_keys($test->get('dataTableExportJobs')));
-        Bus::assertDispatched(ExportDataTableJob::class, fn (ExportDataTableJob $job): bool => $job->dataTableKey === 'posts');
+        Bus::assertNotDispatched(ExportDataTableJob::class);
     }
 
     protected function startAsyncExport(): array

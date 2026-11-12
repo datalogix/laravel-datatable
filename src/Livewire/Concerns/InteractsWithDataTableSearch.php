@@ -21,16 +21,16 @@ trait InteractsWithDataTableSearch
     public function updatedSearch(): void
     {
         foreach ($this->resolvedDataTableStateNames() as $name) {
-            data_set($this->dataTableStates, $name ? "{$name}.search" : 'search', $this->parseSearchQuery($name) ?? '');
+            data_set($this->dataTableStates, $this->dataTableStatePath($name, 'search'), $this->parseSearchQuery($name) ?? '');
         }
     }
 
     protected function syncSearchFromState(?string $name = null): void
     {
-        $value = data_get($this->dataTableStates, $name ? "{$name}.search" : 'search', null);
+        $value = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'search'), null);
 
-        if ($value === null || $value === '') {
-            if (is_array($this->search)) {
+        if (! is_string($value) || $value === '') {
+            if ($name && is_array($this->search)) {
                 data_forget($this->search, $name);
             } else {
                 $this->search = null;

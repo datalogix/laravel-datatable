@@ -20,6 +20,11 @@ class DataTableBuilderResolver
             throw new LogicException("Livewire data table [{$key}] is not defined on the component.");
         }
 
+        // PHP finds a method whatever its case, but a #[Computed] one is read as a property, which isn't.
+        if ($method->getName() !== $key) {
+            throw new LogicException("Livewire data table [{$key}] is not defined on the component.");
+        }
+
         // $key comes from the browser, and the method runs before its result can be checked: without this,
         // any public method could be run through it, lifecycle hooks like mount() that Livewire itself
         // never lets the browser call included.

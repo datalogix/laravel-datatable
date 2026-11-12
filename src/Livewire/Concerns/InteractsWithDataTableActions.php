@@ -6,7 +6,7 @@ use LogicException;
 
 trait InteractsWithDataTableActions
 {
-    public function runAction(string $key, string $actionName, mixed $recordKey): mixed
+    public function runDataTableAction(string $key, string $actionName, mixed $recordKey): mixed
     {
         $builder = $this->resolveDataTableBuilder($key);
         $action = $builder->findAction($actionName);

@@ -22,16 +22,16 @@ trait InteractsWithDataTableFilters
     public function updatedFilters(): void
     {
         foreach ($this->resolvedDataTableStateNames() as $name) {
-            data_set($this->dataTableStates, $name ? "{$name}.filters" : 'filters', $this->parseFiltersQuery($name) ?? []);
+            data_set($this->dataTableStates, $this->dataTableStatePath($name, 'filters'), $this->parseFiltersQuery($name) ?? []);
         }
     }
 
     protected function syncFiltersFromState(?string $name = null): void
     {
-        $state = data_get($this->dataTableStates, $name ? "{$name}.filters" : 'filters', null);
+        $state = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'filters'), null);
 
         // A cleared filter ('', [] or a range with empty ends) stays in the state, but has nothing to say in the URL...
-        $value = is_array($state) ? $this->withoutBlankDataTableFilters($state) : $state;
+        $value = is_array($state) ? $this->withoutBlankDataTableFilters($state) : null;
 
         // ...unless it has a default, which a reload or a shared link would otherwise bring back.
         foreach (is_array($state) ? $this->dataTableFilterDefaults[$name ?: ''] ?? [] : [] as $filter) {

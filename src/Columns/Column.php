@@ -387,7 +387,7 @@ abstract class Column
     {
         return $this->isSortable()
             // Shift-click adds the column to the sorts instead of sorting by it alone.
-            ? 'sortNamedDataTableBy('.Js::from($builder->key).', '.Js::from($this->sortColumn()).', $event.shiftKey)'
+            ? 'sortDataTableBy('.Js::from($builder->key).', '.Js::from($this->sortColumn()).', $event.shiftKey)'
             : null;
     }
 

@@ -31,7 +31,7 @@ class DataTableClearFiltersTest extends TestCase
         Livewire::test(PostsTableWithFilterableColumn::class)
             ->set('dataTableStates.posts.filters.slug', 'hello')
             ->assertSeeHtml('tooltip="Clear filters"')
-            ->assertSeeHtml('wire:click="resetNamedDataTableFilters('.Js::from('posts').')"');
+            ->assertSeeHtml('wire:click="resetDataTableState('.Js::from('posts').')"');
     }
 
     public function test_clear_filters_does_not_depend_on_the_settings_menu_being_present(): void
@@ -48,9 +48,9 @@ class DataTableClearFiltersTest extends TestCase
     {
         Livewire::test(PostsTableWithFilterableColumn::class)
             ->set('dataTableStates.posts.filters.slug', 'hello')
-            ->call('pageNamedDataTableBy', 'posts', 2)
+            ->call('pageDataTableTo', 'posts', 2)
             ->set('dataTableStates.posts.perPage', 30)
-            ->call('resetNamedDataTableFilters', 'posts')
+            ->call('resetDataTableState', 'posts')
             ->assertSet('dataTableStates.posts.filters', [])
             ->assertSet('dataTableStates.posts.page', 1)
             ->assertSet('dataTableStates.posts.perPage', 15)
@@ -68,9 +68,9 @@ class DataTableClearFiltersTest extends TestCase
         $test = Livewire::test(PostsTableWithFilterableColumn::class)
             ->assertSet('dataTableStates.posts.filters', ['slug' => 'from-session']);
 
-        $test->call('resetNamedDataTableFilters', 'posts');
+        $test->call('resetDataTableState', 'posts');
 
-        // A render right after resetNamedDataTableFilters() is what writes the cleared state to the
+        // A render right after resetDataTableState() is what writes the cleared state to the
         // session (resolveDataTableState() runs on every render); Livewire::test triggers one per call.
         $this->assertSame([], session($this->dataTableSessionKey(PostsTableWithFilterableColumn::class).'.filters'));
         $this->assertSame(1, session($this->dataTableSessionKey(PostsTableWithFilterableColumn::class).'.page'));
@@ -80,7 +80,7 @@ class DataTableClearFiltersTest extends TestCase
     {
         Livewire::test(FlatNamePostsTable::class)
             ->set('dataTableStates.filters.slug', 'flat-slug')
-            ->call('resetNamedDataTableFilters', 'flatTable')
+            ->call('resetDataTableState', 'flatTable')
             ->assertSet('dataTableStates.filters', [])
             ->assertSet('dataTableStates.page', 1)
             ->assertSet('dataTableStates.perPage', 5);
