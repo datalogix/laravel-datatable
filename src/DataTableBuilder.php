@@ -55,7 +55,8 @@ class DataTableBuilder implements Htmlable, Stringable
 
     // Private on purpose: Livewire lets the browser call any public component method and builds its
     // class-typed arguments from the container, so resolveDataTableState() & co. must never get one that way.
-    private function __construct(?string $name = null, ?string $key = null)
+    // Final so no subclass can change its signature: that is what makes make()'s new static() safe.
+    final private function __construct(?string $name = null, ?string $key = null)
     {
         $function = $this->resolveCallingFunction();
 
@@ -70,8 +71,8 @@ class DataTableBuilder implements Htmlable, Stringable
 
         // Nor be one of the keys a table's state holds: "filters.search" would read as the filters of a table
         // without a name, not as the search of a table named "filters".
-        if (in_array($this->name, self::RESERVED_NAMES, true)) {
-            throw new LogicException("The data table name [{$this->name}] is reserved (".implode(', ', self::RESERVED_NAMES).'): name the method or pass make(name: ...) another way.');
+        if (in_array($this->name, static::RESERVED_NAMES, true)) {
+            throw new LogicException("The data table name [{$this->name}] is reserved (".implode(', ', static::RESERVED_NAMES).'): name the method or pass make(name: ...) another way.');
         }
 
         $this->perPage((int) config('datatable.per_page', 15));
@@ -89,7 +90,7 @@ class DataTableBuilder implements Htmlable, Stringable
 
         $maxMinWidth = config('datatable.column_max_min_width', 400);
         $this->columnMaxMinWidth($maxMinWidth === null ? null : (int) $maxMinWidth);
-        $this->setAttributes(config('datatable.table', []));
+        $this->setAttributes((array) config('datatable.table', []));
     }
 
     public static function make(?string $name = null, ?string $key = null): static
@@ -136,7 +137,7 @@ class DataTableBuilder implements Htmlable, Stringable
             return true;
         }
 
-        foreach ([...$this->filters(), ...array_map(fn ($column) => $column->filter(), $this->resolvedFilterableColumns())] as $filter) {
+        foreach ($this->allFilters() as $filter) {
             if ($filter->differsFromDefault($state)) {
                 return true;
             }

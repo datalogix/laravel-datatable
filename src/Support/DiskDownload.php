@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Support;
 
 use Closure;
+use Datalogix\DataTable\Exceptions\UnreadableFileException;
 use Illuminate\Support\Facades\Storage;
 use LogicException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -44,7 +45,7 @@ class DiskDownload
         $stream = $storage->readStream($path);
 
         if (! is_resource($stream)) {
-            throw new LogicException("The file [{$path}] on the [{$disk}] disk could not be read.");
+            throw UnreadableFileException::onDisk($path, $disk);
         }
 
         $claimed = $claim ? $claim() : true;

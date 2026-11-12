@@ -12,7 +12,7 @@ trait InteractsWithDataTableActions
         $action = $builder->findAction($actionName);
 
         if (! $action) {
-            throw new LogicException("Data table action [{$actionName}] is not defined for table.");
+            throw new LogicException("Data table [{$key}] has no action named [{$actionName}].");
         }
 
         // The key comes straight from the client: only a plain one can name a row (an array would reach whereKey()

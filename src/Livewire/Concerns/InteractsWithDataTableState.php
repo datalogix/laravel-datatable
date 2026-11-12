@@ -5,7 +5,6 @@ namespace Datalogix\DataTable\Livewire\Concerns;
 use Datalogix\DataTable\Columns\Column;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
-use Datalogix\DataTable\Filters\Filter;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
@@ -213,14 +212,9 @@ trait InteractsWithDataTableState
      */
     protected function rememberDataTableFilterDefaults(DataTableBuilder $builder): void
     {
-        $filters = [...$builder->filters(), ...array_map(
-            static fn (Column $column): ?Filter => $column->isFilterable() ? $column->filter() : null,
-            $builder->columns(),
-        )];
-
         $names = [];
 
-        foreach (array_filter($filters) as $filter) {
+        foreach ($builder->allFilters() as $filter) {
             // Emptied ('') is only a change against a default.
             if ($filter->differsFromDefault(DataTableState::fromArray(['filters' => [$filter->name() => '']]))) {
                 $names[] = $filter->name();

@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Support;
 
+use Datalogix\DataTable\Exceptions\UnreadableFileException;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
@@ -99,7 +100,7 @@ class LocalPath
         $stream = $storage->readStream($path);
 
         if (! is_resource($stream)) {
-            throw new RuntimeException("The file [{$path}] on the [{$disk}] disk could not be read.");
+            throw UnreadableFileException::onDisk($path, $disk);
         }
 
         $local = tempnam(sys_get_temp_dir(), 'datatable-');

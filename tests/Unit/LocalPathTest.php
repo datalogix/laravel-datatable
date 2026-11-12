@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Tests\Unit;
 
+use Datalogix\DataTable\Exceptions\UnreadableFileException;
 use Datalogix\DataTable\Support\LocalPath;
 use Datalogix\DataTable\Tests\Support\OverrideFlags;
 use Datalogix\DataTable\Tests\TestCase;
@@ -111,7 +112,7 @@ class LocalPathTest extends TestCase
         $disk = Mockery::mock(Filesystem::class);
         $disk->shouldReceive('readStream')->andReturnNull();
 
-        $this->expectException(RuntimeException::class);
+        $this->expectException(UnreadableFileException::class);
         $this->expectExceptionMessage('The file [datatable-imports/x.csv] on the [unreadable] disk could not be read.');
 
         LocalPath::materialize($disk, 'unreadable', 'datatable-imports/x.csv');

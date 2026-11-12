@@ -74,7 +74,7 @@ class DataTableBuilderResolverTest extends TestCase
     public function test_it_throws_when_the_key_names_a_method_that_does_not_exist_on_the_component(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Livewire data table [missing] is not defined on the component.');
+        $this->expectExceptionMessage('Data table [missing] is not defined on the component.');
 
         DataTableBuilderResolver::resolve(new PostsTable, 'missing');
     }
@@ -82,7 +82,7 @@ class DataTableBuilderResolverTest extends TestCase
     public function test_a_key_spelled_in_another_case_than_the_method_is_refused(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Livewire data table [POSTS] is not defined on the component.');
+        $this->expectExceptionMessage('Data table [POSTS] is not defined on the component.');
 
         DataTableBuilderResolver::resolve(new PostsTable, 'POSTS');
     }
@@ -90,7 +90,7 @@ class DataTableBuilderResolverTest extends TestCase
     public function test_a_key_spelled_in_another_case_than_a_computed_method_is_refused(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Livewire data table [POSTS] is not defined on the component.');
+        $this->expectExceptionMessage('Data table [POSTS] is not defined on the component.');
 
         DataTableBuilderResolver::resolve(new ComputedPostsTable, 'POSTS');
     }
@@ -105,7 +105,7 @@ class DataTableBuilderResolverTest extends TestCase
     public function test_it_throws_when_the_method_exists_but_does_not_return_a_data_table_builder(): void
     {
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Livewire data table [posts] must be a public method without required parameters declaring a DataTableBuilder return type.');
+        $this->expectExceptionMessage('Data table [posts] must be a public method without required parameters declaring a DataTableBuilder return type.');
 
         DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, 'posts');
     }
@@ -129,7 +129,7 @@ class DataTableBuilderResolverTest extends TestCase
                 DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, $key);
                 $this->fail("[{$key}] should have been refused.");
             } catch (LogicException $exception) {
-                $this->assertSame("Livewire data table [{$key}] must be a public method without required parameters declaring a DataTableBuilder return type.", $exception->getMessage());
+                $this->assertSame("Data table [{$key}] must be a public method without required parameters declaring a DataTableBuilder return type.", $exception->getMessage());
             }
         }
     }

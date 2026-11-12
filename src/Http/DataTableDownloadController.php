@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Http;
 
+use Datalogix\DataTable\Exceptions\UnreadableFileException;
 use Datalogix\DataTable\Export\ExportFile;
 use Datalogix\DataTable\Import\ImportFile;
 use Datalogix\DataTable\Support\DataTableStatusStore;
@@ -50,7 +51,7 @@ class DataTableDownloadController
                 claim: fn (): ?array => $type === 'export' ? DataTableStatusStore::claim('export', $id) : DataTableStatusStore::claimErrorReport($id),
                 unclaim: fn (array $claimed) => DataTableStatusStore::unclaim($type, $id, $claimed),
             );
-        } catch (LogicException) {
+        } catch (LogicException|UnreadableFileException) {
             abort(404);
         }
 

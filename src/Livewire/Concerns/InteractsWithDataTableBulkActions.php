@@ -73,7 +73,7 @@ trait InteractsWithDataTableBulkActions
     {
         $builder = $this->resolveDataTableBuilder($key);
         $bulkAction = $builder->findBulkAction($actionName)
-            ?? throw new LogicException("Data table bulk action [{$actionName}] is not defined for table.");
+            ?? throw new LogicException("Data table [{$key}] has no bulk action named [{$actionName}].");
 
         // Hidden from the bulk bar means not runnable either, like a row action.
         if (! $bulkAction->isVisible()) {

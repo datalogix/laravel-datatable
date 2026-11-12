@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
+use Datalogix\DataTable\Exceptions\UnreadableFileException;
 use Datalogix\DataTable\Http\DataTableDownloadController;
 use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Support\DiskDownload;
@@ -127,7 +128,7 @@ class RemoteDiskDownloadTest extends TestCase
         $disk->shouldReceive('readStream')->andReturnNull();
         Storage::set('unreadable', $disk);
 
-        $this->expectException(LogicException::class);
+        $this->expectException(UnreadableFileException::class);
         $this->expectExceptionMessage('The file [datatable-exports/x.csv] on the [unreadable] disk could not be read.');
 
         DiskDownload::once('unreadable', 'datatable-exports/x.csv', 'x.csv');
@@ -174,6 +175,21 @@ class RemoteDiskDownloadTest extends TestCase
         } finally {
             stream_wrapper_unregister('datatable-failing');
         }
+    }
+
+    public function test_a_download_url_whose_file_cannot_be_read_is_not_found_and_can_be_asked_for_again(): void
+    {
+        $disk = Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('exists')->andReturnTrue();
+        $disk->shouldReceive('readStream')->andReturnNull();
+        Storage::set('unreadable', $disk);
+
+        DataTableStatusStore::start('export', 'unreadable', queued: false);
+        DataTableStatusStore::finish('export', 'unreadable', ['disk' => 'unreadable', 'path' => 'datatable-exports/x.csv']);
+
+        $this->get(DataTableDownloadController::url('export', 'unreadable'))->assertNotFound();
+
+        $this->assertSame('finished', DataTableStatusStore::get('export', 'unreadable')['status']);
     }
 
     public function test_an_export_download_that_fails_midway_can_be_asked_for_again(): void

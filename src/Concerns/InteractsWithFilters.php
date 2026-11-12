@@ -27,9 +27,7 @@ trait InteractsWithFilters
      */
     protected function assertFilterNameIsFree(string $name): void
     {
-        $filters = [...$this->filters, ...array_map(fn (Column $column) => $column->filter(), $this->resolvedFilterableColumns())];
-
-        foreach ($filters as $existing) {
+        foreach ($this->allFilters() as $existing) {
             if ($existing->name() === $name) {
                 throw new LogicException("The data table already has a filter named [{$name}]. Give each filter its own name.");
             }
@@ -39,6 +37,19 @@ trait InteractsWithFilters
     public function filters(): array
     {
         return $this->filters;
+    }
+
+    /**
+     * The table's own filters, then those of its filterable columns.
+     *
+     * @return list<Filter>
+     */
+    public function allFilters(): array
+    {
+        return [...$this->filters(), ...array_values(array_map(
+            static fn (Column $column): Filter => $column->filter(),
+            $this->resolvedFilterableColumns(),
+        ))];
     }
 
     public function hasFilters(): bool

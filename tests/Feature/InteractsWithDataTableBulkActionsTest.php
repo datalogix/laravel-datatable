@@ -67,7 +67,7 @@ class InteractsWithDataTableBulkActionsTest extends TestCase
         $post = Post::create(['title' => 'First post']);
 
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Data table bulk action [missing] is not defined for table.');
+        $this->expectExceptionMessage('Data table [actionsTable] has no bulk action named [missing].');
 
         Livewire::test(PostsActionsTable::class)
             ->call('runDataTableBulkAction', 'actionsTable', 'missing', [$post->id]);
@@ -110,7 +110,7 @@ class InteractsWithDataTableBulkActionsTest extends TestCase
         $post = Post::create(['title' => 'First post']);
 
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Data table bulk action [missing] is not defined for table.');
+        $this->expectExceptionMessage('Data table [actionsTable] has no bulk action named [missing].');
 
         Livewire::test(PostsActionsTable::class)
             ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'missing', [$post->id]);

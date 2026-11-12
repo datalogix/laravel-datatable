@@ -19,6 +19,15 @@ class DataTableStateTest extends TestCase
         $this->assertSame('page', $state->pageName);
     }
 
+    public function test_the_per_page_defaults_to_the_configured_one_however_the_state_is_built(): void
+    {
+        config(['datatable.per_page' => 30]);
+
+        $this->assertSame(30, DataTableState::fromArray([])->perPage);
+        $this->assertSame(30, (new DataTableState)->perPage);
+        $this->assertSame(10, (new DataTableState(perPage: 10))->perPage);
+    }
+
     public function test_it_defaults_sorts_and_filters_to_an_empty_array_when_not_an_array(): void
     {
         $state = DataTableState::fromArray([

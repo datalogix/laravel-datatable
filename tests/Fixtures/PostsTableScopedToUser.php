@@ -20,7 +20,7 @@ class PostsTableScopedToUser extends Component
     {
         return DataTableBuilder::make()
             ->for(Post::class)
-            ->modifyQueryUsing(fn ($query) => $query->where('title', 'like', auth()->user()->name.'%'))
+            ->modifyQueryUsing(fn ($query) => $query->where('title', 'like', auth()->user()?->getAttribute('name').'%'))
             ->column(TextColumn::make('title'))
             ->exportable(fn ($config) => $config->async(1)->authorize(fn () => auth()->check()))
             ->importable(fn ($config) => $config->async(1)->authorize(fn () => auth()->check()));

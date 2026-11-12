@@ -11,6 +11,8 @@ use Illuminate\Support\Facades\Schema;
 /**
  * A post with an author (who works at a company) and tags. createSchema() adds what the posts table
  * of the base TestCase doesn't have.
+ *
+ * @property string $title
  */
 class PostWithRelations extends Model
 {

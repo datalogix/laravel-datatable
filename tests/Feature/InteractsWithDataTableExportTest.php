@@ -369,7 +369,7 @@ class InteractsWithDataTableExportTest extends TestCase
             Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'POSTS', 'csv');
             $this->fail('A differently cased table key was accepted.');
         } catch (LogicException $exception) {
-            $this->assertSame('Livewire data table [POSTS] is not defined on the component.', $exception->getMessage());
+            $this->assertSame('Data table [POSTS] is not defined on the component.', $exception->getMessage());
         }
 
         Bus::assertNotDispatched(ExportDataTableJob::class);

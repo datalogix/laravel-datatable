@@ -25,7 +25,7 @@ class InteractsWithDataTableActionsTest extends TestCase
         $post = Post::create(['title' => 'First post']);
 
         $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Data table action [missing] is not defined for table.');
+        $this->expectExceptionMessage('Data table [actionsTable] has no action named [missing].');
 
         Livewire::test(PostsActionsTable::class)
             ->call('runDataTableAction', 'actionsTable', 'missing', $post->id);
