@@ -8,7 +8,6 @@ use Datalogix\DataTable\Columns\NumberColumn;
 use Datalogix\DataTable\Columns\RatingColumn;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
-use Datalogix\DataTable\DataTableServiceProvider;
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Filters\BooleanFilter;
 use Datalogix\DataTable\Filters\DateRangeFilter;
@@ -23,10 +22,8 @@ use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\HtmlString;
-use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
 use Livewire\Component;
 use Livewire\Livewire;
@@ -244,27 +241,6 @@ class DataTableViewFeaturesTest extends TestCase
         $this->assertGreaterThan(strpos($html, 'wire:model.live="dataTableStates.posts.page"'), strpos($html, 'wire:model.live="dataTableStates.posts.perPage"'));
         $this->assertGreaterThan(strpos($html, '</tk:table>'), strpos($html, 'wire:model.live="dataTableStates.posts.perPage"'));
         $this->assertStringContainsString('tooltip="Settings"', $html);
-    }
-
-    public function test_the_translations_can_be_published_and_the_published_copy_wins(): void
-    {
-        $paths = ServiceProvider::pathsToPublish(DataTableServiceProvider::class, 'datatable-lang');
-
-        $this->assertSame([realpath(__DIR__.'/../../resources/lang')], array_map('realpath', array_keys($paths)));
-        $this->assertSame([$this->app->langPath('vendor/datatable')], array_values($paths));
-
-        File::ensureDirectoryExists($this->app->langPath('vendor/datatable'));
-        File::put($this->app->langPath('vendor/datatable/pt_BR.json'), json_encode(['Settings' => 'Ajustes']));
-
-        try {
-            $this->refreshApplication();
-            $this->app->setLocale('pt_BR');
-
-            $this->assertSame('Ajustes', __('Settings'));
-            $this->assertSame('Sim', __('Yes'));
-        } finally {
-            File::deleteDirectory($this->app->langPath('vendor'));
-        }
     }
 
     public function test_summaries_run_over_the_tables_own_grouped_or_selected_query(): void

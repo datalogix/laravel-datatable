@@ -134,6 +134,27 @@ class DataTableServiceProviderTest extends TestCase
         $this->assertFalse($this->app->resolved(Schedule::class));
     }
 
+    public function test_the_translations_can_be_published_and_the_published_copy_wins(): void
+    {
+        $paths = ServiceProvider::pathsToPublish(DataTableServiceProvider::class, 'datatable-lang');
+
+        $this->assertSame([realpath(__DIR__.'/../../resources/lang')], array_map('realpath', array_keys($paths)));
+        $this->assertSame([$this->app->langPath('vendor/datatable')], array_values($paths));
+
+        File::ensureDirectoryExists($this->app->langPath('vendor/datatable'));
+        File::put($this->app->langPath('vendor/datatable/pt_BR.json'), json_encode(['Settings' => 'Ajustes']));
+
+        try {
+            $this->refreshApplication();
+            $this->app->setLocale('pt_BR');
+
+            $this->assertSame('Ajustes', __('Settings'));
+            $this->assertSame('Sim', __('Yes'));
+        } finally {
+            File::deleteDirectory($this->app->langPath('vendor'));
+        }
+    }
+
     public function test_the_views_can_be_published_to_be_customized(): void
     {
         $paths = ServiceProvider::pathsToPublish(DataTableServiceProvider::class, 'datatable-views');
