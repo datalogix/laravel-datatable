@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
+use Datalogix\DataTable\Http\DataTableDownloadController;
 use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Support\DiskDownload;
 use Datalogix\DataTable\Tests\Fixtures\Post;
@@ -139,7 +140,7 @@ class RemoteDiskDownloadTest extends TestCase
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('was handed out already');
 
-        DiskDownload::once('remote', 'report.csv', 'report.csv', claim: fn () => false);
+        DiskDownload::once('remote', 'report.csv', 'report.csv', claim: fn () => null);
     }
 
     public function test_a_stream_that_fails_midway_keeps_the_file_and_gives_it_back(): void
@@ -170,6 +171,39 @@ class RemoteDiskDownloadTest extends TestCase
             }
 
             $this->assertTrue($unclaimed);
+        } finally {
+            stream_wrapper_unregister('datatable-failing');
+        }
+    }
+
+    public function test_an_export_download_that_fails_midway_can_be_asked_for_again(): void
+    {
+        stream_wrapper_register('datatable-failing', FailingStream::class);
+
+        try {
+            $disk = Mockery::mock(Filesystem::class);
+            $disk->shouldReceive('exists')->andReturnTrue();
+            $disk->shouldReceive('readStream')->andReturn(fopen('datatable-failing://x', 'r'));
+            $disk->shouldNotReceive('delete');
+            Storage::set('failing', $disk);
+
+            DataTableStatusStore::start('export', 'cut', queued: false);
+            DataTableStatusStore::finish('export', 'cut', ['disk' => 'failing', 'path' => 'datatable-exports/cut.csv']);
+
+            $response = $this->get(DataTableDownloadController::url('export', 'cut'));
+
+            ob_start();
+
+            try {
+                $response->baseResponse->sendContent();
+                $this->fail('The stream was expected to fail.');
+            } catch (RuntimeException) {
+                // As the stream threw.
+            } finally {
+                ob_end_clean();
+            }
+
+            $this->assertSame('finished', DataTableStatusStore::get('export', 'cut')['status']);
         } finally {
             stream_wrapper_unregister('datatable-failing');
         }

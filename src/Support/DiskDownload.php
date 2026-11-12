@@ -19,12 +19,15 @@ class DiskDownload
      * Streams a file the jobs left on a disk and deletes it once sent. Read through the disk rather than
      * a local path, since the export/import disk may be remote (S3...), where path() is only the object key.
      *
-     * $claim takes the file for this request once it could be opened (false: someone else took it, and the
-     * stream is closed again); a download the user doesn't get to the end of keeps the file and calls $unclaim,
-     * so that it can be asked for again. That is a stream that fails midway, or a connection PHP sees dropped:
+     * $claim takes the file for this request once it could be opened, returning what it took (null: someone else
+     * took it, and the stream is closed again); a download the user doesn't get to the end of keeps the file and
+     * hands that to $unclaim, so that it can be asked for again. That is a stream that fails midway, or a connection PHP sees dropped:
      * behind output buffering (PHP's, a proxy's) it may only see that once the file was handed over whole.
      *
-     * @param  (Closure(): bool)|null  $claim
+     * @template TClaim
+     *
+     * @param  (Closure(): (TClaim|null))|null  $claim
+     * @param  (Closure(TClaim): void)|null  $unclaim
      */
     public static function once(string $disk, string $path, string $filename, ?Closure $claim = null, ?Closure $unclaim = null): StreamedResponse
     {
@@ -44,21 +47,23 @@ class DiskDownload
             throw new LogicException("The file [{$path}] on the [{$disk}] disk could not be read.");
         }
 
-        if ($claim && ! $claim()) {
+        $claimed = $claim ? $claim() : true;
+
+        if ($claimed === null) {
             fclose($stream);
 
             throw new LogicException("The file [{$path}] on the [{$disk}] disk was handed out already.");
         }
 
         return response()->streamDownload(
-            function () use ($storage, $path, $stream, $unclaim): void {
+            function () use ($storage, $path, $stream, $unclaim, $claimed): void {
                 // Run to the end even when the user goes away, to tell a download they got from one they didn't.
                 $ignoredAbort = ignore_user_abort(true);
 
                 try {
                     fpassthru($stream);
                 } catch (Throwable $exception) {
-                    $unclaim && $unclaim();
+                    $unclaim && $unclaim($claimed);
 
                     throw $exception;
                 } finally {
@@ -67,7 +72,7 @@ class DiskDownload
                 }
 
                 if (connection_aborted()) {
-                    $unclaim && $unclaim();
+                    $unclaim && $unclaim($claimed);
 
                     return;
                 }

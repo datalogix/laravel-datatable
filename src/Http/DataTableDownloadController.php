@@ -40,21 +40,13 @@ class DataTableDownloadController
         abort_unless(DataTableStatusStore::isOwnedByCurrentOwner($type, $id), 403);
         abort_if($path === null, 404);
 
-        $claimed = null;
-
         try {
             $response = DiskDownload::once(
                 $disk,
                 $path,
                 $type === 'export' ? ($status['filename'] ?? basename($path)) : 'import-errors.csv',
-                claim: function () use ($type, $id, &$claimed): bool {
-                    $claimed = $type === 'export' ? DataTableStatusStore::claim('export', $id) : DataTableStatusStore::claimErrorReport($id);
-
-                    return $claimed !== null;
-                },
-                unclaim: function () use ($type, $id, &$claimed): void {
-                    DataTableStatusStore::unclaim($type, $id, $claimed);
-                },
+                claim: fn (): ?array => $type === 'export' ? DataTableStatusStore::claim('export', $id) : DataTableStatusStore::claimErrorReport($id),
+                unclaim: fn (array $claimed) => DataTableStatusStore::unclaim($type, $id, $claimed),
             );
         } catch (LogicException) {
             abort(404);

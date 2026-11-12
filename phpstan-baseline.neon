@@ -13,12 +13,6 @@ parameters:
 			path: src/DataTableState.php
 
 		-
-			message: '#^Parameter \#3 \$status of static method Datalogix\\DataTable\\Support\\DataTableStatusStore\:\:unclaim\(\) expects array, null given\.$#'
-			identifier: argument.type
-			count: 1
-			path: src/Http/DataTableDownloadController.php
-
-		-
 			message: '#^Access to an undefined property Datalogix\\DataTable\\Tests\\Fixtures\\PostWithRelations\:\:\$title\.$#'
 			identifier: property.notFound
 			count: 2
