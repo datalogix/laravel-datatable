@@ -3,10 +3,11 @@
 namespace Datalogix\DataTable\View\Components;
 
 use Datalogix\DataTable\DataTableBuilder;
-use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\View\Component;
+use Illuminate\View\ComponentAttributeBag;
 use Livewire\Livewire;
 use LogicException;
 
@@ -34,7 +35,7 @@ class DataTable extends Component
             throw new LogicException('The <x-datatable> component must be rendered inside a Livewire component.');
         }
 
-        if (! method_exists($livewire, 'resolveDataTableState') || ! method_exists($livewire, 'resolveDataTableRows')) {
+        if (! in_array(InteractsWithDataTable::class, class_uses_recursive($livewire), true)) {
             throw new LogicException('The Livewire component must use InteractsWithDataTable to render <x-datatable>.');
         }
 
@@ -44,7 +45,7 @@ class DataTable extends Component
 
         // A page past the last one was clamped: the view shows the page the rows are from.
         if ($rows instanceof LengthAwarePaginator && $rows->currentPage() !== $state->page) {
-            $state = DataTableState::fromArray(['page' => $rows->currentPage()] + $state->toArray());
+            $state = $state->withPage($rows->currentPage());
         }
 
         return view('datatable::datatable', [
@@ -52,6 +53,8 @@ class DataTable extends Component
             'rows' => $rows,
             'state' => $state,
             'livewire' => $livewire,
+            // Blade replaces it with the tag's attributes after render(); DataTableBuilder::toHtml() has none.
+            'attributes' => new ComponentAttributeBag,
         ]);
     }
 }

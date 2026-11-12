@@ -107,6 +107,8 @@ Render it in the component's view with the `<x-datatable>` component:
 <x-datatable :builder="$this->table()" />
 ```
 
+HTML attributes on `<x-datatable>` (`class="mt-4"`, `id`, `data-*`) go on the wrapper around the table, its class merged with the wrapper's own.
+
 Two optional slots add your own markup: `header` goes above the table, `actions` next to the search and the settings menu (buttons such as "New post"):
 
 ```blade

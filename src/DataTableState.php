@@ -25,6 +25,11 @@ class DataTableState
         );
     }
 
+    public function withPage(int $page): static
+    {
+        return static::fromArray(['page' => $page] + $this->toArray());
+    }
+
     /**
      * The search runs as a LIKE against every searchable column, so an unbounded one is an unbounded query.
      */

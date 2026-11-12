@@ -15,6 +15,7 @@ First release.
 - Columns the user can show/hide, drag, resize and pin (`columnToggle()`, `columnDraggable()`, `columnResizable()`, `columnPinnable()`; drag, resize and pin can be set per column too), remembered in the browser; `sticky()` columns.
 - Row expansion built only for opened rows, row actions (inline or as a dropdown) and bulk actions with "select all matching", all checked server side with `authorize()` and a selection limit (`max_selection`).
 - `header` and `actions` slots on `<x-datatable>`; `recordKeyName()` for a row key other than the primary key.
+- HTML attributes on `<x-datatable>` go on the wrapper around the table, its class merged.
 - `persistKey()` for two instances of one component; table names that are keys of the state (`page`, `search`...) are refused.
 - A component holds either one table without a name (`make(name: '')`) or named ones: mixing them throws, since both would read the same URL keys.
 - Bulk actions can be hidden and keep the selection (`keepSelection()`); the bulk bar says when the selection limit is too small to select every match.

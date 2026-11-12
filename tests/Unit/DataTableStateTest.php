@@ -112,4 +112,20 @@ class DataTableStateTest extends TestCase
 
         $this->assertSame($search, DataTableState::fromArray(['search' => $search])->search);
     }
+
+    public function test_with_page_returns_a_copy_with_only_the_page_changed(): void
+    {
+        $state = DataTableState::fromArray(['search' => 'foo', 'sorts' => ['title' => 'asc'], 'perPage' => 25, 'page' => 9, 'pageName' => 'postsPage', 'filters' => ['status' => 'draft']]);
+
+        $copy = $state->withPage(3);
+
+        $this->assertNotSame($state, $copy);
+        $this->assertSame(9, $state->page);
+        $this->assertSame(array_replace($state->toArray(), ['page' => 3]), $copy->toArray());
+    }
+
+    public function test_with_page_keeps_the_page_at_least_one(): void
+    {
+        $this->assertSame(1, DataTableState::fromArray([])->withPage(0)->page);
+    }
 }

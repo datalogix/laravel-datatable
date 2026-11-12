@@ -1,6 +1,6 @@
 @if ($builder->hasColumns())
     <div
-        class="relative space-y-4"
+        {{ $attributes->class('relative space-y-4') }}
         x-data="{
             // The columns (order, widths, visibility, pins) belong to the table component, which sits inside this one: this is the way to it for what is outside of it, the settings menu.
             table: null,
