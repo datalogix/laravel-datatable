@@ -6,8 +6,8 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
 
 /**
- * tallkit isn't installed in the package's own vendor/, so `<tk:...>` tags
- * normally render as inert literal markup. This rewrites them into
+ * The tests don't load tallkit's service provider, which compiles `<tk:...>`
+ * tags, so they normally render as inert literal markup. This rewrites them into
  * TallKitStub components, which evaluate the bound attributes.
  *
  * Compiled views are cached on disk across tests, so the cache is cleared on
