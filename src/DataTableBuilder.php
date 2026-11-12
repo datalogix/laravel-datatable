@@ -112,7 +112,8 @@ class DataTableBuilder implements Htmlable, Stringable
 
     protected function deriveKey(?string $function, ?string $name): string
     {
-        if ($function === null || str_starts_with($function, '{closure')) {
+        // PHP 8.4 names a closure {closure:file:line}; before it, Namespace\{closure} inside a namespace.
+        if ($function === null || str_contains($function, '{closure')) {
             return $name ?? throw new LogicException(
                 'Unable to automatically determine a unique key for this data table. Pass an explicit key via DataTableBuilder::make(key: ...).'
             );

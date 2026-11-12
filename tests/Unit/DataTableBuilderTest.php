@@ -75,6 +75,18 @@ class DataTableBuilderTest extends TestCase
         }
     }
 
+    public function test_a_closure_named_the_way_php_before_8_4_names_it_gets_no_key(): void
+    {
+        // PHP 8.2 and 8.3 name a closure in a namespace Namespace\{closure}; 8.4 names it {closure:file:line}.
+        $builder = DataTableBuilder::make(key: 'reflection-target');
+        $method = new ReflectionMethod($builder, 'deriveKey');
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('Unable to automatically determine a unique key for this data table.');
+
+        $method->invoke($builder, 'App\Livewire\{closure}', null);
+    }
+
     public function test_to_html_throws_outside_of_a_livewire_render_cycle(): void
     {
         $builder = DataTableBuilder::make(key: 'unit-builder-no-livewire')
