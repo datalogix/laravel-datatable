@@ -23,6 +23,11 @@ class DataTableDownloadRouteTest extends TestCase
         $this->assertSame(['web', 'auth', 'signed:relative'], $route->middleware());
     }
 
+    public function test_the_download_route_answers_on_any_domain_unless_one_is_configured(): void
+    {
+        $this->assertNull(Route::getRoutes()->getByName('datatable.download')->getDomain());
+    }
+
     public function test_the_download_route_only_serves_exports_and_imports(): void
     {
         $this->get('/files/download/other/abc')->assertNotFound();

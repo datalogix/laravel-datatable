@@ -3,11 +3,9 @@
 namespace Datalogix\DataTable;
 
 use Datalogix\DataTable\Console\Commands\PruneDataTableFiles;
-use Datalogix\DataTable\Http\DataTableDownloadController;
 use Datalogix\DataTable\View\Components\DataTable;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Blade;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 
 class DataTableServiceProvider extends ServiceProvider
@@ -28,12 +26,7 @@ class DataTableServiceProvider extends ServiceProvider
 
         Blade::component('datatable', DataTable::class);
 
-        // Signed and short-lived, for whoever started the job (see DataTableDownloadController). Registered with the
-        // app's routes: `php artisan route:cache` keeps it, with the download.* config it was cached with.
-        Route::middleware([...(array) config('datatable.download.middleware', ['web']), 'signed:relative'])
-            ->get(trim((string) config('datatable.download.prefix', 'datatable'), '/').'/download/{type}/{id}', DataTableDownloadController::class)
-            ->whereIn('type', ['export', 'import'])
-            ->name('datatable.download');
+        $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
 
         $this->publishes([
             __DIR__.'/../config/datatable.php' => config_path('datatable.php'),

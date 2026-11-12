@@ -44,6 +44,8 @@ return [
     // The signed route a finished export or an import's error report is downloaded from: its URL prefix, its
     // middleware ("signed:relative" is added) and how long, in seconds, a link works.
     'download' => [
+        // Null: any domain.
+        'domain' => null,
         'prefix' => 'datatable',
         'middleware' => ['web'],
         'ttl' => 300,
