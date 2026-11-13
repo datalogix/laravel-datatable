@@ -32,7 +32,7 @@
         @endif
 
         @if ($hasColumnsToggle)
-            <tk:menu.submenu icon="columns" label="Columns">
+            <tk:menu.submenu icon="view-column" label="Columns">
                 @foreach ($builder->columns() as $column)
                     <tk:menu.checkbox
                         keepOpen
@@ -44,7 +44,7 @@
         @endif
 
         @if ($hasColumnLayout || $hasColumnsToggle)
-            <tk:menu.item icon="rotate-ccw" label="Reset columns" x-on:click="columnReset()" />
+            <tk:menu.item icon="refresh" label="Reset columns" x-on:click="columnReset()" />
         @endif
     </tk:button.menu>
 @endif

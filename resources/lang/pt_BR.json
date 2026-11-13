@@ -84,6 +84,8 @@
     "All": "Todos",
     "From": "De",
     "To": "Até",
+    ":label (:end)": ":label (:end)",
+    ":count more": ":count a mais",
     "Sum": "Soma",
     "Average": "Média",
     "Minimum": "Mínimo",

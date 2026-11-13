@@ -9,9 +9,9 @@ use Illuminate\Database\Eloquent\Builder;
  */
 abstract class RangeFilter extends Filter
 {
-    protected function configure(): static
+    protected function defaultView(): ?string
     {
-        return $this->view('datatable::filters.range');
+        return 'datatable::filters.range';
     }
 
     /**

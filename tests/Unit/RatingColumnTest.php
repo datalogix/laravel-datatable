@@ -5,6 +5,7 @@ namespace Datalogix\DataTable\Tests\Unit;
 use Datalogix\DataTable\Columns\RatingColumn;
 use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Support\HtmlString;
 use ReflectionProperty;
 
 class RatingColumnTest extends TestCase
@@ -94,5 +95,13 @@ class RatingColumnTest extends TestCase
         app()->setLocale('pt_BR');
 
         $this->assertStringContainsString('aria-label="2 de 5"', $column->build(['score' => 2]));
+    }
+
+    public function test_build_reads_the_number_out_of_markup_format_using_gives(): void
+    {
+        $column = RatingColumn::make('score')->formatUsing(fn ($value) => new HtmlString("<b>{$value}</b>"));
+
+        $this->assertSame([true, true, true, false, false], $column->stars(new HtmlString('<b>3</b>')));
+        $this->assertStringContainsString('aria-label="3 of 5"', $column->build(['score' => 3]));
     }
 }

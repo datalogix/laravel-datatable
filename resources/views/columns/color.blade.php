@@ -5,6 +5,10 @@
             <span
                 class="h-4 w-4 shrink-0 rounded-full border border-black/10 dark:border-white/10"
                 style="background-color: {{ $color }}"
+                @unless ($column->hasText())
+                    role="img"
+                    aria-label="{{ $color }}"
+                @endunless
             ></span>
         @endif
 

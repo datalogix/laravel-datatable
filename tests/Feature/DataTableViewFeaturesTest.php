@@ -29,6 +29,14 @@ use Livewire\Component;
 use Livewire\Livewire;
 use LogicException;
 
+class UtcDateRangeFilter extends DateRangeFilter
+{
+    protected function configure(): static
+    {
+        return $this->timezone('UTC');
+    }
+}
+
 /**
  * Column summaries, the range/boolean/multiple filters, a column's description, truncation and wrapping,
  * the per-page select's single place, and the publishable translations.
@@ -146,6 +154,31 @@ class DataTableViewFeaturesTest extends TestCase
         $this->assertStringNotContainsString('id="price"', $html);
     }
 
+    public function test_a_range_filter_groups_its_from_and_to_inputs_under_its_label(): void
+    {
+        $html = DateRangeFilter::make('created_at', 'Created')->render(DataTableState::fromArray([]), 'posts')->render();
+
+        $this->assertStringContainsString('<fieldset', $html);
+        $this->assertMatchesRegularExpression('/<tk:label[^>]*as="legend"[^>]*label="Created"/', $html);
+        $this->assertStringContainsString('label="From"', $html);
+        $this->assertStringContainsString('label="To"', $html);
+        $this->assertStringContainsString('aria-label="Created (From)"', $html);
+        $this->assertStringContainsString('aria-label="Created (To)"', $html);
+        $this->assertStringNotContainsString('placeholder=', $html);
+
+        app()->setLocale('pt_BR');
+
+        $this->assertStringContainsString('aria-label="Created (De)"', DateRangeFilter::make('created_at', 'Created')->render(DataTableState::fromArray([]), 'posts')->render());
+    }
+
+    public function test_a_range_filter_subclass_keeps_the_range_view_without_calling_the_parent_configure(): void
+    {
+        $html = UtcDateRangeFilter::make('created_at')->render(DataTableState::fromArray([]), 'posts')->render();
+
+        $this->assertStringContainsString('dataTableStates.posts.filters.created_at.from', $html);
+        $this->assertStringContainsString('dataTableStates.posts.filters.created_at.to', $html);
+    }
+
     public function test_a_date_range_includes_both_days_and_ignores_what_is_not_a_date(): void
     {
         foreach (['2026-01-01 10:00:00', '2026-01-02 23:59:00', '2026-01-03 00:00:00'] as $i => $at) {
@@ -194,6 +227,15 @@ class DataTableViewFeaturesTest extends TestCase
         $this->assertStringContainsString('type="number"', $html);
         $this->assertStringContainsString('multiple="multiple"', $html);
         $this->assertStringContainsString('placeholder="All"', $html);
+    }
+
+    public function test_a_select_filter_offers_all_as_its_empty_option_like_a_boolean_one(): void
+    {
+        $render = fn ($filter) => $filter->render(DataTableState::fromArray([]), 'posts')->render();
+
+        $this->assertStringContainsString('placeholder="All"', $render(SelectFilter::make('slug')->options(['a' => 'A'])));
+        $this->assertStringContainsString('placeholder="All"', $render(BooleanFilter::make('is_admin')));
+        $this->assertStringContainsString('placeholder="Any slug"', $render(SelectFilter::make('slug', placeholder: 'Any slug')->options(['a' => 'A'])));
     }
 
     public function test_a_select_filter_takes_several_options_only_when_multiple(): void

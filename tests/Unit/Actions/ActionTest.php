@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Tests\Unit\Actions;
 
 use Datalogix\DataTable\Actions\Action;
+use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Tests\Fixtures\Author;
 use Datalogix\DataTable\Tests\Fixtures\Company;
 use Datalogix\DataTable\Tests\Fixtures\Post;
@@ -315,6 +316,52 @@ class ActionTest extends TestCase
     public function test_an_icon_can_be_taken_off(): void
     {
         $this->assertNull(Action::make('x', icon: 'eye')->icon(null)->getIcon());
+    }
+
+    public function test_click_attributes_run_the_action_on_the_component_scoped_to_its_own_request(): void
+    {
+        $builder = DataTableBuilder::make(key: 'posts');
+        $call = "runDataTableAction('posts', 'approve', 7)";
+
+        $this->assertSame(
+            ['wire:target' => $call, 'x-on:click' => '$wire.'.$call],
+            Action::make('approve')->call('approve')->clickAttributes($builder, ['id' => 7], null),
+        );
+    }
+
+    public function test_click_attributes_ask_first_when_the_action_confirms(): void
+    {
+        $builder = DataTableBuilder::make(key: 'posts');
+        $call = "runDataTableAction('posts', 'delete', 7)";
+
+        $this->assertSame(
+            ['wire:target' => $call, 'x-on:click' => "askConfirm('Sure?', () => \$wire.{$call}, true)"],
+            Action::make('delete')->call('delete')->variant('danger')->confirm('Sure?')->clickAttributes($builder, ['id' => 7], null),
+        );
+    }
+
+    public function test_click_attributes_leave_a_plain_link_alone(): void
+    {
+        $this->assertSame([], Action::make('open')->url('/posts/7')->clickAttributes(DataTableBuilder::make(key: 'posts'), ['id' => 7], '/posts/7'));
+    }
+
+    public function test_click_attributes_follow_a_confirmed_link_without_wire_navigate(): void
+    {
+        $builder = DataTableBuilder::make(key: 'posts');
+
+        $page = Action::make('open')->url('/posts/7')->confirm('Leave?')->clickAttributes($builder, ['id' => 7], '/posts/7');
+
+        $this->assertFalse($page['navigate']);
+        $this->assertArrayNotHasKey('wire:target', $page);
+        $this->assertStringStartsWith("askConfirm('Leave?', () => ((el) =>", $page['x-on:click.prevent']);
+        $this->assertStringContainsString('(true && el.origin === window.location.origin ? Livewire.navigate(el.href)', $page['x-on:click.prevent']);
+
+        // A file, or a new tab, is a page load rather than Livewire.navigate.
+        $file = Action::make('download')->url('/files/7.pdf')->confirm('Download?')->clickAttributes($builder, ['id' => 7], '/files/7.pdf');
+        $tab = Action::make('open')->url('/posts/7')->confirm('Leave?')->withAttribute('target', '_blank')->clickAttributes($builder, ['id' => 7], '/posts/7');
+
+        $this->assertStringContainsString('(false && el.origin', $file['x-on:click.prevent']);
+        $this->assertStringContainsString('(false && el.origin', $tab['x-on:click.prevent']);
     }
 }
 

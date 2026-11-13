@@ -129,4 +129,12 @@ class IconColumnTest extends TestCase
         $this->assertSame('clock', $column->icon(FakePureIconStatus::Pending, []));
         $this->assertSame('text-yellow-500', $column->color(FakePureIconStatus::Pending, []));
     }
+
+    public function test_build_names_the_icon_after_the_value_for_screen_readers(): void
+    {
+        $column = IconColumn::make('status')->icons(['open' => 'lock-open']);
+
+        $this->assertStringContainsString('aria-label="open"', $column->build(['status' => 'open']));
+        $this->assertStringContainsString('aria-label="closed"', $column->build(['status' => FakeIconStatus::Closed]));
+    }
 }

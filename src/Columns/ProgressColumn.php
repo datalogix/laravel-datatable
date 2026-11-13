@@ -41,6 +41,6 @@ class ProgressColumn extends Column
             return 0.0;
         }
 
-        return max(0.0, min(100.0, ((float) $value / $this->max) * 100));
+        return max(0.0, min(100.0, ((float) $this->plainExportValue($value) / $this->max) * 100));
     }
 }

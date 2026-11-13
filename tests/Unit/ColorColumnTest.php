@@ -132,4 +132,20 @@ class ColorColumnTest extends TestCase
         $this->assertStringNotContainsString('style=', $html);
         $this->assertStringContainsString('<span>not a color</span>', $html);
     }
+
+    public function test_a_swatch_without_text_is_named_after_its_color(): void
+    {
+        $html = ColorColumn::make('color')->build(['color' => '#ff0000']);
+
+        $this->assertStringContainsString('role="img"', $html);
+        $this->assertStringContainsString('aria-label="#ff0000"', $html);
+    }
+
+    public function test_a_swatch_next_to_its_text_has_no_name_of_its_own(): void
+    {
+        $html = ColorColumn::make('color')->withText()->build(['color' => '#ff0000']);
+
+        $this->assertStringNotContainsString('role="img"', $html);
+        $this->assertStringNotContainsString('aria-label=', $html);
+    }
 }

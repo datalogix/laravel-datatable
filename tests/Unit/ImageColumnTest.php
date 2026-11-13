@@ -82,6 +82,7 @@ class ImageColumnTest extends TestCase
         $this->assertStringContainsString('src="http://example.com/a.png"', $html);
         $this->assertStringContainsString('alt="Avatar"', $html);
         $this->assertStringContainsString('h-16 w-16', $html);
+        $this->assertStringContainsString('loading="lazy"', $html);
     }
 
     public function test_build_renders_nothing_when_the_value_is_blank(): void

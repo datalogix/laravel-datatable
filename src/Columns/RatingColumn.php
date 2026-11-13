@@ -29,7 +29,7 @@ class RatingColumn extends Column
      */
     public function stars(mixed $value): array
     {
-        $filled = (int) round(max(0, min($this->max, (float) $value)));
+        $filled = (int) round(max(0, min($this->max, (float) $this->plainExportValue($value))));
 
         return array_map(fn (int $star) => $star <= $filled, range(1, $this->max));
     }

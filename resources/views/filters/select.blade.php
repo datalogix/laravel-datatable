@@ -5,7 +5,7 @@
     :$attributes
     :$label
     :$value
-    :$placeholder
+    :placeholder="$placeholder ?? (isset($filter) ? __('All') : null)"
     :options="$options ?? $filter->selectOptions()"
     :multiple="isset($filter) && method_exists($filter, 'isMultiple') && $filter->isMultiple()"
 />

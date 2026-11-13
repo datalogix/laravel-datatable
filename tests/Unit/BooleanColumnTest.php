@@ -27,13 +27,13 @@ class BooleanColumnTest extends TestCase
         $this->assertStringContainsString('text-green-500', $html);
     }
 
-    public function test_build_renders_the_times_icon_for_false(): void
+    public function test_build_renders_the_close_icon_for_false(): void
     {
         $column = BooleanColumn::make('is_admin');
 
         $html = $column->build(['is_admin' => false]);
 
-        $this->assertStringContainsString('name="times"', $html);
+        $this->assertStringContainsString('name="close"', $html);
         $this->assertStringContainsString('text-red-500', $html);
     }
 
@@ -44,7 +44,7 @@ class BooleanColumnTest extends TestCase
         $html = $column->build(['is_admin' => null]);
 
         $this->assertStringContainsString('name="minus"', $html);
-        $this->assertStringContainsString('text-gray-400', $html);
+        $this->assertStringContainsString('text-zinc-400', $html);
     }
 
     public function test_export_value_writes_true_and_false_as_one_and_zero(): void

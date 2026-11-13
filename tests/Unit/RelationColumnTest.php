@@ -127,7 +127,12 @@ class RelationColumnTest extends TestCase
 
         $this->assertSame(2, substr_count($html, '<tk:badge'));
         $this->assertStringContainsString('<tk:badge>a</tk:badge>', $html);
-        $this->assertStringContainsString('label="+2"', $html);
+        $this->assertStringContainsString('<span aria-hidden="true">+2</span>', $html);
+        $this->assertStringContainsString('<span class="sr-only">2 more</span>', $html);
+
+        app()->setLocale('pt_BR');
+
+        $this->assertStringContainsString('<span class="sr-only">2 a mais</span>', $column->build(['tags' => ['a', 'b', 'c']]));
     }
 
     public function test_build_renders_nothing_for_an_empty_list(): void

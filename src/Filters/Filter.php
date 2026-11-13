@@ -45,7 +45,20 @@ abstract class Filter
             placeholder: $placeholder,
         );
 
+        if (($view = $filter->defaultView()) !== null) {
+            $filter->view($view);
+        }
+
         return $filter->configure();
+    }
+
+    /**
+     * The view the filter renders with; null for the one named after its class. Set before configure(), so a
+     * subclass overriding configure() keeps it without calling parent::configure().
+     */
+    protected function defaultView(): ?string
+    {
+        return null;
     }
 
     protected function configure(): static

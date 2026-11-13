@@ -4,9 +4,11 @@ namespace Datalogix\DataTable\Actions;
 
 use ArrayAccess;
 use Closure;
+use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Support\SafeUrl;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Js;
 use LogicException;
 use ReflectionMethod;
 use ReflectionNamedType;
@@ -271,6 +273,45 @@ class Action extends BaseAction
         return $this->visible instanceof Closure
             ? (bool) ($this->visible)($row, $this)
             : $this->visible;
+    }
+
+    /**
+     * The attributes that make the action's button (or menu item) on $row do what it does: run on the component, ask
+     * first, or follow $href, the URL resolveUrl() gave for the row. A plain link needs none.
+     *
+     * @return array<string, mixed>
+     */
+    public function clickAttributes(DataTableBuilder $builder, mixed $row, ?string $href): array
+    {
+        $confirmMessage = $this->getConfirmMessage($row);
+        $runCall = 'runDataTableAction('.Js::from($builder->key).', '.Js::from($this->name()).', '.Js::from($builder->recordKey($row)).')';
+
+        // The click reaches $wire.runDataTableAction() through Alpine (directly, or from inside askConfirm's callback),
+        // never through a wire:click attribute tk:button's `loading` could infer a wire:target from on its own.
+        // Without one, wire:loading fires for ANY request the component makes, lighting up every row's button.
+        $wireTarget = ['wire:target' => $runCall];
+
+        if (! $href && ! $confirmMessage) {
+            return $wireTarget + ['x-on:click' => "\$wire.{$runCall}"];
+        }
+
+        if ($href && ! $confirmMessage) {
+            return [];
+        }
+
+        // Once confirmed, the link goes where tk:element would have sent it: a new tab for target="_blank", a page load
+        // for a file or another site, Livewire.navigate otherwise. It gets no wire:navigate of its own (navigate: false),
+        // which Livewire runs on mousedown, before this click could ask anything.
+        $navigable = ($this->attributes()['target'] ?? null) !== '_blank'
+            && ! preg_match('/\.(?!html?$|php$)[a-z0-9]{2,5}$/i', (string) parse_url((string) $href, PHP_URL_PATH));
+        $follow = "((el) => el.target === '_blank' ? window.open(el.href, '_blank', 'noopener') : (".Js::from($navigable).' && el.origin === window.location.origin ? Livewire.navigate(el.href) : window.location.assign(el.href)))($el)';
+
+        $onClick = $href
+            ? 'askConfirm('.Js::from($confirmMessage).", () => {$follow}, ".Js::from($this->isDanger()).')'
+            : 'askConfirm('.Js::from($confirmMessage).", () => \$wire.{$runCall}, ".Js::from($this->isDanger()).')';
+
+        // A confirmed href navigates instead of calling the wire method, so it has no request to scope to.
+        return ($href ? ['navigate' => false] : $wireTarget) + [$href ? 'x-on:click.prevent' : 'x-on:click' => $onClick];
     }
 
     public function invoke(object $component, mixed $row): mixed

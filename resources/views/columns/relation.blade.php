@@ -10,7 +10,10 @@
         @endforeach
 
         @if ($remaining > 0)
-            <tk:badge :label="'+'.$remaining" />
+            <tk:badge>
+                <span aria-hidden="true">+{{ $remaining }}</span>
+                <span class="sr-only">{{ __(':count more', ['count' => $remaining]) }}</span>
+            </tk:badge>
         @endif
     </span>
 @endif

@@ -5,6 +5,7 @@ namespace Datalogix\DataTable\Tests\Unit;
 use Datalogix\DataTable\Columns\ProgressColumn;
 use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Support\HtmlString;
 use ReflectionProperty;
 
 class ProgressColumnTest extends TestCase
@@ -70,6 +71,7 @@ class ProgressColumnTest extends TestCase
         $this->assertStringContainsString('tk:progress', $html);
         $this->assertStringContainsString('value="25"', $html);
         $this->assertStringContainsString('variant="accent"', $html);
+        $this->assertStringContainsString('label="Completion"', $html);
     }
 
     public function test_build_renders_nothing_for_a_blank_value_but_an_empty_bar_for_zero(): void
@@ -79,5 +81,13 @@ class ProgressColumnTest extends TestCase
         $this->assertSame('', trim($column->build(['completion' => null])));
         $this->assertSame('', trim($column->build(['completion' => ''])));
         $this->assertStringContainsString('value="0"', $column->build(['completion' => 0]));
+    }
+
+    public function test_build_reads_the_number_out_of_markup_format_using_gives(): void
+    {
+        $column = ProgressColumn::make('completion')->formatUsing(fn ($value) => new HtmlString("<b>{$value}</b>"));
+
+        $this->assertSame(40.0, $column->percent(new HtmlString('<b>40</b>')));
+        $this->assertStringContainsString('value="40"', $column->build(['completion' => 40]));
     }
 }
