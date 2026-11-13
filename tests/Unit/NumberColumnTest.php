@@ -7,6 +7,7 @@ use Datalogix\DataTable\Tests\Support\OverrideFlags;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Number;
 use NumberFormatter;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 enum NumberColumnTestPriority: int
 {
@@ -27,42 +28,42 @@ class NumberColumnTest extends TestCase
     {
         $column = NumberColumn::make('amount');
 
-        $this->assertSame(Number::format(1234.5), $column->build(['amount' => 1234.5]));
+        $this->assertSame('1,234.5', $column->build(['amount' => 1234.5]));
     }
 
     public function test_decimals_controls_the_number_of_decimal_places(): void
     {
         $column = NumberColumn::make('amount')->decimals(2);
 
-        $this->assertSame(Number::format(1234.5, 2), $column->build(['amount' => 1234.5]));
+        $this->assertSame('1,234.50', $column->build(['amount' => 1234.5]));
     }
 
     public function test_currency_formats_the_value_as_currency(): void
     {
         $column = NumberColumn::make('amount')->currency('EUR')->decimals(2);
 
-        $this->assertSame(Number::currency(1234.5, 'EUR', precision: 2), $column->build(['amount' => 1234.5]));
+        $this->assertSame('€1,234.50', $column->build(['amount' => 1234.5]));
     }
 
     public function test_currency_defaults_to_usd_when_called_without_arguments(): void
     {
         $column = NumberColumn::make('amount')->currency();
 
-        $this->assertSame(Number::currency(1234.0, 'USD', precision: null), $column->build(['amount' => 1234]));
+        $this->assertSame('$1,234.00', $column->build(['amount' => 1234]));
     }
 
     public function test_prefix_and_suffix_wrap_the_formatted_number(): void
     {
         $column = NumberColumn::make('amount')->prefix('~')->suffix(' items');
 
-        $this->assertSame('~'.Number::format(5).' items', $column->build(['amount' => 5]));
+        $this->assertSame('~5 items', $column->build(['amount' => 5]));
     }
 
     public function test_build_html_escapes_the_final_string(): void
     {
         $column = NumberColumn::make('amount')->prefix('<b>')->suffix('</b>');
 
-        $this->assertSame('&lt;b&gt;'.Number::format(5).'&lt;/b&gt;', $column->build(['amount' => 5]));
+        $this->assertSame('&lt;b&gt;5&lt;/b&gt;', $column->build(['amount' => 5]));
     }
 
     public function test_without_intl_a_number_keeps_up_to_three_decimals_of_its_own(): void
@@ -157,27 +158,37 @@ class NumberColumnTest extends TestCase
         $this->assertStringContainsString('1 234,50', html_entity_decode(NumberColumn::make('amount')->currency('USD')->build(['amount' => 1234.5])));
     }
 
-    public function test_export_turns_a_decimal_string_into_a_number(): void
+    /**
+     * @return array<string, array{0: string, 1: string|int|float}>
+     */
+    public static function exportedNumbers(): array
     {
-        $column = NumberColumn::make('total');
-
-        $this->assertSame(-12.5, $column->exportValue(['total' => '-12.50']));
-        $this->assertSame(42, $column->exportValue(['total' => '42']));
-        $this->assertSame(0.5, $column->exportValue(['total' => '0.5']));
-        // A leading zero makes it a code (a zip code, "007"), kept as written.
-        $this->assertSame('007', $column->exportValue(['total' => '007']));
-        $this->assertSame('01310', $column->exportValue(['total' => '01310']));
+        return [
+            'a negative decimal' => ['-12.50', -12.5],
+            'an integer' => ['42', 42],
+            'a negative integer' => ['-42', -42],
+            'an integer with a plus sign' => ['+5', 5],
+            'an integer written with zero decimals' => ['42.00', 42],
+            'a fraction' => ['0.5', 0.5],
+            'a fraction with one significant digit after zeros' => ['0.0000000000000001', 1.0E-16],
+            // A leading zero makes it a code (a zip code, "007"), kept as written.
+            'a code with a leading zero' => ['007', '007'],
+            'a zip code' => ['01310', '01310'],
+            'fifteen digits' => ['123456789012345', 123456789012345],
+            'sixteen digits' => ['1234567890123456', '1234567890123456'],
+            'eighteen digits' => ['123456789012345678', '123456789012345678'],
+            'more digits than a float holds' => ['12345678901234567.89', '12345678901234567.89'],
+            'seventeen significant digits' => ['99999999999999.999', '99999999999999.999'],
+            'twenty-one digits' => ['123456789012345678901', '123456789012345678901'],
+            'an exponent' => ['1e999', '1e999'],
+            'text' => ['N/A', 'N/A'],
+        ];
     }
 
-    public function test_export_keeps_a_string_a_float_cannot_hold_exactly(): void
+    #[DataProvider('exportedNumbers')]
+    public function test_export_turns_a_number_string_into_a_number_only_when_nothing_is_lost(string $value, string|int|float $expected): void
     {
-        $column = NumberColumn::make('total');
-
-        $this->assertSame('12345678901234567.89', $column->exportValue(['total' => '12345678901234567.89']));
-        $this->assertSame('99999999999999.999', $column->exportValue(['total' => '99999999999999.999']));
-        $this->assertSame('123456789012345678901', $column->exportValue(['total' => '123456789012345678901']));
-        $this->assertSame('1e999', $column->exportValue(['total' => '1e999']));
-        $this->assertSame('N/A', $column->exportValue(['total' => 'N/A']));
+        $this->assertSame($expected, NumberColumn::make('total')->exportValue(['total' => $value]));
     }
 
     public function test_export_leaves_an_exporter_result_alone(): void
@@ -192,12 +203,6 @@ class NumberColumnTest extends TestCase
         $this->assertSame('R$ 10', NumberColumn::make('total')->formatUsing(fn ($value) => 'R$ '.$value)->build(['total' => 10]));
         $this->assertSame('N/A', NumberColumn::make('total')->build(['total' => 'N/A']));
         $this->assertSame('&lt;b&gt;', NumberColumn::make('total')->build(['total' => '<b>']));
-    }
-
-    public function test_an_integer_with_more_digits_than_a_spreadsheet_holds_stays_text(): void
-    {
-        $this->assertSame('123456789012345678', NumberColumn::make('id')->exportValue(['id' => '123456789012345678']));
-        $this->assertSame(123456789012345, NumberColumn::make('id')->exportValue(['id' => '123456789012345']));
     }
 
     public function test_a_number_rounds_half_up_with_intl_and_without_it(): void
@@ -233,6 +238,25 @@ class NumberColumnTest extends TestCase
         $this->withoutIntl(function () use ($column) {
             $this->assertSame('BRL 1,234,567,890,123,456.50', $column->build(['amount' => '1234567890123456.5']));
         });
+    }
+
+    public function test_a_long_number_below_one_keeps_its_zero(): void
+    {
+        config(['datatable.number' => ['decimal_separator' => ',', 'thousands_separator' => '.']]);
+
+        $this->assertSame('0,1234567890123456789', NumberColumn::make('n')->build(['n' => '0.1234567890123456789']));
+    }
+
+    public function test_a_long_negative_number_that_rounds_to_zero_shows_no_sign(): void
+    {
+        config(['datatable.number' => ['decimal_separator' => ',', 'thousands_separator' => '.']]);
+
+        $this->assertSame('0,00', NumberColumn::make('n')->decimals(2)->build(['n' => '-0.001234567890123456789']));
+    }
+
+    public function test_a_currency_below_one_half_keeps_its_cents(): void
+    {
+        $this->assertSame('$0.40', NumberColumn::make('amount')->currency('USD')->build(['amount' => 0.4]));
     }
 
     public function test_decimals_below_zero_count_as_none(): void

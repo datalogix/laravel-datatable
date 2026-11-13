@@ -7,17 +7,28 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\HtmlString;
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-class ColumnExportSanitizationTest extends TestCase
+class ColumnExportValueTest extends TestCase
 {
-    public function test_it_leaves_formula_like_values_to_the_writers_that_guard_them(): void
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function formulaLikeValues(): array
     {
-        $column = TextColumn::make('note');
+        return [
+            'an equals sign' => ['=cmd'],
+            'a plus sign' => ['+1+1'],
+            'a minus sign' => ['-2+2'],
+            'an at sign' => ['@SUM(A1)'],
+        ];
+    }
 
-        foreach (['=cmd', '+1+1', '-2+2', '@SUM(A1)'] as $dangerous) {
-            $this->assertSame($dangerous, $column->exportValue(['note' => $dangerous]));
-        }
+    #[DataProvider('formulaLikeValues')]
+    public function test_it_leaves_formula_like_values_to_the_writers_that_guard_them(string $value): void
+    {
+        $this->assertSame($value, TextColumn::make('note')->exportValue(['note' => $value]));
     }
 
     public function test_it_leaves_ordinary_values_untouched(): void
@@ -27,13 +38,18 @@ class ColumnExportSanitizationTest extends TestCase
         $this->assertSame('Hello world', $column->exportValue(['note' => 'Hello world']));
     }
 
-    public function test_it_formats_carbon_instances_without_crashing(): void
+    public function test_a_date_exports_as_y_m_d_h_i_s(): void
     {
         $column = TextColumn::make('created_at');
 
         $value = $column->exportValue(['created_at' => Carbon::create(2024, 1, 2, 3, 4, 5)]);
 
         $this->assertSame('2024-01-02 03:04:05', $value);
+    }
+
+    public function test_an_object_that_is_not_stringable_exports_as_json(): void
+    {
+        $this->assertSame('{"a":1}', TextColumn::make('meta')->exportValue(['meta' => (object) ['a' => 1]]));
     }
 
     public function test_markup_is_exported_as_the_text_it_shows(): void

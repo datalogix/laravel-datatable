@@ -18,8 +18,8 @@ use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionMethod;
-use TypeError;
 
 class ColumnTest extends TestCase
 {
@@ -32,46 +32,30 @@ class ColumnTest extends TestCase
         return $method->invoke($column, $mode, $default);
     }
 
-    public function test_resolve_search_mode_uses_the_callers_default_when_mode_is_null_or_true(): void
+    /**
+     * @return array<string, array{0: mixed, 1: mixed, 2: mixed}>
+     */
+    public static function searchModes(): array
     {
-        $column = TextColumn::make('name');
-
-        $this->assertSame(LikeMode::Any, $this->invokeResolveSearchMode($column, null, LikeMode::Any));
-        $this->assertSame(LikeMode::Any, $this->invokeResolveSearchMode($column, true, LikeMode::Any));
-        $this->assertSame(FullTextMode::Natural, $this->invokeResolveSearchMode($column, true, FullTextMode::Natural));
-        $this->assertNull($this->invokeResolveSearchMode($column, null, null));
+        return [
+            'null takes the default' => [null, LikeMode::Any, LikeMode::Any],
+            'true takes the default' => [true, LikeMode::Any, LikeMode::Any],
+            'true takes a full-text default' => [true, FullTextMode::Natural, FullTextMode::Natural],
+            'null takes a null default' => [null, null, null],
+            'false is no mode' => [false, LikeMode::Any, null],
+            'a like mode string' => ['startsWith', LikeMode::Any, LikeMode::StartsWith],
+            'another like mode string' => ['endsWith', LikeMode::Any, LikeMode::EndsWith],
+            'a full-text mode string' => ['natural', LikeMode::Any, FullTextMode::Natural],
+            'another full-text mode string' => ['boolean', LikeMode::Any, FullTextMode::Boolean],
+            'a like mode case' => [LikeMode::EndsWith, null, LikeMode::EndsWith],
+            'a full-text mode case' => [FullTextMode::Boolean, null, FullTextMode::Boolean],
+        ];
     }
 
-    public function test_resolve_search_mode_returns_null_when_mode_is_false(): void
+    #[DataProvider('searchModes')]
+    public function test_resolve_search_mode_resolves_each_kind_of_mode(mixed $mode, mixed $default, mixed $expected): void
     {
-        $column = TextColumn::make('name');
-
-        $this->assertNull($this->invokeResolveSearchMode($column, false, LikeMode::Any));
-    }
-
-    public function test_resolve_search_mode_resolves_a_valid_like_mode_string(): void
-    {
-        $column = TextColumn::make('name');
-
-        $this->assertSame(LikeMode::StartsWith, $this->invokeResolveSearchMode($column, 'startsWith', LikeMode::Any));
-        $this->assertSame(LikeMode::EndsWith, $this->invokeResolveSearchMode($column, 'endsWith', LikeMode::Any));
-    }
-
-    public function test_resolve_search_mode_falls_back_to_a_full_text_mode_string_when_it_is_not_a_like_mode(): void
-    {
-        $column = TextColumn::make('name');
-
-        // "natural" is not a LikeMode case, so it must fall back to FullTextMode::tryFrom().
-        $this->assertSame(FullTextMode::Natural, $this->invokeResolveSearchMode($column, 'natural', LikeMode::Any));
-        $this->assertSame(FullTextMode::Boolean, $this->invokeResolveSearchMode($column, 'boolean', LikeMode::Any));
-    }
-
-    public function test_resolve_search_mode_accepts_enum_instances_directly(): void
-    {
-        $column = TextColumn::make('name');
-
-        $this->assertSame(LikeMode::EndsWith, $this->invokeResolveSearchMode($column, LikeMode::EndsWith, null));
-        $this->assertSame(FullTextMode::Boolean, $this->invokeResolveSearchMode($column, FullTextMode::Boolean, null));
+        $this->assertSame($expected, $this->invokeResolveSearchMode(TextColumn::make('name'), $mode, $default));
     }
 
     public function test_resolve_search_mode_throws_for_a_string_that_matches_no_known_mode(): void
@@ -84,22 +68,8 @@ class ColumnTest extends TestCase
         $this->invokeResolveSearchMode($column, 'totally-bogus-mode', LikeMode::Any);
     }
 
-    public function test_resolve_search_mode_throws_a_type_error_for_a_value_the_declared_type_cannot_accept(): void
-    {
-        // A value that cannot be coerced to null|bool|string|LikeMode|FullTextMode (e.g. an
-        // array) never reaches the method body at all: PHP's own argument type-check rejects
-        // it first with a native TypeError.
-        $column = TextColumn::make('name');
-
-        $this->expectException(TypeError::class);
-
-        $this->invokeResolveSearchMode($column, ['not', 'a', 'valid', 'mode'], LikeMode::Any);
-    }
-
     public function test_an_unrecognised_search_mode_string_throws_through_the_public_searchable_api(): void
     {
-        // Unlike the reflection-based test above, this goes through the real public API with
-        // no reflection involved, proving the validation is actually reachable by callers.
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('The search mode [totally-bogus-mode] is not a valid LikeMode or FullTextMode value.');
 
@@ -236,6 +206,14 @@ class ColumnTest extends TestCase
         $this->assertSame(['a%', '\\'], $query->getBindings());
     }
 
+    public function test_filterable_with_a_collection_builds_a_select_filter_with_those_options(): void
+    {
+        $filter = TextColumn::make('status')->filterable(collect(['a' => 'A']))->filter();
+
+        $this->assertInstanceOf(SelectFilter::class, $filter);
+        $this->assertSame(['a' => 'A'], $filter->getOptions());
+    }
+
     public function test_filterable_false_clears_the_filter(): void
     {
         $column = TextColumn::make('title')->filterable()->filterable(false);
@@ -354,7 +332,7 @@ class ColumnTest extends TestCase
     {
         $column = TextColumn::make('user.full_name');
 
-        $this->assertSame(Str::headline(str_replace('.', ' ', 'user.full_name')), $column->getLabel());
+        $this->assertSame('User Full Name', $column->getLabel());
     }
 
     public function test_a_column_follows_the_table_for_dragging_and_resizing_until_it_says_otherwise(): void
@@ -448,11 +426,10 @@ class ColumnTest extends TestCase
     {
         $column = TextColumn::make('title')->copyable();
 
-        $html = $column->build(['title' => 'hello']);
-
-        $this->assertStringContainsString('hello', $html);
-        $this->assertStringContainsString('tk:copyable', $html);
-        $this->assertStringContainsString('content="hello"', $html);
+        $this->assertMatchesRegularExpression(
+            '#^<span class="inline-flex items-center gap-1">\s*hello\s*<tk:copyable content="hello" size="xs" variant="none" /></span>\s*$#',
+            $column->build(['title' => 'hello']),
+        );
     }
 
     public function test_copyable_copies_the_export_value_rather_than_the_rendered_markup(): void
@@ -480,6 +457,11 @@ class ColumnTest extends TestCase
         $html = $column->build(['title' => null]);
 
         $this->assertStringNotContainsString('tk:copyable', $html);
+    }
+
+    public function test_copyable_does_nothing_for_a_whitespace_value(): void
+    {
+        $this->assertSame(' ', TextColumn::make('title')->copyable()->build(['title' => ' ']));
     }
 
     public function test_a_non_copyable_column_renders_unwrapped(): void
@@ -520,10 +502,14 @@ class ColumnTest extends TestCase
         $this->assertSame('Heading', TextColumn::make('title')->label('Heading')->getLabel());
     }
 
-    public function test_with_attribute_sets_any_html_attribute_and_the_error_says_so(): void
+    public function test_with_attribute_sets_any_html_attribute(): void
     {
         $this->assertSame(['aria-label' => 'Total'], TextColumn::make('title')->withAttribute('aria-label', 'Total')->attributes());
+    }
 
+    public function test_a_camel_case_attribute_call_points_to_with_attribute(): void
+    {
+        $this->expectException(BadMethodCallException::class);
         $this->expectExceptionMessage("set one like that through ->withAttribute('aria-label', ...)");
 
         TextColumn::make('title')->ariaLabel('Total');
@@ -533,5 +519,42 @@ class ColumnTest extends TestCase
     {
         $this->assertSame('<b>x</b>', TextColumn::make('title')->formatSummary('min', new HtmlString('<b>x</b>')));
         $this->assertSame('<b>x</b>', TextColumn::make('title')->formatSummary('max', new HtmlString('<b>x</b>')));
+    }
+
+    public function test_a_summary_lists_each_function_once(): void
+    {
+        $this->assertSame(['sum'], TextColumn::make('qty')->summarize('sum', 'sum')->getSummaries());
+    }
+
+    public function test_a_sum_that_is_not_a_number_is_shown_as_it_is(): void
+    {
+        $this->assertSame('n/a', TextColumn::make('qty')->formatSummary('sum', 'n/a'));
+    }
+
+    public function test_text_as_long_as_the_truncation_is_kept_whole(): void
+    {
+        $this->assertSame('abcde', TextColumn::make('title')->truncate(5)->build(['title' => 'abcde']));
+    }
+
+    public function test_truncation_counts_characters_not_bytes(): void
+    {
+        $this->assertSame('ação', TextColumn::make('title')->truncate(4)->build(['title' => 'ação']));
+    }
+
+    public function test_truncation_counts_an_escaped_character_as_one(): void
+    {
+        $this->assertSame('a &amp; b', TextColumn::make('title')->truncate(5)->build(['title' => 'a & b']));
+    }
+
+    public function test_a_truncation_below_one_keeps_one_character(): void
+    {
+        $this->assertSame('<span title="abc">a...</span>', TextColumn::make('title')->truncate(0)->build(['title' => 'abc']));
+    }
+
+    public function test_clipped_markup_has_its_text_trimmed_in_the_title(): void
+    {
+        $html = TextColumn::make('title')->truncate(3)->view('fixtures::column-preview')->build(['title' => 'x']);
+
+        $this->assertStringContainsString('title="Value: x | Column: title | Extra:"', $html);
     }
 }

@@ -6,8 +6,8 @@ use Datalogix\DataTable\Columns\RelationColumn;
 use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\HtmlString;
-use ReflectionProperty;
 use Stringable;
 
 enum RelationTagStatus: string
@@ -24,13 +24,16 @@ class RelationColumnTest extends TestCase
 {
     use RendersTallKitStubs;
 
-    public function test_configure_sets_the_relation_view(): void
+    public function test_cells_render_with_the_relation_view(): void
     {
-        $column = RelationColumn::make('tags');
+        $rendered = false;
+        View::composer('datatable::columns.relation', function () use (&$rendered) {
+            $rendered = true;
+        });
 
-        $property = new ReflectionProperty($column, 'view');
+        RelationColumn::make('tags')->build(['tags' => ['a']]);
 
-        $this->assertSame('datatable::columns.relation', $property->getValue($column));
+        $this->assertTrue($rendered);
     }
 
     public function test_items_wraps_a_plain_array_and_stringifies_each_entry(): void
@@ -91,6 +94,18 @@ class RelationColumnTest extends TestCase
 
         $this->assertSame(['a'], $column->visibleItems(['a', 'b', 'c'])->all());
         $this->assertSame(2, $column->remainingCount(['a', 'b', 'c']));
+    }
+
+    public function test_a_null_max_shows_every_item_again(): void
+    {
+        $column = RelationColumn::make('tags')->max(1)->max(null);
+
+        $this->assertSame(['a', 'b'], $column->visibleItems(['a', 'b'])->all());
+    }
+
+    public function test_filterable_matches_the_attribute_of_the_related_records(): void
+    {
+        $this->assertSame('tags.name', RelationColumn::make('tags')->attribute('name')->filterable()->filter()->getColumn());
     }
 
     public function test_remaining_count_is_zero_when_max_is_not_exceeded(): void
