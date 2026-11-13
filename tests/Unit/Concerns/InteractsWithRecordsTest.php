@@ -10,6 +10,7 @@ use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostWithRelations;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class InteractsWithRecordsTest extends TestCase
 {
@@ -152,15 +153,47 @@ class InteractsWithRecordsTest extends TestCase
         );
     }
 
-    public function test_normalize_record_keys_drops_null_and_empty_string_values(): void
+    #[DataProvider('recordKeys')]
+    public function test_normalize_record_keys_keeps_only_distinct_int_and_non_empty_string_keys(array $keys, array $expected): void
     {
-        $first = Post::create(['title' => 'First']);
-
         $builder = DataTableBuilder::make(key: 'records-normalize')->for(Post::class);
 
-        $records = $builder->resolveSelectedRecords([$first->getKey(), null, '', 0]);
+        $this->assertSame($expected, $builder->normalizeRecordKeys($keys));
+    }
 
-        // 0 is a "falsy" but valid key (not null/''), it just won't match any record.
-        $this->assertCount(1, $records);
+    public static function recordKeys(): array
+    {
+        return [
+            'null' => [[1, null], [1]],
+            'empty string' => [[1, ''], [1]],
+            'zero is a key' => [[0, 2], [0, 2]],
+            'duplicates' => [[1, 1, 'a', 'a'], [1, 'a']],
+            'not a plain key' => [[1, 1.5, true, ['x']], [1]],
+        ];
+    }
+
+    public function test_record_key_reads_a_key_name_with_its_table_by_its_attribute(): void
+    {
+        $post = Post::create(['title' => 'Hello', 'slug' => 'hello']);
+
+        $builder = DataTableBuilder::make(key: 'records-qualified-key')
+            ->for(Post::class)
+            ->recordKeyName('posts.slug');
+
+        $this->assertSame('hello', $builder->recordKey($post));
+        $this->assertSame('hello', $builder->recordKey((object) ['slug' => 'hello']));
+    }
+
+    public function test_matching_records_without_a_limit_reads_past_the_first_chunk(): void
+    {
+        Post::query()->insert(array_map(fn (int $i): array => ['title' => "Post {$i}"], range(1, 1001)));
+
+        $builder = DataTableBuilder::make(key: 'records-matching-chunks')
+            ->for(Post::class)
+            ->column(TextColumn::make('title'))
+            ->maxSelection(null);
+
+        // Read 1000 at a time by key: the second chunk starts after the last key of the first.
+        $this->assertSame(1001, $builder->matchingRecords(DataTableState::fromArray([]))->count());
     }
 }

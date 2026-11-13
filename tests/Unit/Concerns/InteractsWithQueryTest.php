@@ -99,28 +99,44 @@ class InteractsWithQueryTest extends TestCase
         $builder->query();
     }
 
-    public function test_a_base_query_with_or_where_keeps_the_tables_own_wheres_inside_of_it(): void
+    public function test_a_search_on_a_base_query_with_or_where_stays_inside_of_it(): void
+    {
+        $builder = $this->orWhereTable();
+
+        $this->assertSame(['public'], $builder->apply(DataTableState::fromArray(['search' => 'public']))->pluck('title')->all());
+        $this->assertSame([], $builder->apply(DataTableState::fromArray(['search' => 'other']))->pluck('title')->all());
+    }
+
+    public function test_a_base_query_with_or_where_lists_only_its_own_rows(): void
+    {
+        $builder = $this->orWhereTable();
+
+        $this->assertSame(3, $builder->apply(DataTableState::fromArray([]))->count());
+        $this->assertSame(['mine-a', 'mine-b', 'public'], $builder->matchingRecords(DataTableState::fromArray([]))->pluck('title')->all());
+    }
+
+    public function test_a_key_outside_of_a_base_query_with_or_where_finds_nothing(): void
+    {
+        $builder = $this->orWhereTable();
+
+        // The fourth post is outside of the table's rows: a key forged by the client.
+        $this->assertNull($builder->resolveRecord(4));
+        $this->assertSame([], $builder->resolveSelectedRecords([4])->all());
+        $this->assertFalse($builder->hasSelectedRecords([4]));
+        $this->assertSame('public', $builder->resolveRecord(3)?->title);
+    }
+
+    protected function orWhereTable(): DataTableBuilder
     {
         Post::create(['title' => 'mine-a', 'slug' => 'mine']);
         Post::create(['title' => 'mine-b', 'slug' => 'mine']);
         Post::create(['title' => 'public', 'slug' => 'pub']);
-        $other = Post::create(['title' => 'other']);
+        Post::create(['title' => 'other']);
 
-        $builder = DataTableBuilder::make(key: 'query-or-where')
+        return DataTableBuilder::make(key: 'query-or-where')
             ->for(Post::query()->where('slug', 'mine')->orWhere('slug', 'pub'))
             ->column(TextColumn::make('title')->searchable())
             ->bulkAction(BulkAction::make('noop')->handleUsing(fn () => null));
-
-        $this->assertSame(['public'], $builder->apply(DataTableState::fromArray(['search' => 'public']))->pluck('title')->all());
-        $this->assertSame([], $builder->apply(DataTableState::fromArray(['search' => 'other']))->pluck('title')->all());
-        $this->assertSame(3, $builder->apply(DataTableState::fromArray([]))->count());
-        $this->assertSame(['mine-a', 'mine-b', 'public'], $builder->matchingRecords(DataTableState::fromArray([]))->pluck('title')->all());
-
-        // A key outside of the table's rows, forged by the client, finds nothing.
-        $this->assertNull($builder->resolveRecord($other->id));
-        $this->assertSame([], $builder->resolveSelectedRecords([$other->id])->all());
-        $this->assertFalse($builder->hasSelectedRecords([$other->id]));
-        $this->assertSame('public', $builder->resolveRecord(3)?->title);
     }
 
     public function test_an_or_where_added_by_modify_query_using_is_grouped_too(): void

@@ -3,30 +3,23 @@
 namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Filters\FullTextMode;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 class FullTextModeTest extends TestCase
 {
-    public function test_options_for_natural(): void
+    #[DataProvider('modes')]
+    public function test_options_name_the_mode_for_where_full_text(FullTextMode $mode, array $expected): void
     {
-        $this->assertSame(['mode' => 'natural'], FullTextMode::Natural->options());
+        $this->assertSame($expected, $mode->options());
     }
 
-    public function test_options_for_boolean(): void
+    public static function modes(): array
     {
-        $this->assertSame(['mode' => 'boolean'], FullTextMode::Boolean->options());
-    }
-
-    public function test_options_for_natural_with_expansion(): void
-    {
-        $this->assertSame(['mode' => 'natural', 'expanded' => true], FullTextMode::NaturalWithExpansion->options());
-    }
-
-    public function test_try_from_resolves_the_expected_cases(): void
-    {
-        $this->assertSame(FullTextMode::Natural, FullTextMode::tryFrom('natural'));
-        $this->assertSame(FullTextMode::Boolean, FullTextMode::tryFrom('boolean'));
-        $this->assertSame(FullTextMode::NaturalWithExpansion, FullTextMode::tryFrom('naturalWithExpansion'));
-        $this->assertNull(FullTextMode::tryFrom('bogus'));
+        return [
+            'natural' => [FullTextMode::Natural, ['mode' => 'natural']],
+            'boolean' => [FullTextMode::Boolean, ['mode' => 'boolean']],
+            'natural with expansion' => [FullTextMode::NaturalWithExpansion, ['mode' => 'natural', 'expanded' => true]],
+        ];
     }
 }

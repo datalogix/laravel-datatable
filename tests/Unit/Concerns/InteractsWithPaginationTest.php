@@ -8,6 +8,7 @@ use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Pagination\LengthAwarePaginator;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class InteractsWithPaginationTest extends TestCase
 {
@@ -49,7 +50,16 @@ class InteractsWithPaginationTest extends TestCase
             ->perPageOptions([50, 10, 50]);
 
         $this->assertSame([10, 25, 50], $builder->availablePerPageOptions());
+    }
+
+    public function test_empty_per_page_options_offer_no_page_sizes(): void
+    {
         $this->assertSame([], DataTableBuilder::make(key: 'pagination-options-none')->perPageOptions([])->availablePerPageOptions());
+    }
+
+    public function test_null_per_page_options_offer_no_page_sizes(): void
+    {
+        $this->assertSame([], DataTableBuilder::make(key: 'pagination-options-null')->perPageOptions(null)->availablePerPageOptions());
     }
 
     public function test_has_per_page_options_is_false_with_only_one_option(): void
@@ -110,52 +120,27 @@ class InteractsWithPaginationTest extends TestCase
         $this->assertInstanceOf(LengthAwarePaginator::class, $rows);
     }
 
-    public function test_normalize_per_page_keeps_the_requested_value_when_it_matches_the_builder_default(): void
+    #[DataProvider('requestedPerPages')]
+    public function test_allowed_per_page_takes_an_offered_page_size_and_falls_back_to_the_default_otherwise(array $options, int $requested, int $expected): void
     {
-        $builder = DataTableBuilder::make(key: 'pagination-normalize-default')
+        $builder = DataTableBuilder::make(key: 'pagination-allowed-per-page')
             ->for(Post::class)
             ->perPage(15)
-            ->perPageOptions([5, 15, 30]);
+            ->perPageOptions($options);
 
-        $rows = $builder->paginate(DataTableState::fromArray(['perPage' => 15]));
+        $rows = $builder->paginate(DataTableState::fromArray(['perPage' => $requested]));
 
-        $this->assertSame(15, $rows->perPage());
+        $this->assertSame($expected, $rows->perPage());
     }
 
-    public function test_normalize_per_page_keeps_a_requested_value_present_in_the_options(): void
+    public static function requestedPerPages(): array
     {
-        $builder = DataTableBuilder::make(key: 'pagination-normalize-present')
-            ->for(Post::class)
-            ->perPage(15)
-            ->perPageOptions([5, 15, 30]);
-
-        $rows = $builder->paginate(DataTableState::fromArray(['perPage' => 30]));
-
-        $this->assertSame(30, $rows->perPage());
-    }
-
-    public function test_normalize_per_page_falls_back_to_the_builder_default_when_the_requested_value_is_absent(): void
-    {
-        $builder = DataTableBuilder::make(key: 'pagination-normalize-absent')
-            ->for(Post::class)
-            ->perPage(15)
-            ->perPageOptions([5, 15, 30]);
-
-        $rows = $builder->paginate(DataTableState::fromArray(['perPage' => 999]));
-
-        $this->assertSame(15, $rows->perPage());
-    }
-
-    public function test_normalize_per_page_falls_back_to_the_builder_default_when_there_are_no_options(): void
-    {
-        $builder = DataTableBuilder::make(key: 'pagination-normalize-no-options')
-            ->for(Post::class)
-            ->perPage(15)
-            ->perPageOptions([]);
-
-        $rows = $builder->paginate(DataTableState::fromArray(['perPage' => 999]));
-
-        $this->assertSame(15, $rows->perPage());
+        return [
+            'the default' => [[5, 15, 30], 15, 15],
+            'an offered size' => [[5, 15, 30], 30, 30],
+            'a size not offered' => [[5, 15, 30], 999, 15],
+            'no options at all' => [[], 999, 15],
+        ];
     }
 
     public function test_paginate_clamps_an_out_of_range_page_to_the_last_page(): void

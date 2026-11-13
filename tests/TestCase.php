@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Tests;
 
 use Datalogix\DataTable\DataTableServiceProvider;
+use Datalogix\DataTable\Support\ColumnType;
 use Datalogix\DataTable\Tests\Support\FixturesServiceProvider;
 use Datalogix\DataTable\Tests\Support\TallKitFacadeStub;
 use GrahamCampbell\TestBench\AbstractPackageTestCase;
@@ -17,6 +18,9 @@ abstract class TestCase extends AbstractPackageTestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // Column types are cached for the whole process: a table recreated by another test could be read with the old type.
+        (new \ReflectionProperty(ColumnType::class, 'types'))->setValue(null, []);
 
         Schema::create('posts', function ($table) {
             $table->id();

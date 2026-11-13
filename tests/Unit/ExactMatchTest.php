@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Grammars\PostgresGrammar;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Support\Facades\Schema;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class ExactMatchTest extends TestCase
 {
@@ -82,11 +83,39 @@ class ExactMatchTest extends TestCase
         $this->assertSame(['select * from "exact_matches" where "active" = ?', [0]], $this->match('active', '0'));
     }
 
-    public function test_a_value_the_column_cant_hold_matches_nothing(): void
+    #[DataProvider('valuesTheColumnCantHold')]
+    public function test_a_value_the_column_cant_hold_matches_nothing(string $column, string $value): void
     {
-        foreach ([['id', 'abc'], ['id', '12abc'], ['id', '10.5'], ['price', 'abc'], ['day', 'now'], ['day', '2026-02-31'], ['active', 'maybe']] as [$column, $value]) {
-            $this->assertSame('select * from "exact_matches" where 1 = 0', $this->match($column, $value)[0], "{$column} = {$value}");
-        }
+        $this->assertSame(['select * from "exact_matches" where 1 = 0', []], $this->match($column, $value));
+    }
+
+    public static function valuesTheColumnCantHold(): array
+    {
+        return [
+            'a word for an integer' => ['id', 'abc'],
+            'a number followed by text' => ['id', '12abc'],
+            'a fraction for an integer' => ['id', '10.5'],
+            'a number too big for an integer' => ['id', '1e30'],
+            'a word for a decimal' => ['price', 'abc'],
+            'a relative date' => ['day', 'now'],
+            'a day the month does not have' => ['day', '2026-02-31'],
+            'a word for a boolean' => ['active', 'maybe'],
+        ];
+    }
+
+    public function test_true_and_false_in_any_case_match_where_booleans_are_integers(): void
+    {
+        $valueFor = (new \ReflectionMethod(ExactMatch::class, 'valueFor'))->getClosure();
+
+        $this->assertSame(1, $valueFor('integer', 'TRUE'));
+        $this->assertSame(0, $valueFor('integer', 'False'));
+    }
+
+    public function test_a_date_time_keeps_its_fraction_of_a_second(): void
+    {
+        $valueFor = (new \ReflectionMethod(ExactMatch::class, 'valueFor'))->getClosure();
+
+        $this->assertSame('2026-01-02 10:00:00.5', $valueFor('date', '2026-01-02 10:00:00.5'));
     }
 
     public function test_it_finds_rows_by_value(): void
@@ -153,15 +182,26 @@ class ExactMatchTest extends TestCase
         });
     }
 
-    public function test_a_type_not_known_to_be_text_is_compared_as_text_on_postgres_and_sql_server(): void
+    #[DataProvider('typesWithoutCategory')]
+    public function test_a_type_not_known_to_be_one_of_the_categories_has_none(string $type): void
     {
-        foreach (['jsonb', 'inet', 'interval', 'xml', 'ntext', 'mood'] as $type) {
-            $this->assertNull(ColumnType::category($type), $type);
-        }
+        $this->assertNull(ColumnType::category($type));
+    }
 
-        foreach (['varchar', 'text', 'nvarchar', 'bpchar', 'citext', 'enum'] as $type) {
-            $this->assertSame('text', ColumnType::category($type), $type);
-        }
+    public static function typesWithoutCategory(): array
+    {
+        return array_combine($types = ['jsonb', 'inet', 'interval', 'xml', 'ntext', 'mood'], array_map(fn (string $type): array => [$type], $types));
+    }
+
+    #[DataProvider('textTypes')]
+    public function test_a_text_type_is_in_the_text_category(string $type): void
+    {
+        $this->assertSame('text', ColumnType::category($type));
+    }
+
+    public static function textTypes(): array
+    {
+        return array_combine($types = ['varchar', 'text', 'nvarchar', 'bpchar', 'citext', 'enum'], array_map(fn (string $type): array => [$type], $types));
     }
 
     public function test_only_true_false_one_and_zero_match_a_boolean_on_every_database(): void
@@ -170,12 +210,23 @@ class ExactMatchTest extends TestCase
 
         $this->assertTrue($valueFor('boolean', 'TRUE'));
         $this->assertFalse($valueFor('boolean', '0'));
+    }
 
-        // Postgres and SQL Server have a boolean type, MySQL and SQLite a tinyint: "yes" finds nothing on either.
-        foreach (['yes', 'no', 'on', 'off'] as $word) {
-            $this->assertNull($valueFor('boolean', $word), $word);
-            $this->assertNull($valueFor('integer', $word), $word);
-        }
+    /**
+     * Postgres and SQL Server have a boolean type, MySQL and SQLite a tinyint: "yes" finds nothing on either.
+     */
+    #[DataProvider('otherBooleanWords')]
+    public function test_other_boolean_words_match_neither_a_boolean_nor_an_integer(string $word): void
+    {
+        $valueFor = (new \ReflectionMethod(ExactMatch::class, 'valueFor'))->getClosure();
+
+        $this->assertNull($valueFor('boolean', $word));
+        $this->assertNull($valueFor('integer', $word));
+    }
+
+    public static function otherBooleanWords(): array
+    {
+        return array_combine($words = ['yes', 'no', 'on', 'off'], array_map(fn (string $word): array => [$word], $words));
     }
 
     public function test_a_column_whose_type_cant_be_read_is_compared_as_text_on_postgres_and_sql_server(): void
@@ -189,6 +240,13 @@ class ExactMatchTest extends TestCase
         });
 
         $this->assertSame(['select * from "exact_matches" where "meta" = ?', ['abc']], $this->match('meta', 'abc'));
+    }
+
+    public function test_a_boolean_for_a_column_whose_type_cant_be_read_is_compared_as_it_is_on_postgres(): void
+    {
+        $this->withQueryGrammar(PostgresGrammar::class, function () {
+            $this->assertSame(['select * from "exact_matches" where "meta" = ?', [true]], $this->match('meta', true));
+        });
     }
 
     public function test_a_select_option_is_matched_as_the_column_value_one_or_several(): void
@@ -210,11 +268,11 @@ class ExactMatchTest extends TestCase
 
     public function test_a_type_that_couldnt_be_read_is_read_again_later(): void
     {
-        $this->assertNull(ColumnType::of($this->matchesQuery(), 'later_table.day'));
+        $this->assertNull(ColumnType::of($this->matchesQuery(), 'exact_matches_created_later.day'));
 
-        Schema::create('later_table', fn ($table) => $table->date('day'));
+        Schema::create('exact_matches_created_later', fn ($table) => $table->date('day'));
 
-        $this->assertSame('date', ColumnType::of($this->matchesQuery(), 'later_table.day'));
+        $this->assertSame('date', ColumnType::of($this->matchesQuery(), 'exact_matches_created_later.day'));
     }
 
     public function test_a_date_or_time_out_of_range_matches_nothing(): void
@@ -225,10 +283,18 @@ class ExactMatchTest extends TestCase
         $this->assertSame(['select * from "exact_matches" where 1 = 0', []], $this->match('opens_at', '25:00'));
     }
 
-    public function test_a_json_path_an_expression_or_an_alias_has_no_type(): void
+    #[DataProvider('columnsWithoutType')]
+    public function test_a_json_path_an_expression_or_an_alias_has_no_type(string $column): void
     {
-        foreach (['meta->price', 'lower(code)', 'code as c'] as $column) {
-            $this->assertNull(ColumnType::of($this->matchesQuery(), $column), $column);
-        }
+        $this->assertNull(ColumnType::of($this->matchesQuery(), $column));
+    }
+
+    public static function columnsWithoutType(): array
+    {
+        return [
+            'a json path' => ['meta->price'],
+            'an expression' => ['lower(code)'],
+            'an alias' => ['code as c'],
+        ];
     }
 }

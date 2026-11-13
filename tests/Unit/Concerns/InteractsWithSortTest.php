@@ -11,6 +11,7 @@ use Datalogix\DataTable\Tests\Fixtures\PostWithRelations;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Builder;
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class InteractsWithSortTest extends TestCase
 {
@@ -47,7 +48,7 @@ class InteractsWithSortTest extends TestCase
         DataTableBuilder::make(key: 'sort-invalid-direction')->sort('title', 'not-a-real-direction');
     }
 
-    public function test_the_direction_is_case_insensitive(): void
+    public function test_sorts_returns_the_default_sorts_with_the_direction_in_lower_case(): void
     {
         $builder = DataTableBuilder::make(key: 'sort-uppercase-direction')
             ->for(Post::class)
@@ -113,16 +114,6 @@ class InteractsWithSortTest extends TestCase
         $this->assertStringEndsWith('order by "posts"."id" asc', strtolower($query->toSql()));
     }
 
-    public function test_sorts_returns_the_configured_default_sorts(): void
-    {
-        $builder = DataTableBuilder::make(key: 'sort-getter')
-            ->for(Post::class)
-            ->column(TextColumn::make('title')->sortable())
-            ->sort('title', 'desc');
-
-        $this->assertSame(['title' => 'desc'], $builder->sorts());
-    }
-
     public function test_the_primary_key_breaks_ties_after_the_requested_sorts(): void
     {
         $builder = DataTableBuilder::make(key: 'sort-stable')
@@ -168,19 +159,34 @@ class InteractsWithSortTest extends TestCase
         $this->assertStringEndsWith('order by "title" asc', strtolower($query->toSql()));
     }
 
-    public function test_grouped_distinct_and_union_queries_get_no_tiebreaker(): void
+    #[DataProvider('queriesWithoutTiebreaker')]
+    public function test_grouped_distinct_and_union_queries_get_no_tiebreaker(\Closure $base): void
     {
-        foreach ([
-            Post::query()->select('title')->groupBy('title'),
-            Post::query()->select('title')->distinct(),
-            Post::query()->select('title')->union(Post::query()->select('title')),
-        ] as $base) {
-            $builder = DataTableBuilder::make(key: 'sort-stable-skipped')
-                ->for($base)
-                ->column(TextColumn::make('title'));
+        $builder = DataTableBuilder::make(key: 'sort-stable-skipped')
+            ->for($base())
+            ->column(TextColumn::make('title'));
 
-            $this->assertStringNotContainsString('order by', strtolower($builder->apply(DataTableState::fromArray([]))->toSql()));
-        }
+        $this->assertStringNotContainsString('order by', strtolower($builder->apply(DataTableState::fromArray([]))->toSql()));
+    }
+
+    public static function queriesWithoutTiebreaker(): array
+    {
+        return [
+            'grouped' => [fn (): Builder => Post::query()->select('title')->groupBy('title')],
+            'distinct' => [fn (): Builder => Post::query()->select('title')->distinct()],
+            'union' => [fn (): Builder => Post::query()->select('title')->union(Post::query()->select('title'))],
+        ];
+    }
+
+    public function test_a_sort_replaces_the_order_the_query_came_with(): void
+    {
+        $builder = DataTableBuilder::make(key: 'sort-reorder')
+            ->for(Post::query()->orderByDesc('created_at'))
+            ->column(TextColumn::make('title')->sortable());
+
+        $query = $builder->apply(DataTableState::fromArray(['sorts' => ['title' => 'asc']]));
+
+        $this->assertStringEndsWith('order by "title" asc, "posts"."id" asc', $query->toSql());
     }
 
     public function test_a_hand_built_state_with_a_direction_that_is_no_string_falls_back_to_the_default(): void

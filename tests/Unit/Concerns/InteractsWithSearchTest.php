@@ -5,17 +5,27 @@ namespace Datalogix\DataTable\Tests\Unit\Concerns;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Filters\FullTextMode;
 use Datalogix\DataTable\Filters\LikeMode;
 use Datalogix\DataTable\Tests\Fixtures\FakeScoutBuilder;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostWithFakeScout;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Database\Query\Grammars\MySqlGrammar;
 use Illuminate\Database\Query\Grammars\PostgresGrammar;
 use InvalidArgumentException;
-use RuntimeException;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class InteractsWithSearchTest extends TestCase
 {
+    protected function tearDown(): void
+    {
+        PostWithFakeScout::$keys = [];
+        PostWithFakeScout::$lastSearchTerm = null;
+
+        parent::tearDown();
+    }
+
     public function test_has_search_is_false_when_nothing_is_configured(): void
     {
         $builder = DataTableBuilder::make(key: 'search-none')
@@ -136,22 +146,28 @@ class InteractsWithSearchTest extends TestCase
         $this->assertStringNotContainsString('"slug"', $query->toSql());
     }
 
-    public function test_a_full_text_mode_builds_a_fulltext_where_clause(): void
+    #[DataProvider('fullTextModes')]
+    public function test_a_full_text_mode_searches_with_match_against_in_that_mode_on_mysql(string|FullTextMode $mode, string $expected): void
     {
-        $builder = DataTableBuilder::make(key: 'search-fulltext')
-            ->for(Post::class)
-            ->searchUsing(['title' => 'natural']);
+        $this->withQueryGrammar(MySqlGrammar::class, function () use ($mode, $expected): void {
+            $query = DataTableBuilder::make(key: 'search-fulltext')
+                ->for(Post::class)
+                ->searchUsing(['title' => $mode])
+                ->apply(DataTableState::fromArray(['search' => 'hello']));
 
-        $query = $builder->apply(DataTableState::fromArray(['search' => 'hello']));
+            $this->assertStringContainsString($expected, $query->toSql());
+            $this->assertSame(['hello'], $query->getBindings());
+        });
+    }
 
-        // SQLite (used in these tests) does not support fulltext search, so
-        // compiling the query to SQL surfaces the underlying database
-        // engine's own RuntimeException. Reaching that exception proves the
-        // FullTextMode branch inside applySearch() was exercised.
-        $this->expectException(RuntimeException::class);
-        $this->expectExceptionMessage('This database engine does not support fulltext search operations.');
-
-        $query->toSql();
+    public static function fullTextModes(): array
+    {
+        return [
+            'natural' => ['natural', 'where ((match (`title`) against (? in natural language mode)))'],
+            'boolean' => ['boolean', 'where ((match (`title`) against (? in boolean mode)))'],
+            'natural with expansion' => ['naturalWithExpansion', 'where ((match (`title`) against (? in natural language mode with query expansion)))'],
+            'a FullTextMode instance' => [FullTextMode::Boolean, 'where ((match (`title`) against (? in boolean mode)))'],
+        ];
     }
 
     public function test_scout_search_throws_when_the_model_does_not_support_scout(): void
@@ -180,9 +196,9 @@ class InteractsWithSearchTest extends TestCase
             ->for(PostWithFakeScout::class)
             ->searchUsingScout();
 
-        $rows = $builder->apply(DataTableState::fromArray(['search' => 'hello']))->get();
+        $rows = $builder->apply(DataTableState::fromArray(['search' => 'scout-term']))->get();
 
-        $this->assertSame('hello', PostWithFakeScout::$lastSearchTerm);
+        $this->assertSame('scout-term', PostWithFakeScout::$lastSearchTerm);
         $this->assertCount(1, $rows);
         $this->assertSame($matching->id, $rows->first()->id);
     }
@@ -211,6 +227,15 @@ class InteractsWithSearchTest extends TestCase
         $received = $this->runScoutSearch();
 
         $this->assertSame(1000, $received->limit);
+    }
+
+    public function test_scout_search_asks_for_the_number_of_hits_set_in_config(): void
+    {
+        config(['datatable.scout_limit' => 250]);
+
+        $received = $this->runScoutSearch();
+
+        $this->assertSame(250, $received->limit);
     }
 
     public function test_scout_search_keeps_a_limit_set_by_the_callback(): void
@@ -313,15 +338,37 @@ class InteractsWithSearchTest extends TestCase
             ->searchUsingScout();
 
         $this->assertSame(['Third', 'First', 'Second'], $builder->apply(DataTableState::fromArray(['search' => 'hello']))->pluck('title')->all());
+    }
 
-        // A sort the user picked wins over relevance.
+    public function test_a_sort_the_user_picked_wins_over_scout_relevance(): void
+    {
+        PostWithFakeScout::$keys = $this->createScoutPosts(['Second', 'First', 'Third']);
+
+        $builder = DataTableBuilder::make(key: 'search-scout-user-sort')
+            ->for(PostWithFakeScout::class)
+            ->column(TextColumn::make('title')->sortable())
+            ->searchUsingScout();
+
         $this->assertSame(['First', 'Second', 'Third'], $builder->apply(DataTableState::fromArray(['search' => 'hello', 'sorts' => ['title' => 'asc']]))->pluck('title')->all());
+    }
 
-        $byKey = DataTableBuilder::make(key: 'search-scout-no-relevance')
+    public function test_scout_hits_are_listed_by_key_without_relevance_order(): void
+    {
+        PostWithFakeScout::$keys = array_reverse($this->createScoutPosts(['First', 'Second', 'Third']));
+
+        $builder = DataTableBuilder::make(key: 'search-scout-no-relevance')
             ->for(PostWithFakeScout::class)
             ->searchUsingScout(orderByRelevance: false);
 
-        $this->assertSame(['First', 'Second', 'Third'], $byKey->apply(DataTableState::fromArray(['search' => 'hello']))->pluck('title')->all());
+        $this->assertSame(['First', 'Second', 'Third'], $builder->apply(DataTableState::fromArray(['search' => 'hello']))->pluck('title')->all());
+    }
+
+    /**
+     * @return array<int, int> The keys of the posts, in the order of $titles.
+     */
+    protected function createScoutPosts(array $titles): array
+    {
+        return array_map(fn (string $title): int => PostWithFakeScout::create(['title' => $title])->id, $titles);
     }
 
     public function test_scout_relevance_replaces_the_order_the_query_came_with(): void
@@ -341,8 +388,12 @@ class InteractsWithSearchTest extends TestCase
         $this->assertStringContainsString('order by case "posts"."id" when', $query->toSql());
         $this->assertStringNotContainsString('"title" asc', $query->toSql());
         $this->assertSame(['b', 'c', 'a'], $query->pluck('title')->all());
+    }
 
-        // Without relevance, the query's own order stays.
+    public function test_without_relevance_order_the_query_keeps_its_own_order(): void
+    {
+        PostWithFakeScout::$keys = $this->createScoutPosts(['b', 'c', 'a']);
+
         $byQuery = DataTableBuilder::make(key: 'search-scout-keep-order')
             ->for(PostWithFakeScout::query()->orderByDesc('title'))
             ->searchUsingScout(orderByRelevance: false)
@@ -380,7 +431,7 @@ class InteractsWithSearchTest extends TestCase
         $this->assertStringNotContainsString('case', strtolower($before));
     }
 
-    public function test_search_using_takes_booleans_like_searchable_does_and_refuses_anything_else(): void
+    public function test_search_using_takes_booleans_like_searchable_does(): void
     {
         $builder = DataTableBuilder::make(key: 'search-using-booleans')
             ->for(Post::class)
@@ -390,7 +441,10 @@ class InteractsWithSearchTest extends TestCase
 
         $this->assertContains('%abc%', $query->getBindings());
         $this->assertContains('abc', $query->getBindings());
+    }
 
+    public function test_search_using_refuses_a_mode_that_is_neither_null_a_boolean_a_name_nor_a_mode(): void
+    {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage('The search mode for [title] must be null, a boolean, a mode name or a LikeMode/FullTextMode, int given.');
 

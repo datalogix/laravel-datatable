@@ -29,11 +29,7 @@ class LikeModeTest extends TestCase
 
     public function test_escape_adds_backslashes_before_percent_underscore_and_backslash(): void
     {
-        // Input is the 8-char string 50%_off\ ; addcslashes() escapes '%', '_' and '\'
-        // each with a leading backslash, so the trailing single backslash becomes two.
-        $expected = addcslashes('50%_off\\', '%_\\');
-
-        $this->assertSame($expected, LikeMode::escape('50%_off\\'));
+        $this->assertSame('50\\%\\_off\\\\', LikeMode::escape('50%_off\\'));
     }
 
     public function test_escape_leaves_ordinary_characters_untouched(): void
