@@ -4,7 +4,7 @@ namespace Datalogix\DataTable\Livewire\Concerns;
 
 use Datalogix\DataTable\Actions\BulkAction;
 use Datalogix\DataTable\DataTableBuilder;
-use Illuminate\Support\Collection;
+use Illuminate\Support\Enumerable;
 use LogicException;
 
 trait InteractsWithDataTableBulkActions
@@ -92,7 +92,10 @@ trait InteractsWithDataTableBulkActions
         $this->dataTableBulkAllMatching = false;
     }
 
-    protected function resolveBulkActionRecords(DataTableBuilder $builder, array $recordKeys, bool $allMatching): Collection
+    /**
+     * A Collection, or a LazyCollection for "select all" on a table without a selection limit.
+     */
+    protected function resolveBulkActionRecords(DataTableBuilder $builder, array $recordKeys, bool $allMatching): Enumerable
     {
         $records = $allMatching
             ? $builder->matchingRecords($this->resolveDataTableState($builder))

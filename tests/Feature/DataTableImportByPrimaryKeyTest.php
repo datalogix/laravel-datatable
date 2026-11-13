@@ -82,6 +82,17 @@ class DataTableImportByPrimaryKeyTest extends TestCase
         $this->assertSame(['New', 'Created'], Post::orderBy('id')->pluck('title')->all());
     }
 
+    public function test_fast_upsert_by_id_matches_an_id_written_with_leading_zeros(): void
+    {
+        Post::create(['title' => 'Before']);
+        $post = Post::create(['title' => 'Old']);
+
+        $result = $this->import([['ID' => '00'.$post->id, 'Title' => 'New']], fast: true);
+
+        $this->assertSame([0, 1, 0], [$result->created, $result->updated, $result->errorCount]);
+        $this->assertSame(['Before', 'New'], Post::orderBy('id')->pluck('title')->all());
+    }
+
     public function test_the_id_column_of_the_file_is_offered_for_mapping_and_matched_on_its_own(): void
     {
         $test = Livewire::test(PostsImportedById::class)

@@ -18,7 +18,7 @@ $builder
     ->filter(SelectFilter::make('tag')->options(Tag::pluck('name', 'id'))->multiple())  // any of the picked options
     ->filter(SelectFilter::make('state')->options(State::class))                        // an enum's cases (label() when it has one); records ([['id' => 1, 'name' => 'A']]), a model class or a query work too
     ->filter(BooleanFilter::make('is_active')->labels('Active', 'Inactive'))            // yes, no, or either
-    ->filter(DateRangeFilter::make('created_at', label: 'Created'))                     // from one day to another, both included, in date.timezone (->timezone(), ->dateOnly() for a DATE column without a `date` cast)
+    ->filter(DateRangeFilter::make('created_at', label: 'Created'))                     // from one day to another, both included, in date.timezone (->timezone(), ->dateOnly() for a DATE column without a `date` cast; "author.birthday" follows the Author model's cast, a joined table's column its own type)
     ->filter(NumberRangeFilter::make('price')->defaultValue(['from' => 10]));           // a minimum and/or a maximum
 ```
 

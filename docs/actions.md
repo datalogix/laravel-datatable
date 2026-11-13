@@ -47,7 +47,7 @@ use Datalogix\DataTable\Actions\BulkAction;
 $builder->bulkAction(BulkAction::delete()->call('deleteSelectedPosts'));
 ```
 
-The component method gets the selected records as a collection (`public function deleteSelectedPosts(Collection $posts)`).
+The component method gets the selected records as a collection (`public function deleteSelectedPosts(Enumerable $posts)`): a `Collection`, or, for "select all" on a table without a selection limit (`maxSelection(null)`), a `LazyCollection` that reads them a chunk at a time, by key rather than in the table's order, and again each time it is gone through. The `authorize()` and `confirm()` closures get the same; type-hint `Illuminate\Support\Enumerable` to take both.
 
 A bulk action or a selected-rows export takes at most 1000 records at once (`'max_selection'` in the config, or `->maxSelection(...)` per table, `null` for no limit); a bigger selection is refused with a 422, never trimmed.
 

@@ -2,11 +2,20 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
+use Datalogix\DataTable\Actions\BulkAction;
+use Datalogix\DataTable\Columns\TextColumn;
+use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsActionsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsAuthorizedActionsTable;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Enumerable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\LazyCollection;
+use Livewire\Component;
 use Livewire\Livewire;
 use LogicException;
 
@@ -235,6 +244,42 @@ class InteractsWithDataTableBulkActionsTest extends TestCase
             ->assertStatus(422);
     }
 
+    public function test_select_all_without_a_selection_limit_hands_the_records_over_lazily(): void
+    {
+        foreach (['C', 'A', 'B'] as $title) {
+            Post::create(['title' => $title]);
+        }
+
+        Livewire::withQueryParams(['sort' => ['posts' => 'title']])
+            ->test(PostsBulkTableWithoutSelectionLimit::class)
+            ->call('runDataTableBulkAction', 'posts', 'archive', [], true)
+            ->assertReturned([LazyCollection::class, 3]);
+
+        $this->assertSame(['archived', 'archived', 'archived'], Post::pluck('slug')->all());
+    }
+
+    public function test_select_all_without_a_selection_limit_is_still_authorized_record_by_record(): void
+    {
+        Post::create(['title' => 'A']);
+        Post::create(['title' => 'Locked']);
+
+        Livewire::test(PostsBulkTableWithoutSelectionLimit::class)
+            ->call('runDataTableBulkAction', 'posts', 'archive', [], true)
+            ->assertForbidden();
+
+        $this->assertSame([null, null], Post::pluck('slug')->all());
+    }
+
+    public function test_select_all_within_a_selection_limit_loads_a_collection(): void
+    {
+        Post::create(['title' => 'A']);
+
+        $builder = DataTableBuilder::make(key: 'posts')->for(Post::class)->column(TextColumn::make('title'));
+
+        $this->assertInstanceOf(Collection::class, $builder->maxSelection(5)->matchingRecords(DataTableState::fromArray([])));
+        $this->assertInstanceOf(LazyCollection::class, $builder->maxSelection(null)->matchingRecords(DataTableState::fromArray([])));
+    }
+
     public function test_select_all_gets_the_confirm_message_for_every_matching_record(): void
     {
         Post::create(['title' => 'A']);
@@ -273,5 +318,38 @@ class InteractsWithDataTableBulkActionsTest extends TestCase
         $html = html_entity_decode(Livewire::test(PostsActionsTable::class)->html(), ENT_QUOTES);
 
         $this->assertStringContainsString("(selectedIds.length === 1 ? '__COUNT__ selecionado' : '__COUNT__ selecionados').replace('__COUNT__', selectedIds.length)", $html);
+    }
+}
+
+class PostsBulkTableWithoutSelectionLimit extends Component
+{
+    use InteractsWithDataTable;
+
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->sortable())
+            ->maxSelection(null)
+            ->bulkAction(
+                BulkAction::make('archive')
+                    ->call('archiveSelected')
+                    ->authorize(fn (Enumerable $records): bool => $records->every(fn (Post $post): bool => $post->title !== 'Locked'))
+            );
+    }
+
+    /**
+     * @return array{0: class-string, 1: int}
+     */
+    public function archiveSelected(Enumerable $records): array
+    {
+        $records->each(fn (Post $post) => $post->update(['slug' => 'archived']));
+
+        return [$records::class, $records->count()];
+    }
+
+    public function render()
+    {
+        return '<div>{{ $this->posts() }}</div>';
     }
 }

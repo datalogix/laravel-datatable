@@ -64,6 +64,7 @@
     "The file could not be read as a valid :format file.": "Não foi possível ler o arquivo como um arquivo :format válido.",
     "No record with [:key] :value is listed in this table.": "Nenhum registro com [:key] :value aparece nesta tabela.",
     "A record with the same [:keys] already exists outside of this data table, so it was not overwritten.": "Já existe um registro com o mesmo [:keys] fora desta tabela, por isso ele não foi sobrescrito.",
+    "An import of this table is still running. Wait for it to finish, or cancel it, before sending another file.": "Uma importação desta tabela ainda está em andamento. Aguarde que ela termine, ou cancele-a, antes de enviar outro arquivo.",
     "The file has more than one column named :name.": "O arquivo tem mais de uma coluna chamada :name.",
     "result|results": "{1} resultado|[0,*] resultados",
     "Previous page": "Página anterior",

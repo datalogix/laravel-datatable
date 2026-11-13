@@ -157,10 +157,34 @@ class DataTableFastUpsertBatchTest extends TestCase
         $this->assertSame(['Even', 'Odd'], Post::orderBy('id')->pluck('title')->all());
     }
 
-    protected function import(array $rows, ?\Closure $scope = null, ?\Closure $onRowError = null, ?\Closure $fill = null): ImportResult
+    public function test_a_row_whose_key_fails_is_reported_once_when_the_chunk_falls_back_row_by_row(): void
+    {
+        $errors = [];
+
+        $result = $this->import(
+            [
+                ['Title' => 'Bad', 'Slug' => 'bad'],
+                ['Title' => 'First', 'Slug' => 'same'],
+                ['Title' => 'Second', 'Slug' => 'same'],
+            ],
+            onRowError: function (ImportRowError $error) use (&$errors) {
+                $errors[] = $error->rowNumber;
+            },
+            model: PostWithStrictSlug::class,
+        );
+
+        $this->assertSame([2], $errors);
+        $this->assertSame([1, 1], [$result->created, $result->errorCount]);
+        $this->assertSame(['Second'], Post::pluck('title')->all());
+    }
+
+    /**
+     * @param  class-string<Post>  $model
+     */
+    protected function import(array $rows, ?\Closure $scope = null, ?\Closure $onRowError = null, ?\Closure $fill = null, string $model = Post::class): ImportResult
     {
         $builder = DataTableBuilder::make(name: 'posts')
-            ->for(Post::class)
+            ->for($model)
             ->column(TextColumn::make('title'))
             ->column(TextColumn::make('slug'))
             ->importable(fn ($config) => $config
@@ -181,5 +205,19 @@ class DataTableFastUpsertBatchTest extends TestCase
             new ColumnMapping(['Title' => 'title', 'Slug' => 'slug'], array_keys($config->fields())),
             onRowError: $onRowError,
         );
+    }
+}
+
+class PostWithStrictSlug extends Post
+{
+    protected $table = 'posts';
+
+    public function setSlugAttribute(?string $value): void
+    {
+        if ($value === 'bad') {
+            throw new \RuntimeException('This slug is not allowed.');
+        }
+
+        $this->attributes['slug'] = $value;
     }
 }

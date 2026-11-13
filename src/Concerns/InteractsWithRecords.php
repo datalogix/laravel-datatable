@@ -6,6 +6,7 @@ use Datalogix\DataTable\DataTableState;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\LazyCollection;
 use Illuminate\Support\Str;
 
 trait InteractsWithRecords
@@ -80,13 +81,21 @@ trait InteractsWithRecords
 
     /**
      * Every record the table lists with $state, across all its pages: a bulk action's "select all". Refused
-     * past maxSelection() like a selection of keys is, rather than acting on part of them.
+     * past maxSelection() like a selection of keys is, rather than acting on part of them. Without a limit
+     * they may be any number: a LazyCollection then reads them a chunk at a time, by key rather than in
+     * the table's order, each time it is gone through.
      */
-    public function matchingRecords(DataTableState $state): Collection
+    public function matchingRecords(DataTableState $state): Collection|LazyCollection
     {
         $query = $this->apply($state);
 
-        if ($this->maxSelection !== null && $query->toBase()->getCountForPagination() > $this->maxSelection) {
+        if ($this->maxSelection === null) {
+            $column = $this->recordKeyColumn($query);
+
+            return $query->reorder()->lazyById(1000, $column, Str::afterLast($column, '.'));
+        }
+
+        if ($query->toBase()->getCountForPagination() > $this->maxSelection) {
             $this->refuseSelectionOverLimit();
         }
 

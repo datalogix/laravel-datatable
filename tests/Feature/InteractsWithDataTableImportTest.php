@@ -240,6 +240,29 @@ class InteractsWithDataTableImportTest extends TestCase
         Bus::assertDispatched(ImportDataTableJob::class, fn (ImportDataTableJob $job) => $job->columnMapping === ['Título' => 'title', 'Obs.' => 'slug', 'Qtd.' => '']);
     }
 
+    public function test_a_new_file_is_refused_while_the_tables_import_is_still_running(): void
+    {
+        Bus::fake();
+
+        $test = Livewire::test(PostsTable::class)
+            ->set('dataTableImportFile', File::createWithContent('posts.csv', "title\nHello\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->call('runDataTableImport', 'posts');
+        $importId = $test->get('dataTableImportJobs.posts.id');
+
+        $test->set('dataTableImportFile', File::createWithContent('posts.csv', "title\nWorld\n"))
+            ->call('prepareDataTableImport', 'posts')
+            ->assertHasErrors(['dataTableImportFile' => 'An import of this table is still running. Wait for it to finish, or cancel it, before sending another file.'])
+            ->assertSet('dataTableImportJobs.posts.id', $importId)
+            ->assertSet('dataTableImportHeader', []);
+
+        DataTableStatusStore::finish('import', $importId, []);
+
+        $test->call('prepareDataTableImport', 'posts')
+            ->assertSet('dataTableImportJobs', [])
+            ->assertSet('dataTableImportHeader', ['title']);
+    }
+
     public function test_the_mapping_selects_are_bound_by_position(): void
     {
         $html = Livewire::test(PostsTable::class)

@@ -233,8 +233,8 @@ class DataTableImporter
      * A fast upsert of a whole chunk in one statement, instead of a lookup and a write per row. Two queries tell
      * which keys the table lists (updates) and which exist outside of it (refused, like save() refuses them);
      * rows matched by the primary key without one are inserted. Returns the rows left for save() to write one
-     * by one: all of them when the batch can't be written as one (rows with different columns, a key twice
-     * in the chunk, or a statement that fails), so a bad row still only fails itself.
+     * by one: all of them but those already failed when the batch can't be written as one (rows with different
+     * columns, a key twice in the chunk, or a statement that fails), so a bad row still only fails itself.
      *
      * Only a key found as it is in the table is updated. Any other row is inserted, never upserted: a key the
      * database takes for one it has ("SECRET" for "secret" under a case-insensitive collation, maybe another
@@ -254,8 +254,9 @@ class DataTableImporter
 
         $inserts = [];
         $candidates = [];
+        $failed = [];
 
-        foreach ($items as $item) {
+        foreach ($items as $index => $item) {
             $row = $item['row'];
 
             if ($byPrimaryKey && blank($row[$primaryKey] ?? null)) {
@@ -266,13 +267,14 @@ class DataTableImporter
             }
 
             if (count(array_intersect_key($row, array_flip($upsertKeys))) !== count($upsertKeys)) {
-                return $items;
+                return array_values(array_diff_key($items, $failed));
             }
 
             try {
                 $unique = $this->storedKeys($model, $row, $item['forced'], $upsertKeys);
             } catch (Throwable $exception) {
                 $errors[] = $this->saveError($item['line'], $item['raw'], $exception);
+                $failed[$index] = true;
 
                 continue;
             }
@@ -283,14 +285,14 @@ class DataTableImporter
                 continue;
             }
 
-            $candidates[] = ['item' => $item, 'row' => $row, 'unique' => $unique, 'tuple' => $this->tuple($unique, $upsertKeys)];
+            $candidates[] = ['item' => $item, 'row' => $row, 'unique' => $unique, 'tuple' => $this->tuple($model, $unique, $upsertKeys)];
         }
 
         $tuples = array_column($candidates, 'tuple');
 
         // A key twice in one chunk: one statement can't update the same record twice (Postgres refuses it).
         if (count(array_unique($tuples)) !== count($tuples)) {
-            return $items;
+            return array_values(array_diff_key($items, $failed));
         }
 
         $listed = $this->existingTuples(clone $scope, $upsertKeys, $candidates, qualify: true);
@@ -398,9 +400,21 @@ class DataTableImporter
         return false;
     }
 
-    protected function tuple(array $values, array $keys): string
+    /**
+     * The key values as one string, an integer key's in its canonical form: the database takes "007" for 7, so the
+     * row's "007" must match the 7 it gives back.
+     */
+    protected function tuple(Model $model, array $values, array $keys): string
     {
-        return json_encode(array_map(static fn (string $key): string => (string) $values[$key], $keys));
+        return json_encode(array_map(fn (string $key): string => $this->isIntegerKey($model, $key) && is_string($values[$key]) && preg_match('/^\s*[+-]?\d+\s*$/', $values[$key]) === 1
+            ? (string) (int) $values[$key]
+            : (string) $values[$key], $keys));
+    }
+
+    protected function isIntegerKey(Model $model, string $key): bool
+    {
+        return ($key === $model->getKeyName() && in_array($model->getKeyType(), ['int', 'integer'], true))
+            || $model->hasCast($key, ['int', 'integer']);
     }
 
     /**
@@ -426,7 +440,7 @@ class DataTableImporter
 
         // select() rather than get($columns), which a query() with its own select() would ignore.
         foreach ($query->toBase()->select($columns)->get() as $record) {
-            $found[$this->tuple((array) $record, $keys)] = true;
+            $found[$this->tuple($query->getModel(), (array) $record, $keys)] = true;
         }
 
         return $found;
@@ -476,7 +490,7 @@ class DataTableImporter
             $owners = [];
 
             foreach ($query->toBase()->select(array_values(array_unique([...$columns, ...$upsertKeys])))->get() as $record) {
-                $owners[$this->looseTuple((array) $record, $columns)][] = $this->tuple((array) $record, $upsertKeys);
+                $owners[$this->looseTuple((array) $record, $columns)][] = $this->tuple($model, (array) $record, $upsertKeys);
             }
 
             $matched = [];

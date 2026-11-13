@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Filters;
 
 use Datalogix\DataTable\Support\ColumnType;
+use Datalogix\DataTable\Support\RelationPath;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
@@ -71,14 +72,28 @@ class DateRangeFilter extends RangeFilter
         }
 
         $model = $query->getModel();
-        $cast = $model->getCasts()[Str::afterLast($column, '.')] ?? null;
+        $name = $column;
+
+        // "author.birthday" is read on the author's model; "authors.birthday" of a join only has its column's type.
+        if (str_contains($column, '.')) {
+            if (($path = RelationPath::resolve($model, $column)) !== null) {
+                $model = $path->relations[array_key_last($path->relations)]->getRelated();
+                [$query, $name] = [$model->newQuery(), $path->column];
+            } elseif (Str::beforeLast($column, '.') === $model->getTable()) {
+                $name = Str::afterLast($column, '.');
+            } else {
+                $model = null;
+            }
+        }
+
+        $cast = $model?->getCasts()[$name] ?? null;
 
         if ($cast !== null) {
             return in_array(strtolower(Str::before((string) $cast, ':')), ['date', 'immutable_date'], true);
         }
 
         // Without a cast, the column's own type: a DATE column matched as a date-time would lose the first day.
-        return ColumnType::of($query, $column) === 'date';
+        return ColumnType::of($query, $name) === 'date';
     }
 
     public function inputType(): string

@@ -28,6 +28,7 @@ use Throwable;
 
 trait InteractsWithDataTableImport
 {
+    use InteractsWithDataTableJobs;
     use WithFileUploads;
 
     public $dataTableImportFile = null;
@@ -102,7 +103,7 @@ trait InteractsWithDataTableImport
     public function openDataTableImport(string $key): void
     {
         $builder = $this->resolveDataTableBuilder($key);
-        $config = $this->requireImportConfiguration($builder, $builder->key);
+        $config = $this->requireImportConfiguration($builder);
 
         if (! $config->authorized($builder)) {
             abort(403);
@@ -139,7 +140,7 @@ trait InteractsWithDataTableImport
     public function prepareDataTableImport(string $key): void
     {
         $builder = $this->resolveDataTableBuilder($key);
-        $config = $this->requireImportConfiguration($builder, $builder->key);
+        $config = $this->requireImportConfiguration($builder);
 
         if (! $config->authorized($builder)) {
             abort(403);
@@ -147,6 +148,14 @@ trait InteractsWithDataTableImport
 
         if ($this->dataTableImportFile !== null && ! $this->hasDataTableImportFile($builder)) {
             throw new LogicException("The file was sent in data table [{$this->dataTableImportUploadTable}]'s import modal, not [{$builder->key}]'s.");
+        }
+
+        // A new file takes the place of the table's import: not while that one is still running.
+        if (($id = $this->dataTableImportJobs[$builder->key]['id'] ?? null) !== null
+            && (DataTableStatusStore::get('import', $id)['status'] ?? null) === 'processing') {
+            throw ValidationException::withMessages([
+                'dataTableImportFile' => __('An import of this table is still running. Wait for it to finish, or cancel it, before sending another file.'),
+            ]);
         }
 
         ImportErrorReportWriter::assertSupported();
@@ -194,7 +203,7 @@ trait InteractsWithDataTableImport
 
         $requiredFields = $config->requiredFields();
 
-        // A new file of this table: a finished import of it makes way for the new mapping.
+        // A new file of this table: a finished, failed or cancelled import of it makes way for the new mapping.
         unset($this->dataTableImportJobs[$builder->key]);
         $this->dataTableImportTable = $builder->key;
         $this->dataTableImportHeader = $this->filterDataTableImportHeader($header, $config);
@@ -278,7 +287,7 @@ trait InteractsWithDataTableImport
     public function runDataTableImport(string $key): void
     {
         $builder = $this->resolveDataTableBuilder($key);
-        $config = $this->requireImportConfiguration($builder, $builder->key);
+        $config = $this->requireImportConfiguration($builder);
 
         if (! $config->authorized($builder)) {
             abort(403);
@@ -377,15 +386,7 @@ trait InteractsWithDataTableImport
      */
     public function refreshDataTableImportStatus(?string $key = null): void
     {
-        foreach ($key === null ? array_keys($this->dataTableImportJobs) : [$key] as $tableKey) {
-            if (! isset($this->dataTableImportJobs[$tableKey])) {
-                continue;
-            }
-
-            // Gone from the cache (expired, evicted, or never picked up by a worker): said, instead of polling forever.
-            $this->dataTableImportJobs[$tableKey]['status'] = DataTableStatusStore::get('import', $this->dataTableImportJobs[$tableKey]['id'])
-                ?? ['status' => 'failed', 'message' => ['The import is no longer being tracked. Check the table before importing the file again.', []]];
-        }
+        $this->refreshDataTableJobStatus('import', $key, ['The import is no longer being tracked. Check the table before importing the file again.', []]);
     }
 
     /**
@@ -395,7 +396,7 @@ trait InteractsWithDataTableImport
      */
     public function dataTableImportStatus(DataTableBuilder $builder): ?array
     {
-        return $this->dataTableImportJobs[$builder->key]['status'] ?? null;
+        return $this->dataTableJobStatus('import', $builder);
     }
 
     /**
@@ -437,10 +438,7 @@ trait InteractsWithDataTableImport
      */
     public function cancelDataTableImport(string $key): void
     {
-        if (($id = $this->dataTableImportJobs[$key]['id'] ?? null) !== null) {
-            DataTableStatusStore::cancel('import', $id);
-        }
-
+        $this->cancelDataTableJob('import', $key);
         $this->resetDataTableImport($key);
     }
 
@@ -450,11 +448,7 @@ trait InteractsWithDataTableImport
      */
     public function resetDataTableImport(?string $key = null): void
     {
-        if ($key === null) {
-            $this->dataTableImportJobs = [];
-        } else {
-            unset($this->dataTableImportJobs[$key]);
-        }
+        $this->forgetDataTableJob('import', $key);
 
         if ($key === null || $this->dataTableImportTable === $key || $this->dataTableImportUploadTable === $key) {
             $this->dataTableImportFile = null;
@@ -484,12 +478,12 @@ trait InteractsWithDataTableImport
         };
     }
 
-    protected function requireImportConfiguration(DataTableBuilder $builder, string $key): ImportConfiguration
+    protected function requireImportConfiguration(DataTableBuilder $builder): ImportConfiguration
     {
         $config = $builder->importConfiguration();
 
         if (! $config) {
-            throw new LogicException("Data table [{$key}] is not importable.");
+            throw new LogicException("Data table [{$builder->key}] is not importable.");
         }
 
         return $config;
@@ -518,7 +512,7 @@ trait InteractsWithDataTableImport
             return;
         }
 
-        $config = $this->requireImportConfiguration($this->resolveDataTableBuilder($this->dataTableImportTable), $this->dataTableImportTable);
+        $config = $this->requireImportConfiguration($this->resolveDataTableBuilder($this->dataTableImportTable));
 
         $this->resetErrorBag(['dataTableImportMapping', ...array_map(
             static fn (int|string $position): string => "dataTableImportMapping.{$position}",

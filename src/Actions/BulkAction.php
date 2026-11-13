@@ -3,7 +3,7 @@
 namespace Datalogix\DataTable\Actions;
 
 use Closure;
-use Illuminate\Support\Collection;
+use Illuminate\Support\Enumerable;
 
 class BulkAction extends BaseAction
 {
@@ -65,12 +65,12 @@ class BulkAction extends BaseAction
         return $this->keepSelection;
     }
 
-    public function getConfirmMessage(Collection $records): ?string
+    public function getConfirmMessage(Enumerable $records): ?string
     {
         return $this->resolveConfirmMessage($records);
     }
 
-    public function invoke(object $component, Collection $records): mixed
+    public function invoke(object $component, Enumerable $records): mixed
     {
         return $this->invokeWith($component, $records);
     }

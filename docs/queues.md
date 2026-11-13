@@ -4,7 +4,7 @@
 
 Exports and imports run right away, in the request, unless `$config->async($thresholdRows)` says otherwise: then an export of that many rows or more, or an import of a file that big, goes to the queue, and a smaller one still runs at once. Without `async()` nothing needs a queue worker. "Export selected" always runs in the request: a selection is at most `max_selection` rows.
 
-Async exports and imports run in a queued job as the user who started them, so `->authorize()` and a query scoped to `auth()->user()` behave the same in the worker as in the request. The job builds the table again from the component: list the component properties its query needs with `->withMountState([...])` (see [Export and import](export-import.md#setting-it-up)). When one fails because the file can't be read or the user lost the permission, the modal says so; any other failure shows a generic message (the exception goes to the log).
+Async exports and imports run in a queued job as the user who started them (the one logged in with the guard the request uses, or else with any other guard of `auth.guards`), so `->authorize()` and a query scoped to `auth()->user()` behave the same in the worker as in the request. The job builds the table again from the component: list the component properties its query needs with `->withMountState([...])` (see [Export and import](export-import.md#setting-it-up)). When one fails because the file can't be read or the user lost the permission, the modal says so; any other failure shows a generic message (the exception goes to the log).
 
 The queued jobs run on the connection, queue and timeout set under `export.queue`/`import.queue` in the config.
 

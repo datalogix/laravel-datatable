@@ -24,6 +24,8 @@ use Throwable;
 
 trait InteractsWithDataTableExport
 {
+    use InteractsWithDataTableJobs;
+
     /**
      * The background export of each table, by table key: its job id and its last known status. Every table has its
      * own, so a second table's export doesn't take the place of the first one's.
@@ -72,7 +74,7 @@ trait InteractsWithDataTableExport
     public function prepareDataTableExport(string $key, ?array $recordKeys = null, ?array $layout = null): void
     {
         $builder = $this->resolveDataTableBuilder($key);
-        $config = $this->requireExportConfiguration($builder, $builder->key);
+        $config = $this->requireExportConfiguration($builder);
 
         if (! $config->authorized($builder)) {
             abort(403);
@@ -196,7 +198,7 @@ trait InteractsWithDataTableExport
     public function exportDataTable(string $key, string $format = 'csv', ?array $recordKeys = null, ?array $columns = null, ?string $delimiter = null): void
     {
         $builder = $this->resolveDataTableBuilder($key);
-        $config = $this->requireExportConfiguration($builder, $builder->key);
+        $config = $this->requireExportConfiguration($builder);
 
         if (! $config->authorized($builder)) {
             abort(403);
@@ -255,15 +257,7 @@ trait InteractsWithDataTableExport
      */
     public function refreshDataTableExportStatus(?string $key = null): void
     {
-        foreach ($key === null ? array_keys($this->dataTableExportJobs) : [$key] as $tableKey) {
-            if (! isset($this->dataTableExportJobs[$tableKey])) {
-                continue;
-            }
-
-            // Gone from the cache (expired, evicted, or never picked up by a worker): said, instead of polling forever.
-            $this->dataTableExportJobs[$tableKey]['status'] = DataTableStatusStore::get('export', $this->dataTableExportJobs[$tableKey]['id'])
-                ?? ['status' => 'failed', 'message' => ['The export is no longer being tracked. Start it again if you still need it.', []]];
-        }
+        $this->refreshDataTableJobStatus('export', $key, ['The export is no longer being tracked. Start it again if you still need it.', []]);
     }
 
     /**
@@ -312,10 +306,7 @@ trait InteractsWithDataTableExport
      */
     public function cancelDataTableExport(string $key): void
     {
-        if (($id = $this->dataTableExportJobs[$key]['id'] ?? null) !== null) {
-            DataTableStatusStore::cancel('export', $id);
-        }
-
+        $this->cancelDataTableJob('export', $key);
         $this->resetDataTableExport($key);
     }
 
@@ -325,11 +316,7 @@ trait InteractsWithDataTableExport
      */
     public function resetDataTableExport(?string $key = null): void
     {
-        if ($key === null) {
-            $this->dataTableExportJobs = [];
-        } else {
-            unset($this->dataTableExportJobs[$key]);
-        }
+        $this->forgetDataTableJob('export', $key);
     }
 
     /**
@@ -339,7 +326,7 @@ trait InteractsWithDataTableExport
      */
     public function dataTableExportStatus(DataTableBuilder $builder): ?array
     {
-        return $this->dataTableExportJobs[$builder->key]['status'] ?? null;
+        return $this->dataTableJobStatus('export', $builder);
     }
 
     /**
@@ -353,12 +340,12 @@ trait InteractsWithDataTableExport
         ));
     }
 
-    protected function requireExportConfiguration(DataTableBuilder $builder, string $key): ExportConfiguration
+    protected function requireExportConfiguration(DataTableBuilder $builder): ExportConfiguration
     {
         $config = $builder->exportConfiguration();
 
         if (! $config) {
-            throw new LogicException("Data table [{$key}] is not exportable.");
+            throw new LogicException("Data table [{$builder->key}] is not exportable.");
         }
 
         return $config;

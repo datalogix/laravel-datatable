@@ -54,6 +54,38 @@ class AuthContextTest extends TestCase
         $this->assertSame(['guard' => 'admin', 'id' => $user->id], AuthContext::capture());
     }
 
+    public function test_capture_finds_the_user_of_another_configured_guard_when_the_default_one_has_none(): void
+    {
+        $user = $this->createUser('Ada');
+
+        Auth::guard('admin')->setUser($user);
+
+        $this->assertSame('web', Auth::getDefaultDriver());
+        $this->assertSame(['guard' => 'admin', 'id' => $user->id], AuthContext::capture());
+    }
+
+    public function test_capture_prefers_the_guard_the_request_uses(): void
+    {
+        $ada = $this->createUser('Ada');
+        $grace = $this->createUser('Grace');
+
+        Auth::guard('web')->setUser($ada);
+        Auth::guard('admin')->setUser($grace);
+        Auth::shouldUse('admin');
+
+        $this->assertSame(['guard' => 'admin', 'id' => $grace->id], AuthContext::capture());
+    }
+
+    public function test_capture_skips_a_guard_whose_driver_does_not_exist(): void
+    {
+        config(['auth.guards' => ['missing' => ['driver' => 'no-such-driver', 'provider' => 'users'], ...config('auth.guards')]]);
+
+        $user = $this->createUser('Ada');
+        Auth::guard('admin')->setUser($user);
+
+        $this->assertSame(['guard' => 'admin', 'id' => $user->id], AuthContext::capture());
+    }
+
     public function test_acting_as_without_a_context_just_runs_the_callback_as_a_guest(): void
     {
         $result = AuthContext::actingAs(null, fn () => [auth()->check(), 'done']);

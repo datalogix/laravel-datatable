@@ -4,6 +4,7 @@ namespace Datalogix\DataTable\Support;
 
 use Closure;
 use Illuminate\Support\Facades\Auth;
+use InvalidArgumentException;
 use RuntimeException;
 
 /**
@@ -13,14 +14,30 @@ use RuntimeException;
 class AuthContext
 {
     /**
+     * The user of the guard the request uses (the default one, or the one its middleware picked with shouldUse()),
+     * or else of the first other configured guard someone is logged in with (an "admin" guard on its own routes).
+     *
      * @return array{guard: string, id: mixed}|null
      */
     public static function capture(): ?array
     {
-        $guard = Auth::getDefaultDriver();
-        $id = Auth::guard($guard)->id();
+        $default = Auth::getDefaultDriver();
+        $guards = array_unique([$default, ...array_keys((array) config('auth.guards', []))]);
 
-        return $id === null ? null : ['guard' => $guard, 'id' => $id];
+        foreach ($guards as $guard) {
+            try {
+                $id = Auth::guard($guard)->id();
+            } catch (InvalidArgumentException) {
+                // A guard configured with a driver the app doesn't have (yet).
+                continue;
+            }
+
+            if ($id !== null) {
+                return ['guard' => $guard, 'id' => $id];
+            }
+        }
+
+        return null;
     }
 
     /**
