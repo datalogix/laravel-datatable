@@ -363,6 +363,19 @@ class ActionTest extends TestCase
         $this->assertStringContainsString('(false && el.origin', $file['x-on:click.prevent']);
         $this->assertStringContainsString('(false && el.origin', $tab['x-on:click.prevent']);
     }
+
+    public function test_a_literal_route_parameter_that_is_no_model_method_goes_as_it_is(): void
+    {
+        $this->registerNamedRoute('/posts/{post}/{tab}', 'posts.tab');
+
+        $post = new Post;
+        $post->id = 1;
+
+        $this->assertSame(
+            route('posts.tab', ['post' => 1, 'tab' => 'comments']),
+            Action::make('show')->route('posts.tab', ['post' => 'id', 'tab' => 'comments'])->resolveUrl($post),
+        );
+    }
 }
 
 class ConfiguredAction extends Action

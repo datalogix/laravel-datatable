@@ -11,8 +11,11 @@ use Datalogix\DataTable\Import\ImportRowError;
 use Datalogix\DataTable\Tests\Fixtures\ArrayImportReader;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\MassAssignmentException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 /**
  * upsert(fast: true) writes each chunk's valid rows in one statement, refusing what a row-by-row upsert
@@ -178,6 +181,33 @@ class DataTableFastUpsertBatchTest extends TestCase
         $this->assertSame(['Second'], Post::pluck('title')->all());
     }
 
+    public function test_a_fast_insert_fills_the_models_unique_ids(): void
+    {
+        Schema::table('posts', fn ($table) => $table->uuid('uuid')->nullable());
+
+        $result = $this->import([['Title' => 'A', 'Slug' => 'a']], model: PostWithUuid::class);
+
+        $this->assertSame([1, 0], [$result->created, $result->errorCount]);
+        $this->assertTrue(Str::isUuid(Post::where('slug', 'a')->value('uuid')));
+    }
+
+    public function test_a_fast_upsert_row_the_model_refuses_to_fill_fails_on_its_own(): void
+    {
+        $errors = [];
+
+        $result = $this->import(
+            [['Title' => 'Refused', 'Slug' => 'refused'], ['Title' => 'Fine', 'Slug' => 'fine']],
+            onRowError: function (ImportRowError $error) use (&$errors) {
+                $errors[] = $error->rowNumber;
+            },
+            model: PostRefusingTitle::class,
+        );
+
+        $this->assertSame([1, 1], [$result->created, $result->errorCount]);
+        $this->assertSame([2], $errors);
+        $this->assertSame(['fine'], Post::pluck('slug')->all());
+    }
+
     /**
      * @param  class-string<Post>  $model
      */
@@ -219,5 +249,31 @@ class PostWithStrictSlug extends Post
         }
 
         $this->attributes['slug'] = $value;
+    }
+}
+
+class PostWithUuid extends Post
+{
+    use HasUuids;
+
+    protected $table = 'posts';
+
+    public function uniqueIds(): array
+    {
+        return ['uuid'];
+    }
+}
+
+class PostRefusingTitle extends Post
+{
+    protected $table = 'posts';
+
+    public function fill(array $attributes)
+    {
+        if (($attributes['title'] ?? null) === 'Refused') {
+            throw new MassAssignmentException('This title is not allowed.');
+        }
+
+        return parent::fill($attributes);
     }
 }

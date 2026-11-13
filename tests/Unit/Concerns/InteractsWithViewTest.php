@@ -101,6 +101,22 @@ class InteractsWithViewTest extends TestCase
 
         $filter->render(DataTableState::fromArray([]), null);
     }
+
+    public function test_a_variadic_view_data_closure_gets_every_remaining_variable(): void
+    {
+        $received = null;
+
+        $column = TextColumn::make('title')->view('fixtures::simple-view', function ($value, ...$rest) use (&$received) {
+            $received = [$value, $rest];
+
+            return [];
+        });
+
+        $row = (object) ['title' => 'Original'];
+
+        $this->assertSame('<p>Expanded Original</p>', trim($column->build($row)));
+        $this->assertSame(['Original', [$row, $column]], $received);
+    }
 }
 
 class ViewResolutionCustomInputFilter extends InputFilter {}

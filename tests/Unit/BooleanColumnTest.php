@@ -3,7 +3,14 @@
 namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Columns\BooleanColumn;
+use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Database\Query\Grammars\PostgresGrammar;
+use Illuminate\Database\Query\Grammars\SQLiteGrammar;
+use Illuminate\Database\Query\Grammars\SqlServerGrammar;
+use Illuminate\Support\Facades\DB;
 use ReflectionProperty;
 
 class BooleanColumnTest extends TestCase
@@ -67,5 +74,26 @@ class BooleanColumnTest extends TestCase
         app()->setLocale('pt_BR');
 
         $this->assertStringContainsString('aria-label="Sim"', $column->build(['is_admin' => true]));
+    }
+
+    public function test_a_boolean_summary_reads_the_column_as_an_integer_on_postgres_and_sql_server(): void
+    {
+        $column = BooleanColumn::make('is_admin');
+        $connection = DB::connection();
+
+        $this->assertSame('"is_admin"::int', $column->summaryExpression('"is_admin"', new PostgresGrammar($connection)));
+        $this->assertSame('cast([is_admin] as int)', $column->summaryExpression('[is_admin]', new SqlServerGrammar($connection)));
+        $this->assertSame('"is_admin"', $column->summaryExpression('"is_admin"', new SQLiteGrammar($connection)));
+
+        foreach ([true, true, false, false] as $isAdmin) {
+            Post::forceCreate(['title' => 'x', 'is_admin' => $isAdmin]);
+        }
+
+        $summaries = DataTableBuilder::make(key: 'boolean-summary')
+            ->for(Post::class)
+            ->column($column->summarize('sum', 'avg'))
+            ->summaries(DataTableState::fromArray([]));
+
+        $this->assertEquals(['sum' => 2, 'avg' => 0.5], $summaries['is_admin']);
     }
 }

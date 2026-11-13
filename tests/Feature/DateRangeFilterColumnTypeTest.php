@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 class DateRangeFilterColumnTypeTest extends TestCase
@@ -107,6 +108,42 @@ class DateRangeFilterColumnTypeTest extends TestCase
 
         return $builder->apply(DataTableState::fromArray(['filters' => [$filter->name() => $range]]))->pluck('title')->all();
     }
+
+    public function test_an_explicit_date_only_matches_the_stored_day_whatever_the_timezone(): void
+    {
+        $this->insertPostsCreatedAt();
+
+        $filter = DateRangeFilter::make('created_at')->dateOnly()->timezone('America/Sao_Paulo');
+
+        $this->assertSame(['late'], $this->postTitles($filter, ['from' => '2026-01-02', 'to' => '2026-01-02']));
+    }
+
+    public function test_a_column_qualified_by_the_tables_own_name_reads_the_models_cast(): void
+    {
+        $this->insertPostsCreatedAt();
+
+        $filter = DateRangeFilter::make('created_at')->column('posts.created_at')->timezone('America/Sao_Paulo');
+
+        $titles = DataTableBuilder::make(key: 'date-range-dated-posts')
+            ->for(DateRangeDatedPost::class)
+            ->column(TextColumn::make('title'))
+            ->filter($filter)
+            ->apply(DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-02', 'to' => '2026-01-02']]]))
+            ->pluck('title')->all();
+
+        $this->assertSame(['late'], $titles);
+    }
+
+    /**
+     * Two posts created at 01:00 UTC: on the 1st and 2nd in America/Sao_Paulo, on the 2nd and 3rd as stored.
+     */
+    protected function insertPostsCreatedAt(): void
+    {
+        DB::table('posts')->insert([
+            ['title' => 'late', 'created_at' => '2026-01-02 01:00:00'],
+            ['title' => 'next', 'created_at' => '2026-01-03 01:00:00'],
+        ]);
+    }
 }
 
 class DateRangeEvent extends Model
@@ -144,4 +181,13 @@ class DateRangeAuthor extends Model
     public $timestamps = false;
 
     protected $casts = ['birthday' => 'date'];
+}
+
+class DateRangeDatedPost extends Model
+{
+    protected $table = 'posts';
+
+    protected $guarded = [];
+
+    protected $casts = ['created_at' => 'date'];
 }

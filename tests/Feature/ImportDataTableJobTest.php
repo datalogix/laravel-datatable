@@ -21,6 +21,10 @@ use Illuminate\Support\Str;
 use League\Csv\Exception as CsvException;
 use Livewire\Livewire;
 use LogicException;
+use OpenSpout\Common\Entity\Row;
+use OpenSpout\Common\Exception\IOException;
+use OpenSpout\Writer\XLSX\Writer as XlsxWriter;
+use ZipArchive;
 
 class ImportDataTableJobTest extends TestCase
 {
@@ -303,6 +307,60 @@ class ImportDataTableJobTest extends TestCase
             ['status' => 'failed', 'message' => ['The file could not be read as a valid :format file.', ['format' => 'CSV']]],
             DataTableStatusStore::get('import', $importId),
         );
+    }
+
+    public function test_a_row_the_reader_cannot_read_fails_the_job_with_the_unreadable_file_message(): void
+    {
+        Storage::fake('local');
+
+        $componentName = Livewire::test(PostsTable::class)->instance()->getName();
+        $importId = (string) Str::uuid();
+        $path = "datatable-imports/{$importId}.xlsx";
+
+        // The header reads fine; the cell of row 2 is past libxml's limit for one text node (10,000,000 bytes), so
+        // it only fails once the rows are read.
+        $source = tempnam(sys_get_temp_dir(), 'xlsx-import-').'.xlsx';
+        $writer = new XlsxWriter;
+        $writer->openToFile($source);
+        $writer->addRow(Row::fromValues(['placeholder']));
+        $writer->close();
+
+        $zip = new ZipArchive;
+        $zip->open($source);
+        $zip->addFromString(
+            'xl/worksheets/sheet1.xml',
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            .'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+            .'<row r="1"><c r="A1" t="inlineStr"><is><t>Title</t></is></c></row>'
+            .'<row r="2"><c r="A2" t="inlineStr"><is><t>'.str_repeat('a', 10_000_001).'</t></is></c></row>'
+            .'</sheetData></worksheet>',
+        );
+        $zip->close();
+
+        Storage::disk('local')->put($path, file_get_contents($source));
+        unlink($source);
+
+        $job = new ImportDataTableJob(
+            componentName: $componentName,
+            dataTableKey: 'posts',
+            mountState: [],
+            disk: 'local',
+            path: $path,
+            format: 'xlsx',
+            columnMapping: ['Title' => 'title'],
+            importId: $importId,
+        );
+
+        try {
+            $job->handle();
+            $this->fail('Expected a DataTableJobException.');
+        } catch (DataTableJobException $exception) {
+            $this->assertSame('The uploaded file could not be read as a valid [xlsx] file.', $exception->getMessage());
+            $this->assertSame(['The file could not be read as a valid :format file.', ['format' => 'XLSX']], $exception->userMessage());
+            $this->assertInstanceOf(IOException::class, $exception->getPrevious());
+        }
+
+        $this->assertSame(0, Post::count());
     }
 
     public function test_the_import_job_reports_errors_in_the_locale_it_was_started_in(): void

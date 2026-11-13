@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Tests\Unit;
 
+use Closure;
 use Datalogix\DataTable\Import\Readers\XlsxImportReader;
 use DateInterval;
 use DateTimeImmutable;
@@ -387,5 +388,25 @@ class XlsxImportReaderTest extends TestCase
     protected static function formatted(string $format): Style
     {
         return method_exists(Style::class, 'withFormat') ? (new Style)->withFormat($format) : (new Style)->setFormat($format);
+    }
+
+    public function test_reading_xml_rethrows_an_openspout_exception_as_it_is(): void
+    {
+        $exception = new IOException('The sheet is gone.');
+
+        try {
+            XlsxImportReaderProbe::probeReadingXml(fn () => throw $exception);
+            $this->fail('The exception was swallowed.');
+        } catch (IOException $thrown) {
+            $this->assertSame($exception, $thrown);
+        }
+    }
+}
+
+class XlsxImportReaderProbe extends XlsxImportReader
+{
+    public static function probeReadingXml(Closure $read): mixed
+    {
+        return static::readingXml($read);
     }
 }

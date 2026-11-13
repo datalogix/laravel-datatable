@@ -89,4 +89,10 @@ class CsvDialectTest extends TestCase
         $this->assertSame('12.34,5', CsvDialect::normalizeDecimal('12.34,5'));
         $this->assertSame('1.234', CsvDialect::normalizeDecimal('1.234'));
     }
+
+    public function test_normalize_decimal_leaves_a_non_string_alone(): void
+    {
+        $this->assertSame(12, CsvDialect::normalizeDecimal(12));
+        $this->assertNull(CsvDialect::normalizeDecimal(null));
+    }
 }

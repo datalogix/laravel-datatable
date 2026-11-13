@@ -216,4 +216,19 @@ class ExactMatchTest extends TestCase
 
         $this->assertSame('date', ColumnType::of($this->matchesQuery(), 'later_table.day'));
     }
+
+    public function test_a_date_or_time_out_of_range_matches_nothing(): void
+    {
+        Schema::table('exact_matches', fn ($table) => $table->time('opens_at')->nullable());
+
+        $this->assertSame(['select * from "exact_matches" where 1 = 0', []], $this->match('day', '2026-13-01'));
+        $this->assertSame(['select * from "exact_matches" where 1 = 0', []], $this->match('opens_at', '25:00'));
+    }
+
+    public function test_a_json_path_an_expression_or_an_alias_has_no_type(): void
+    {
+        foreach (['meta->price', 'lower(code)', 'code as c'] as $column) {
+            $this->assertNull(ColumnType::of($this->matchesQuery(), $column), $column);
+        }
+    }
 }

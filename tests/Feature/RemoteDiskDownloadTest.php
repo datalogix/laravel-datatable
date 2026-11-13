@@ -9,6 +9,7 @@ use Datalogix\DataTable\Support\DiskDownload;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsExportAsyncTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
+use Datalogix\DataTable\Tests\Support\OverrideFlags;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -175,6 +176,29 @@ class RemoteDiskDownloadTest extends TestCase
         } finally {
             stream_wrapper_unregister('datatable-failing');
         }
+    }
+
+    public function test_a_download_the_user_left_keeps_the_file_and_gives_it_back(): void
+    {
+        $this->remote->put('report.csv', 'a,b');
+
+        $unclaimed = null;
+        $response = DiskDownload::once('remote', 'report.csv', 'report.csv', claim: fn () => 'claim-1', unclaim: function ($claim) use (&$unclaimed) {
+            $unclaimed = $claim;
+        });
+
+        OverrideFlags::$connectionAborted = true;
+        ob_start();
+
+        try {
+            $response->sendContent();
+        } finally {
+            ob_end_clean();
+            OverrideFlags::$connectionAborted = false;
+        }
+
+        $this->assertSame('claim-1', $unclaimed);
+        $this->remote->assertExists('report.csv');
     }
 
     public function test_a_download_url_whose_file_cannot_be_read_is_not_found_and_can_be_asked_for_again(): void

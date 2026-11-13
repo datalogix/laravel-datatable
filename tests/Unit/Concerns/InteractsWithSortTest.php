@@ -5,8 +5,11 @@ namespace Datalogix\DataTable\Tests\Unit\Concerns;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Support\RelationPath;
 use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\Fixtures\PostWithRelations;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Database\Eloquent\Builder;
 use LogicException;
 
 class InteractsWithSortTest extends TestCase
@@ -189,5 +192,24 @@ class InteractsWithSortTest extends TestCase
 
         $this->assertSame([], $builder->allowedSorts(['title' => ['x'], 'id' => 'up']));
         $this->assertStringContainsString('order by "title" desc', strtolower($builder->apply(DataTableState::fromArray(['sorts' => ['title' => ['x']]]))->toSql()));
+    }
+
+    public function test_relation_sort_query_refuses_a_to_many_path(): void
+    {
+        // The sortable columns and the allowed sorts refuse a to-many relation first: this is the guard of the query itself.
+        $path = RelationPath::resolve(new PostWithRelations, 'tags.name');
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("The data table can't sort by [tags.name]: [tags] doesn't hold a single record per row.");
+
+        SortProbeBuilder::make(key: 'sort-probe')->probeRelationSortQuery(PostWithRelations::query(), $path, 'tags.name');
+    }
+}
+
+class SortProbeBuilder extends DataTableBuilder
+{
+    public function probeRelationSortQuery(Builder $query, RelationPath $path, string $sortColumn): Builder
+    {
+        return $this->relationSortQuery($query, $path, $sortColumn);
     }
 }

@@ -325,4 +325,12 @@ class DataTableStatusStoreTest extends TestCase
         $this->assertNull(DataTableStatusStore::claimErrorReport('with-report'));
         $this->assertSame(['status' => 'finished', 'created' => 1, 'errorCount' => 1], DataTableStatusStore::get('import', 'with-report'));
     }
+
+    public function test_a_job_that_is_not_processing_is_never_taken_for_abandoned(): void
+    {
+        DataTableStatusStore::finish('export', 'export-done', ['path' => 'datatable-exports/export-done.csv']);
+
+        $this->assertFalse(DataTableStatusStore::looksAbandoned('export', 'export-unknown', 'database', timeout: 600));
+        $this->assertFalse(DataTableStatusStore::looksAbandoned('export', 'export-done', 'database', timeout: 600));
+    }
 }

@@ -440,6 +440,16 @@ class DataTableViewFeaturesTest extends TestCase
         $this->assertSame(['Alpha'], $titles(TextColumn::make('title')->filterable(mode: false)));
         $this->assertSame(['Alpha', 'Alphabet'], $titles(TextColumn::make('title')->filterable()));
     }
+
+    public function test_a_summary_of_a_column_with_two_dots_is_refused(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("The data table can't summarize [posts.meta.price]: it isn't a column of the table's query.");
+
+        $this->builder()
+            ->column(NumberColumn::make('posts.meta.price')->summarize('sum'))
+            ->summaries(DataTableState::fromArray([]));
+    }
 }
 
 class DateCastPost extends Post

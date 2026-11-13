@@ -70,6 +70,17 @@ class DataTableExportImportPerTableTest extends TestCase
         $this->assertSame('upload', $component->dataTableImportStep($component->published()));
     }
 
+    public function test_a_file_sent_in_one_tables_modal_cannot_be_prepared_in_another(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("The file was sent in data table [drafts]'s import modal, not [published]'s.");
+
+        Livewire::test(TwoExportableTables::class)
+            ->call('openDataTableImport', 'drafts')
+            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
+            ->call('prepareDataTableImport', 'published');
+    }
+
     public function test_a_mapping_made_for_one_table_cannot_be_run_on_the_other(): void
     {
         Bus::fake();

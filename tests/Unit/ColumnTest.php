@@ -14,6 +14,7 @@ use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -526,5 +527,11 @@ class ColumnTest extends TestCase
         $this->expectExceptionMessage("set one like that through ->withAttribute('aria-label', ...)");
 
         TextColumn::make('title')->ariaLabel('Total');
+    }
+
+    public function test_a_min_or_max_summary_keeps_an_htmlable_value_as_html(): void
+    {
+        $this->assertSame('<b>x</b>', TextColumn::make('title')->formatSummary('min', new HtmlString('<b>x</b>')));
+        $this->assertSame('<b>x</b>', TextColumn::make('title')->formatSummary('max', new HtmlString('<b>x</b>')));
     }
 }

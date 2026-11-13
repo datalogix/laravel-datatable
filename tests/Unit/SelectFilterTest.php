@@ -100,6 +100,14 @@ class SelectFilterTest extends TestCase
 
         $this->assertSame([], $unknown->getBindings());
     }
+
+    public function test_a_string_that_is_no_enum_or_model_is_a_single_option(): void
+    {
+        $filter = SelectFilter::make('status')->options('Pending');
+
+        $this->assertSame(['Pending'], $filter->getOptions());
+        $this->assertSame([['value' => 0, 'label' => 'Pending']], $filter->selectOptions());
+    }
 }
 
 enum SelectFilterStatus: string

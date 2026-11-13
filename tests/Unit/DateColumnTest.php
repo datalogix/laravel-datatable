@@ -3,6 +3,9 @@
 namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Columns\DateColumn;
+use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -267,5 +270,44 @@ class DateColumnTest extends TestCase
 
         $this->assertSame('2026-01-02 10:00:00', $column->exportValue(['created_at' => Carbon::create(2026, 1, 2, 10, 0, 0)]));
         $this->assertSame('02/01/2026', $column->formatSummary('max', '2026-01-02'));
+    }
+
+    public function test_date_and_timezone_set_after_filterable_reach_its_filter(): void
+    {
+        $filtered = fn (DateColumn $column) => DataTableBuilder::make(key: 'dates')
+            ->for(Post::class)
+            ->column($column)
+            ->apply(DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-02', 'to' => '2026-01-02']]]));
+
+        // A date is matched as it is stored, whatever the timezone.
+        $date = $filtered(DateColumn::make('created_at')->timezone('America/Sao_Paulo')->filterable()->date());
+
+        $this->assertStringContainsString('strftime(\'%Y-%m-%d\', "created_at") >= cast(? as text)', $date->toSql());
+        $this->assertSame(['2026-01-02', '2026-01-02'], $date->getBindings());
+
+        // A date-time by the day it falls on in the column's timezone.
+        $dateTime = $filtered(DateColumn::make('created_at')->date()->filterable()->dateTime()->timezone('America/Sao_Paulo'));
+
+        $this->assertStringContainsString('"created_at" >= ? and "created_at" < ?', $dateTime->toSql());
+        $this->assertSame(['2026-01-02 03:00:00', '2026-01-03 03:00:00'], $dateTime->getBindings());
+    }
+
+    public function test_an_impossible_date_time_is_imported_as_it_is(): void
+    {
+        $this->assertSame('2026-13-01 10:00', DateColumn::make('created_at')->timezone('America/Sao_Paulo')->importValue('2026-13-01 10:00'));
+    }
+
+    public function test_local_date_of_a_zero_date_is_null(): void
+    {
+        // Both callers check for a zero date first: this is the guard of localDate() itself.
+        $this->assertNull(ZeroDateProbeColumn::make('created_at')->probeLocalDate('0000-00-00 00:00:00'));
+    }
+}
+
+class ZeroDateProbeColumn extends DateColumn
+{
+    public function probeLocalDate(mixed $value): ?array
+    {
+        return $this->localDate($value);
     }
 }
