@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Columns\LinkColumn;
+use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\HtmlString;
@@ -26,6 +27,8 @@ class LinkAuthor extends Model
 
 class LinkColumnTest extends TestCase
 {
+    use RendersTallKitStubs;
+
     public function test_configure_sets_the_link_view(): void
     {
         $column = LinkColumn::make('website');
@@ -124,6 +127,14 @@ class LinkColumnTest extends TestCase
         $this->assertStringContainsString('href="https://example.com"', $html);
         $this->assertStringContainsString('target="_blank"', $html);
         $this->assertStringContainsString('>https://example.com<', $html);
+    }
+
+    public function test_build_renders_no_target_when_the_column_has_none(): void
+    {
+        $html = LinkColumn::make('website')->build(['website' => 'https://example.com']);
+
+        $this->assertStringContainsString('href="https://example.com"', $html);
+        $this->assertStringNotContainsString('target=', $html);
     }
 
     public function test_build_falls_back_to_the_plain_value_when_no_url_resolves(): void

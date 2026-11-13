@@ -4,10 +4,7 @@
     $url = blank($text) ? null : $column->resolveUrl($column->value($row), $row);
 @endphp
 @if ($url !== null)
-    <tk:link
-        href="{{ $url }}"
-        @if ($column->getTarget()) target="{{ $column->getTarget() }}" @endif
-    >{{ $text }}</tk:link>
+    <tk:link href="{{ $url }}" :target="$column->getTarget()">{{ $text }}</tk:link>
 @else
     {{ $text }}
 @endif

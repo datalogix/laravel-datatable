@@ -52,5 +52,6 @@ Import safety invariants: `Import/ColumnMapping` only maps to allowlisted import
 - Config lives in `config/datatable.php`; builder defaults are read from it in `DataTableBuilder::__construct()`.
 - User-facing strings go through `__()` and need a matching entry in `resources/lang/pt_BR.json`.
 - Classes used in views and in `src/` must be literal Tailwind class strings (apps add both paths as Tailwind `@source`); generated class names won't be picked up.
+- Never put a Blade directive (`@if`...) inside a `<tk:...>` tag: tallkit's compiler can't take it (`ViewsCompileWithTallKitTest` catches it). Bind the attribute instead (`:target="$x"`), null leaves it out.
 - Record user-visible behaviour or config-shape changes in `CHANGELOG.md`.
 - Issues and pull requests: English
