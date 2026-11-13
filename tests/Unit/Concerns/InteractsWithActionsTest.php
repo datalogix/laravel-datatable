@@ -40,8 +40,7 @@ class InteractsWithActionsTest extends TestCase
     public function test_actions_display_defaults_to_inline(): void
     {
         $builder = DataTableBuilder::make(key: 'actions-default-display')
-            ->for(Post::class)
-            ->action(Action::show());
+            ->for(Post::class);
 
         $this->assertFalse($builder->shouldUseActionsDropdownForCount(10));
     }
@@ -82,6 +81,7 @@ class InteractsWithActionsTest extends TestCase
             ->for(Post::class)
             ->actionsAsDropdown(threshold: 0);
 
+        $this->assertFalse($builder->shouldUseActionsDropdownForCount(0));
         $this->assertTrue($builder->shouldUseActionsDropdownForCount(1));
     }
 

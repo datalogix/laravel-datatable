@@ -158,4 +158,42 @@ class BaseActionTest extends TestCase
 
         $this->assertSame(['the-row', 'approve'], $component->received);
     }
+
+    public function test_invoke_with_passes_the_subject_when_the_arguments_closure_gives_an_empty_array(): void
+    {
+        $action = Action::make('approve')->call('doSomething', fn () => []);
+
+        $component = new class
+        {
+            public array $received = [];
+
+            public function doSomething(...$arguments)
+            {
+                $this->received = $arguments;
+            }
+        };
+
+        $action->invoke($component, 'the-row');
+
+        $this->assertSame(['the-row'], $component->received);
+    }
+
+    public function test_invoke_with_passes_null_when_the_arguments_closure_gives_null(): void
+    {
+        $action = Action::make('approve')->call('doSomething', fn () => null);
+
+        $component = new class
+        {
+            public array $received = [];
+
+            public function doSomething(...$arguments)
+            {
+                $this->received = $arguments;
+            }
+        };
+
+        $action->invoke($component, 'the-row');
+
+        $this->assertSame([null], $component->received);
+    }
 }

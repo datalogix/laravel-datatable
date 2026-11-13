@@ -25,13 +25,25 @@ class InteractsWithBulkActionsTest extends TestCase
     {
         $builder = DataTableBuilder::make(key: 'bulk-actions-hidden')
             ->for(Post::class)
-            ->bulkAction(BulkAction::delete()->hidden());
+            ->bulkAction(BulkAction::delete()->call('deleteSelected')->hidden());
 
         $this->assertFalse($builder->hasBulkActions());
 
         $builder->bulkAction(BulkAction::make('archive')->call('archive')->visible(fn () => true));
 
         $this->assertTrue($builder->hasBulkActions());
+    }
+
+    public function test_a_bulk_action_with_nothing_to_do_leaves_nothing_to_select_rows_for(): void
+    {
+        config(['app.debug' => false]);
+
+        $builder = DataTableBuilder::make(key: 'bulk-actions-noop')
+            ->for(Post::class)
+            ->bulkAction(BulkAction::make('noop'));
+
+        $this->assertSame([], $builder->visibleBulkActions());
+        $this->assertFalse($builder->hasBulkActions());
     }
 
     public function test_visible_bulk_actions_lists_the_ones_the_user_can_run_in_their_order(): void

@@ -8,7 +8,10 @@ use Datalogix\DataTable\Tests\Fixtures\Author;
 use Datalogix\DataTable\Tests\Fixtures\Company;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use LogicException;
@@ -25,18 +28,6 @@ class ActionTest extends TestCase
     {
         Route::get($uri, fn () => 'ok')->name($name);
         Route::getRoutes()->refreshNameLookups();
-    }
-
-    public function test_show_edit_and_delete_are_preconfigured_factories(): void
-    {
-        $this->assertSame('show', Action::show()->name());
-        $this->assertSame('eye', Action::show()->getIcon());
-
-        $this->assertSame('edit', Action::edit()->name());
-        $this->assertSame('pencil', Action::edit()->getIcon());
-
-        $this->assertSame('delete', Action::delete()->name());
-        $this->assertSame('trash', Action::delete()->getIcon());
     }
 
     public function test_resolve_url_returns_null_when_no_route_is_configured(): void
@@ -108,18 +99,10 @@ class ActionTest extends TestCase
         $this->assertTrue($action->isVisible('anything-else'));
     }
 
-    public function test_get_confirm_message_is_null_without_a_confirm_or_a_route(): void
+    public function test_the_confirm_message_does_not_depend_on_the_link(): void
     {
-        $action = Action::make('approve');
-
-        $this->assertNull($action->getConfirmMessage('row'));
-    }
-
-    public function test_get_confirm_message_is_null_for_a_route_without_a_confirm(): void
-    {
-        $action = Action::make('show')->route('posts.missing');
-
-        $this->assertNull($action->getConfirmMessage('row'));
+        $this->assertNull(Action::make('show')->route('posts.missing')->getConfirmMessage('row'));
+        $this->assertSame('Sure?', Action::make('show')->route('posts.missing')->confirm('Sure?')->getConfirmMessage('row'));
     }
 
     public function test_make_runs_the_subclass_configure(): void
@@ -128,35 +111,6 @@ class ActionTest extends TestCase
 
         $this->assertSame('archive', $action->name());
         $this->assertSame('box', $action->getIcon());
-    }
-
-    public function test_get_confirm_message_falls_back_to_the_configured_confirm_message(): void
-    {
-        $this->registerNamedRoute('/posts/{post}', 'posts.show');
-
-        $action = Action::make('show')->route('posts.show')->confirm('Sure?');
-
-        $this->assertSame('Sure?', $action->getConfirmMessage('row'));
-    }
-
-    public function test_invoke_delegates_to_the_configured_component_method(): void
-    {
-        $action = Action::make('approve')->call('doSomething');
-
-        $component = new class
-        {
-            public $received;
-
-            public function doSomething($row)
-            {
-                $this->received = $row;
-
-                return 'done';
-            }
-        };
-
-        $this->assertSame('done', $action->invoke($component, 'the-row'));
-        $this->assertSame('the-row', $component->received);
     }
 
     public function test_route_parameters_are_taken_from_the_row_by_attribute_name(): void
@@ -208,55 +162,96 @@ class ActionTest extends TestCase
         $action = Action::make('show')->label('Open');
 
         $this->assertSame('Open', $action->getLabel());
-        $this->assertSame('eye', Action::show()->getIcon());
     }
 
-    public function test_an_empty_route_parameter_or_an_unsafe_url_makes_no_link(): void
+    public function test_an_empty_route_parameter_makes_no_link(): void
     {
         $this->registerNamedRoute('/posts/{post}', 'posts.show');
 
         $action = Action::make('parent')->route('posts.show', ['post' => 'parent_id']);
 
         $this->assertNull($action->resolveUrl(['id' => 1, 'parent_id' => null]));
+        $this->assertNull($action->resolveUrl(['id' => 1, 'parent_id' => '']));
         $this->assertSame(route('posts.show', 3), $action->resolveUrl(['id' => 1, 'parent_id' => 3]));
-        $this->assertTrue($action->hasUrl());
-        $this->assertFalse(Action::make('run')->hasUrl());
+    }
 
+    public function test_a_route_makes_a_link_and_no_route_none(): void
+    {
+        $this->assertTrue(Action::make('parent')->route('posts.show', ['post' => 'parent_id'])->hasUrl());
+        $this->assertFalse(Action::make('run')->hasUrl());
+    }
+
+    public function test_an_unsafe_url_makes_no_link(): void
+    {
         $this->assertNull(Action::make('site')->url(fn (array $row) => $row['website'])->resolveUrl(['website' => 'javascript:alert(1)']));
         $this->assertNull(Action::make('site')->route(fn () => 'javascript:alert(1)')->resolveUrl([]));
         $this->assertSame('https://example.com', Action::make('site')->url(fn (array $row) => $row['website'])->resolveUrl(['website' => 'https://example.com']));
     }
 
-    public function test_route_parameters_are_read_from_a_model_and_an_object(): void
+    public function test_route_parameters_are_read_from_a_model(): void
     {
         $this->registerNamedRoute('/posts/{post}', 'posts.show');
 
         $model = new Post(['title' => 'x']);
         $model->id = 9;
+
+        $this->assertSame(route('posts.show', 9), Action::make('show')->route('posts.show', ['post' => 'id'])->resolveUrl($model));
+    }
+
+    public function test_route_parameters_are_read_from_an_object(): void
+    {
+        $this->registerNamedRoute('/posts/{post}', 'posts.show');
+
         $object = new \stdClass;
         $object->id = 4;
 
-        $action = Action::make('show')->route('posts.show', ['post' => 'id']);
+        $this->assertSame(route('posts.show', 4), Action::make('show')->route('posts.show', ['post' => 'id'])->resolveUrl($object));
+    }
 
-        $this->assertSame(route('posts.show', 9), $action->resolveUrl($model));
-        $this->assertSame(route('posts.show', 4), $action->resolveUrl($object));
-        $this->assertSame(route('posts.show', 'id'), $action->resolveUrl('not a row'));
+    public function test_a_route_parameter_goes_as_it_is_when_the_row_is_no_record(): void
+    {
+        $this->registerNamedRoute('/posts/{post}', 'posts.show');
+
+        $this->assertSame(route('posts.show', 'id'), Action::make('show')->route('posts.show', ['post' => 'id'])->resolveUrl('not a row'));
+    }
+
+    public function test_route_parameters_are_read_from_a_models_accessor(): void
+    {
+        $this->registerNamedRoute('/posts/{post}', 'posts.show');
+
+        $post = new AccessorPost(['title' => 'Hello World']);
+
+        $this->assertSame(route('posts.show', 'hello-world'), Action::make('show')->route('posts.show', ['post' => 'permalink'])->resolveUrl($post));
+        $this->assertSame(route('posts.show', 'HELLO WORLD'), Action::make('show')->route('posts.show', ['post' => 'shout'])->resolveUrl($post));
     }
 
     public function test_a_dotted_route_parameter_is_read_through_a_models_relation(): void
     {
         $this->registerNamedRoute('/authors/{author}', 'authors.show');
 
-        $author = new Post;
+        $author = new Author;
         $author->id = 5;
         $post = new Post;
         $post->setRelation('author', $author);
 
-        $action = Action::make('author')->route('authors.show', ['author' => 'author.id']);
+        $this->assertSame(route('authors.show', 5), Action::make('author')->route('authors.show', ['author' => 'author.id'])->resolveUrl($post));
+    }
 
-        $this->assertSame(route('authors.show', 5), $action->resolveUrl($post));
-        $this->assertNull($action->resolveUrl((new Post)->setRelation('author', null)));
-        $this->assertSame(route('authors.show', 3), $action->resolveUrl(new \ArrayObject(['author' => ['id' => 3]])));
+    public function test_a_dotted_route_parameter_through_an_empty_relation_makes_no_link(): void
+    {
+        $this->registerNamedRoute('/authors/{author}', 'authors.show');
+
+        $this->assertNull(Action::make('author')->route('authors.show', ['author' => 'author.id'])->resolveUrl((new Post)->setRelation('author', null)));
+    }
+
+    public function test_a_dotted_route_parameter_is_read_through_array_access(): void
+    {
+        $this->registerNamedRoute('/authors/{author}', 'authors.show');
+
+        $this->assertSame(
+            route('authors.show', 3),
+            Action::make('author')->route('authors.show', ['author' => 'author.id'])->resolveUrl(new \ArrayObject(['author' => ['id' => 3]])),
+        );
     }
 
     public function test_a_dotted_route_parameter_loads_a_relation_that_isnt_loaded_yet(): void
@@ -305,12 +300,18 @@ class ActionTest extends TestCase
         Schema::table('posts', fn ($table) => $table->foreignId('author_id')->nullable());
         ApprovablePost::resolveRelationUsing('writer', fn (ApprovablePost $post) => $post->belongsTo(Author::class, 'author_id'));
 
-        $author = Author::create();
-        $post = ApprovablePost::create(['title' => 'x', 'author_id' => $author->id])->fresh();
+        try {
+            $author = Author::create();
+            $post = ApprovablePost::create(['title' => 'x', 'author_id' => $author->id])->fresh();
 
-        $this->assertFalse($post->relationLoaded('author'));
-        $this->assertSame(route('authors.show', $author->id), Action::make('author')->route('authors.show', ['author' => 'author.id'])->resolveUrl($post));
-        $this->assertSame(route('authors.show', $author->id), Action::make('writer')->route('authors.show', ['author' => 'writer.id'])->resolveUrl($post->fresh()));
+            $this->assertFalse($post->relationLoaded('author'));
+            $this->assertSame(route('authors.show', $author->id), Action::make('author')->route('authors.show', ['author' => 'author.id'])->resolveUrl($post));
+            $this->assertSame(route('authors.show', $author->id), Action::make('writer')->route('authors.show', ['author' => 'writer.id'])->resolveUrl($post->fresh()));
+        } finally {
+            // resolveRelationUsing() keeps the resolver in a static of Model, which outlives the test's application.
+            $resolvers = new \ReflectionProperty(Model::class, 'relationResolvers');
+            $resolvers->setValue(null, Arr::except($resolvers->getValue(), ApprovablePost::class));
+        }
     }
 
     public function test_an_icon_can_be_taken_off(): void
@@ -364,6 +365,25 @@ class ActionTest extends TestCase
         $this->assertStringContainsString('(false && el.origin', $tab['x-on:click.prevent']);
     }
 
+    public function test_click_attributes_navigate_to_a_confirmed_page_link_ending_in_html_or_php(): void
+    {
+        $builder = DataTableBuilder::make(key: 'posts');
+
+        foreach (['/docs/intro.html', '/docs/intro.htm', '/index.php'] as $href) {
+            $page = Action::make('open')->url($href)->confirm('Leave?')->clickAttributes($builder, ['id' => 7], $href);
+
+            $this->assertStringContainsString('(true && el.origin', $page['x-on:click.prevent'], $href);
+        }
+    }
+
+    public function test_click_attributes_ask_a_confirmed_link_with_the_actions_danger_look(): void
+    {
+        $builder = DataTableBuilder::make(key: 'posts');
+
+        $this->assertStringEndsWith(', true)', Action::delete()->url('/posts/7')->clickAttributes($builder, ['id' => 7], '/posts/7')['x-on:click.prevent']);
+        $this->assertStringEndsWith(', false)', Action::make('open')->url('/posts/7')->confirm('Leave?')->clickAttributes($builder, ['id' => 7], '/posts/7')['x-on:click.prevent']);
+    }
+
     public function test_a_literal_route_parameter_that_is_no_model_method_goes_as_it_is(): void
     {
         $this->registerNamedRoute('/posts/{post}/{tab}', 'posts.tab');
@@ -414,5 +434,26 @@ class ApprovablePost extends Post
     public function author(): BelongsTo
     {
         return $this->belongsTo(Author::class);
+    }
+}
+
+class AccessorPost extends Post
+{
+    protected $table = 'posts';
+
+    /**
+     * An Attribute accessor, with no column of that name.
+     */
+    protected function permalink(): Attribute
+    {
+        return Attribute::get(fn () => str($this->title)->slug()->value());
+    }
+
+    /**
+     * A get...Attribute() accessor, with no column of that name.
+     */
+    public function getShoutAttribute(): string
+    {
+        return strtoupper($this->title);
     }
 }
