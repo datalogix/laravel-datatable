@@ -11,6 +11,7 @@ use Datalogix\DataTable\Tests\TestCase;
 use Livewire\Livewire;
 use Livewire\Mechanisms\HandleComponents\HandleComponents;
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionMethod;
 
 class DataTableBuilderTest extends TestCase
@@ -46,8 +47,29 @@ class DataTableBuilderTest extends TestCase
     public function test_a_key_with_a_dot_and_no_name_is_refused_too_since_the_name_comes_from_it(): void
     {
         $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The data table name [admin.users] can\'t contain a dot');
 
         DataTableBuilder::make(key: 'admin.users');
+    }
+
+    public function test_a_name_gives_the_key_when_the_call_site_is_a_closure(): void
+    {
+        $fn = fn () => DataTableBuilder::make(name: 'users');
+
+        $this->assertSame('users', $fn()->key);
+    }
+
+    /**
+     * A component method that happens to be named make(): only the builder's own make() is skipped.
+     */
+    public function make(): DataTableBuilder
+    {
+        return DataTableBuilder::make();
+    }
+
+    public function test_a_calling_method_named_make_still_gives_the_key(): void
+    {
+        $this->assertSame('make', $this->make()->key);
     }
 
     protected function makeFromClosure(): DataTableBuilder
@@ -99,63 +121,64 @@ class DataTableBuilderTest extends TestCase
         $builder->toHtml();
     }
 
-    public function test_to_html_renders_non_empty_html_inside_a_livewire_render_cycle(): void
+    public function test_to_html_renders_inside_a_livewire_render_cycle(): void
     {
-        $livewireComponent = Livewire::test(PostsTable::class)->instance();
+        $html = $this->renderInsideLivewire(fn (DataTableBuilder $builder) => $builder->toHtml());
 
-        // Simulate being inside a Livewire render cycle by pushing the
-        // component onto Livewire's internal component stack, the same
-        // way Livewire itself does around mount()/render(). This lets us
-        // exercise DataTableBuilder::toHtml() directly, since it relies on
-        // Livewire::current() resolving to a component that uses
-        // InteractsWithDataTable.
-        HandleComponents::$componentStack[] = $livewireComponent;
+        $this->assertStringContainsString('<tk:table.columns.row>', $html);
+    }
+
+    public function test___to_string_renders_inside_a_livewire_render_cycle(): void
+    {
+        $html = $this->renderInsideLivewire(fn (DataTableBuilder $builder) => (string) $builder);
+
+        $this->assertStringContainsString('<tk:table.columns.row>', $html);
+    }
+
+    /**
+     * Pushes a component using InteractsWithDataTable onto Livewire's component stack, the way Livewire does
+     * around mount()/render(), so Livewire::current() resolves to it.
+     *
+     * @param  callable(DataTableBuilder): string  $render
+     */
+    protected function renderInsideLivewire(callable $render): string
+    {
+        HandleComponents::$componentStack[] = Livewire::test(PostsTable::class)->instance();
 
         try {
-            $builder = DataTableBuilder::make(key: 'unit-builder-with-livewire')
+            return $render(DataTableBuilder::make(key: 'unit-builder-with-livewire')
                 ->for(Post::class)
-                ->column(TextColumn::make('title'));
-
-            $html = $builder->toHtml();
-
-            $this->assertNotSame('', $html);
-            $this->assertStringContainsString('<tk:table.columns.row>', $html);
+                ->column(TextColumn::make('title')));
         } finally {
             array_pop(HandleComponents::$componentStack);
         }
     }
 
-    public function test___to_string_renders_non_empty_html_inside_a_livewire_render_cycle(): void
-    {
-        $livewireComponent = Livewire::test(PostsTable::class)->instance();
-
-        HandleComponents::$componentStack[] = $livewireComponent;
-
-        try {
-            $builder = DataTableBuilder::make(key: 'unit-builder-tostring')
-                ->for(Post::class)
-                ->column(TextColumn::make('title'));
-
-            $html = (string) $builder;
-
-            $this->assertNotSame('', $html);
-            $this->assertStringContainsString('<tk:table.columns.row>', $html);
-        } finally {
-            array_pop(HandleComponents::$componentStack);
-        }
-    }
-
-    public function test_max_selection_comes_from_the_config_and_can_be_overridden_per_table(): void
+    public function test_max_selection_defaults_to_1000(): void
     {
         $this->assertSame(1000, DataTableBuilder::make(key: 'max-selection-default')->getMaxSelection());
+    }
 
+    public function test_max_selection_can_be_turned_off_through_config(): void
+    {
         config(['datatable.max_selection' => null]);
-        $this->assertNull(DataTableBuilder::make(key: 'max-selection-off')->getMaxSelection());
 
-        $builder = DataTableBuilder::make(key: 'max-selection-custom');
-        $this->assertSame(50, $builder->maxSelection(50)->getMaxSelection());
-        $this->assertSame(1, $builder->maxSelection(0)->getMaxSelection());
-        $this->assertNull($builder->maxSelection(null)->getMaxSelection());
+        $this->assertNull(DataTableBuilder::make(key: 'max-selection-off')->getMaxSelection());
+    }
+
+    #[DataProvider('maxSelections')]
+    public function test_max_selection_can_be_set_per_table(?int $maxSelection, ?int $expected): void
+    {
+        $this->assertSame($expected, DataTableBuilder::make(key: 'max-selection-custom')->maxSelection($maxSelection)->getMaxSelection());
+    }
+
+    public static function maxSelections(): array
+    {
+        return [
+            'a limit' => [50, 50],
+            'zero, clamped to one' => [0, 1],
+            'null, no limit' => [null, null],
+        ];
     }
 
     public function test_two_columns_with_the_same_name_are_refused(): void

@@ -4,10 +4,11 @@ namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class DataTableStateTest extends TestCase
 {
-    public function test_it_defaults_sorts_and_filters_to_an_empty_array_when_absent(): void
+    public function test_an_empty_array_gives_every_default(): void
     {
         $state = DataTableState::fromArray([]);
 
@@ -28,26 +29,25 @@ class DataTableStateTest extends TestCase
         $this->assertSame(10, (new DataTableState(perPage: 10))->perPage);
     }
 
-    public function test_it_defaults_sorts_and_filters_to_an_empty_array_when_not_an_array(): void
+    #[DataProvider('notAnArray')]
+    public function test_it_defaults_sorts_and_filters_to_an_empty_array_when_not_an_array(mixed $value): void
     {
         $state = DataTableState::fromArray([
-            'sorts' => 'not-an-array',
-            'filters' => 123,
+            'sorts' => $value,
+            'filters' => $value,
         ]);
 
         $this->assertSame([], $state->sorts);
         $this->assertSame([], $state->filters);
     }
 
-    public function test_it_defaults_sorts_and_filters_to_an_empty_array_when_null(): void
+    public static function notAnArray(): array
     {
-        $state = DataTableState::fromArray([
-            'sorts' => null,
-            'filters' => null,
-        ]);
-
-        $this->assertSame([], $state->sorts);
-        $this->assertSame([], $state->filters);
+        return [
+            'a string' => ['not-an-array'],
+            'an integer' => [123],
+            'null' => [null],
+        ];
     }
 
     public function test_it_keeps_sorts_and_filters_when_they_are_arrays(): void
@@ -61,18 +61,46 @@ class DataTableStateTest extends TestCase
         $this->assertSame(['title' => 'foo'], $state->filters);
     }
 
-    public function test_it_clamps_per_page_to_a_minimum_of_one(): void
+    #[DataProvider('belowOne')]
+    public function test_it_clamps_per_page_to_a_minimum_of_one(int $perPage): void
     {
-        $this->assertSame(1, DataTableState::fromArray(['perPage' => 0])->perPage);
-        $this->assertSame(1, DataTableState::fromArray(['perPage' => -5])->perPage);
-        $this->assertSame(20, DataTableState::fromArray(['perPage' => 20])->perPage);
+        $this->assertSame(1, DataTableState::fromArray(['perPage' => $perPage])->perPage);
     }
 
-    public function test_it_clamps_page_to_a_minimum_of_one(): void
+    #[DataProvider('belowOne')]
+    public function test_it_clamps_page_to_a_minimum_of_one(int $page): void
     {
-        $this->assertSame(1, DataTableState::fromArray(['page' => 0])->page);
-        $this->assertSame(1, DataTableState::fromArray(['page' => -5])->page);
-        $this->assertSame(3, DataTableState::fromArray(['page' => 3])->page);
+        $this->assertSame(1, DataTableState::fromArray(['page' => $page])->page);
+    }
+
+    public static function belowOne(): array
+    {
+        return [
+            'zero' => [0],
+            'a negative number' => [-5],
+        ];
+    }
+
+    public function test_it_keeps_a_per_page_and_a_page_of_at_least_one(): void
+    {
+        $state = DataTableState::fromArray(['perPage' => 20, 'page' => 3]);
+
+        $this->assertSame(20, $state->perPage);
+        $this->assertSame(3, $state->page);
+    }
+
+    public function test_a_null_per_page_falls_back_to_the_configured_one(): void
+    {
+        config(['datatable.per_page' => 30]);
+
+        $this->assertSame(30, DataTableState::fromArray(['perPage' => null])->perPage);
+    }
+
+    public function test_a_configured_per_page_below_one_is_clamped_to_one(): void
+    {
+        config(['datatable.per_page' => 0]);
+
+        $this->assertSame(1, (new DataTableState)->perPage);
     }
 
     public function test_it_trims_whitespace_from_search(): void
@@ -82,7 +110,7 @@ class DataTableStateTest extends TestCase
         $this->assertSame('hello', $state->search);
     }
 
-    public function test_it_defaults_page_name_when_absent(): void
+    public function test_it_keeps_a_custom_page_name(): void
     {
         $state = DataTableState::fromArray(['pageName' => 'customPage']);
 
@@ -111,6 +139,13 @@ class DataTableStateTest extends TestCase
         config(['datatable.max_search_length' => 5]);
 
         $this->assertSame('héllo', DataTableState::fromArray(['search' => '  héllo world  '])->search);
+    }
+
+    public function test_a_search_length_limit_below_one_still_keeps_one_character(): void
+    {
+        config(['datatable.max_search_length' => 0]);
+
+        $this->assertSame('h', DataTableState::fromArray(['search' => 'hello'])->search);
     }
 
     public function test_the_search_length_limit_can_be_turned_off(): void

@@ -24,6 +24,13 @@ class InteractsWithPaginationTest extends TestCase
         $this->assertSame(1, $builder->getPerPage());
     }
 
+    public function test_the_per_page_options_default_comes_from_config(): void
+    {
+        config(['datatable.per_page_options' => [10, 25]]);
+
+        $this->assertSame([10, 15, 25], DataTableBuilder::make(key: 'pagination-options-config')->availablePerPageOptions());
+    }
+
     public function test_per_page_options_are_clamped_and_normalized(): void
     {
         $builder = DataTableBuilder::make(key: 'pagination-options-clamp')

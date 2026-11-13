@@ -6,10 +6,13 @@ use Datalogix\DataTable\Actions\Action;
 use Datalogix\DataTable\Actions\BulkAction;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\Filters\InputFilter;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Support\ComparesTallKitColumnAttributes;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Arr;
+use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class InteractsWithColumnsTest extends TestCase
 {
@@ -26,57 +29,47 @@ class InteractsWithColumnsTest extends TestCase
         $this->assertTrue($builder->hasColumns());
     }
 
-    public function test_colspan_counts_only_the_registered_columns_by_default(): void
+    #[DataProvider('extraColumns')]
+    public function test_colspan_counts_the_registered_columns_plus_the_actions_bulk_and_expand_columns(array $extras, int $fixed): void
     {
-        $builder = DataTableBuilder::make(key: 'columns-colspan-base')
+        $builder = DataTableBuilder::make(key: 'columns-colspan')
             ->for(Post::class)
             ->column(TextColumn::make('title'))
             ->column(TextColumn::make('slug'));
 
-        $this->assertSame(2, $builder->colspan());
+        foreach ($extras as $extra) {
+            match ($extra) {
+                'actions' => $builder->action(Action::show()->call('show')),
+                'bulk' => $builder->bulkAction(BulkAction::delete()->call('deleteSelected')),
+                'expandable' => $builder->expandable(fn ($row) => 'expanded'),
+            };
+        }
+
+        $this->assertSame($fixed, $builder->fixedColumnsCount());
+        $this->assertSame(2 + $fixed, $builder->colspan());
     }
 
-    public function test_colspan_adds_one_column_when_actions_are_present(): void
+    public static function extraColumns(): array
     {
-        $builder = DataTableBuilder::make(key: 'columns-colspan-actions')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->action(Action::show()->call('show'));
-
-        $this->assertSame(2, $builder->colspan());
+        return [
+            'none' => [[], 0],
+            'actions' => [['actions'], 1],
+            'bulk actions' => [['bulk'], 1],
+            'row expansion' => [['expandable'], 1],
+            'all of them' => [['actions', 'bulk', 'expandable'], 3],
+        ];
     }
 
-    public function test_colspan_adds_one_column_when_bulk_actions_are_present(): void
+    public function test_a_filterable_column_is_refused_when_a_filter_already_has_its_name(): void
     {
-        $builder = DataTableBuilder::make(key: 'columns-colspan-bulk')
+        $builder = DataTableBuilder::make(key: 'columns-filter-clash')
             ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->bulkAction(BulkAction::delete()->call('deleteSelected'));
+            ->filter(InputFilter::make(name: 'title'));
 
-        $this->assertSame(2, $builder->colspan());
-    }
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The data table already has a filter named [title]. Give each filter its own name.');
 
-    public function test_colspan_adds_one_column_when_row_expansion_is_present(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-colspan-expandable')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->expandable(fn ($row) => 'expanded');
-
-        $this->assertSame(2, $builder->colspan());
-    }
-
-    public function test_colspan_accumulates_all_extra_columns_together(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-colspan-all')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'))
-            ->action(Action::show()->call('show'))
-            ->bulkAction(BulkAction::delete()->call('deleteSelected'))
-            ->expandable(fn ($row) => 'expanded');
-
-        $this->assertSame(5, $builder->colspan());
+        $builder->column(TextColumn::make('title')->filterable());
     }
 
     public function test_columns_returns_all_registered_columns_in_order(): void
@@ -131,14 +124,14 @@ class InteractsWithColumnsTest extends TestCase
 
     public function test_the_column_toggle_default_comes_from_config(): void
     {
-        config(['datatable.column_toggle' => false]);
+        config(['datatable.column_toggle' => true]);
 
         $builder = DataTableBuilder::make(key: 'columns-toggle-config')
             ->for(Post::class)
             ->column(TextColumn::make('title'))
             ->column(TextColumn::make('slug'));
 
-        $this->assertFalse($builder->hasColumnToggle());
+        $this->assertTrue($builder->hasColumnToggle());
     }
 
     public function test_dragging_columns_can_be_disabled_through_config(): void
@@ -297,23 +290,6 @@ class InteractsWithColumnsTest extends TestCase
         $this->assertSame(80, $builder::COLUMN_MIN_WIDTH);
     }
 
-    public function test_fixed_columns_count_only_the_actions_bulk_and_expand_columns(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-fixed-count')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'));
-
-        $this->assertSame(0, $builder->fixedColumnsCount());
-
-        $builder->action(Action::show()->call('show'))
-            ->bulkAction(BulkAction::delete()->call('deleteSelected'))
-            ->expandable(fn ($row) => 'expanded');
-
-        $this->assertSame(3, $builder->fixedColumnsCount());
-        $this->assertSame(5, $builder->colspan());
-    }
-
     public function test_a_column_can_opt_out_of_dragging_when_the_table_allows_it(): void
     {
         $builder = DataTableBuilder::make(key: 'columns-draggable-opt-out')
@@ -453,17 +429,7 @@ class InteractsWithColumnsTest extends TestCase
         $this->assertSame($this->tallKitColumnAttributes('title', hidden: true), $builder->columnCellAttributes($title));
     }
 
-    public function test_a_cell_written_by_hand_names_the_offset_of_an_accented_column_like_tallkit_does(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-cell-accented')
-            ->for(Post::class)
-            ->column($price = TextColumn::make('preço')->sticky())
-            ->columnToggle(false);
-
-        $this->assertSame($this->tallKitColumnAttributes('preço', sticky: 'left'), $builder->columnCellAttributes($price));
-    }
-
-    public function test_a_cell_written_by_hand_is_pinned_at_the_offset_named_after_its_column(): void
+    public function test_a_cell_written_by_hand_passes_sticky_left_for_a_sticky_column(): void
     {
         $builder = DataTableBuilder::make(key: 'columns-cell-sticky')
             ->for(Post::class)

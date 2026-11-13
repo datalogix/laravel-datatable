@@ -8,11 +8,18 @@ use Datalogix\DataTable\Tests\TestCase;
 
 class InteractsWithLoadingTest extends TestCase
 {
-    public function test_it_defaults_to_the_config_value(): void
+    public function test_it_is_on_by_default(): void
     {
         $builder = DataTableBuilder::make(key: 'loading-default')->for(Post::class);
 
-        $this->assertSame(config('datatable.loading'), $builder->getLoading());
+        $this->assertTrue($builder->getLoading());
+    }
+
+    public function test_the_default_comes_from_config(): void
+    {
+        config(['datatable.loading' => 'spinner']);
+
+        $this->assertSame('spinner', DataTableBuilder::make(key: 'loading-config')->getLoading());
     }
 
     public function test_it_can_be_disabled(): void

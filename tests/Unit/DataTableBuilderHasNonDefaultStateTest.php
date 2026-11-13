@@ -8,6 +8,7 @@ use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Filters\SelectFilter;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class DataTableBuilderHasNonDefaultStateTest extends TestCase
 {
@@ -17,6 +18,15 @@ class DataTableBuilderHasNonDefaultStateTest extends TestCase
             ->for(Post::class)
             ->column(TextColumn::make('title')->sortable()->searchable()->filterable())
             ->perPage(15);
+    }
+
+    protected function builderWithDefaultSort(): DataTableBuilder
+    {
+        return DataTableBuilder::make(key: 'has-non-default-state-default-sort')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->sortable())
+            ->column(TextColumn::make('slug'))
+            ->sort('title', 'asc');
     }
 
     public function test_the_declared_default_state_is_not_a_non_default_state(): void
@@ -93,13 +103,48 @@ class DataTableBuilderHasNonDefaultStateTest extends TestCase
         $this->assertFalse($builder->hasNonDefaultState($state));
     }
 
-    public function test_an_emptied_filter_is_not_a_non_default_state(): void
+    public function test_a_per_page_the_table_does_not_offer_is_not_a_non_default_state(): void
+    {
+        // The table falls back to its own per-page for one it doesn't offer, so nothing is left to clear.
+        $this->assertFalse($this->builderWithDefaultSort()->hasNonDefaultState(new DataTableState(perPage: 7, sorts: ['title' => 'asc'])));
+    }
+
+    public function test_no_sorts_on_a_table_with_a_default_sort_is_not_a_non_default_state(): void
+    {
+        // Without sorts the table sorts by its default.
+        $this->assertFalse($this->builderWithDefaultSort()->hasNonDefaultState(new DataTableState(perPage: 15)));
+    }
+
+    #[DataProvider('ignoredSorts')]
+    public function test_a_sort_the_table_would_ignore_is_not_a_non_default_state(array $sorts): void
+    {
+        $this->assertFalse($this->builderWithDefaultSort()->hasNonDefaultState(new DataTableState(perPage: 15, sorts: $sorts)));
+    }
+
+    public static function ignoredSorts(): array
+    {
+        return [
+            'a column that is not sortable' => [['slug' => 'desc']],
+            'a direction that is not asc or desc' => [['title' => 'sideways']],
+        ];
+    }
+
+    #[DataProvider('emptiedFilters')]
+    public function test_an_emptied_filter_is_not_a_non_default_state(array $filters): void
     {
         $builder = $this->builder()->filter(SelectFilter::make('slug')->options(['a' => 'A']));
 
-        foreach ([['title' => ''], ['slug' => []], ['title' => null], ['unknown' => 'value']] as $filters) {
-            $this->assertFalse($builder->hasNonDefaultState(new DataTableState(perPage: 15, filters: $filters)), json_encode($filters));
-        }
+        $this->assertFalse($builder->hasNonDefaultState(new DataTableState(perPage: 15, filters: $filters)));
+    }
+
+    public static function emptiedFilters(): array
+    {
+        return [
+            'an empty string' => [['title' => '']],
+            'an empty array' => [['slug' => []]],
+            'null' => [['title' => null]],
+            'a filter the table does not have' => [['unknown' => 'value']],
+        ];
     }
 
     public function test_an_emptied_filter_with_a_default_value_is_a_non_default_state(): void

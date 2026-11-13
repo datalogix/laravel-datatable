@@ -45,6 +45,18 @@ class InteractsWithAttributesTest extends TestCase
         $this->assertSame(['disabled' => true], $builder->attributes());
     }
 
+    public function test_the_magic_call_method_with_null_leaves_the_attribute_out(): void
+    {
+        $builder = DataTableBuilder::make(key: 'attributes-magic-call-null')
+            ->for(Post::class)
+            ->setAttributes([])
+            ->disabled(null);
+
+        // Null, not true: the attribute bag leaves a null attribute out of the tag.
+        $this->assertSame(['disabled' => null], $builder->attributes());
+        $this->assertSame('', (string) $builder->attributesBag());
+    }
+
     public function test_the_magic_call_method_is_chainable_and_accumulates_attributes(): void
     {
         $builder = DataTableBuilder::make(key: 'attributes-magic-call-chain')

@@ -16,13 +16,12 @@ class InteractsWithViewTest extends TestCase
 {
     public function test_resolve_view_derives_a_view_name_from_the_class_convention(): void
     {
-        // BooleanColumn::defaultView() returns resolveView(), which make()
-        // sets eagerly, so resolveView()'s convention (namespace::group.name)
-        // must resolve to the real "datalogix::columns.boolean" view for
-        // this to render at all.
-        $html = BooleanColumn::make('is_admin')->build((object) ['is_admin' => true]);
+        // BooleanColumn::defaultView() returns resolveView(), which make() sets eagerly: the convention
+        // (namespace::group.name) must name the real "datatable::columns.boolean" view for it to render.
+        $column = BooleanColumn::make('is_admin');
 
-        $this->assertStringContainsString('name="check"', $html);
+        $this->assertSame('datatable::columns.boolean', (new ReflectionProperty($column, 'view'))->getValue($column));
+        $this->assertStringContainsString('name="check"', $column->build((object) ['is_admin' => true]));
     }
 
     public function test_an_explicit_view_call_overrides_the_convention_resolution(): void
@@ -68,14 +67,29 @@ class InteractsWithViewTest extends TestCase
         $this->assertSame($column, $received[2]);
     }
 
+    public function test_a_view_data_closure_parameter_named_after_a_variable_gets_that_variable(): void
+    {
+        $received = null;
+        $row = (object) ['title' => 'Original'];
+
+        // $row is the second variable, but the name wins over the position.
+        TextColumn::make('title')->view('fixtures::simple-view', function ($row) use (&$received) {
+            $received = $row;
+
+            return [];
+        })->build($row);
+
+        $this->assertSame($row, $received);
+    }
+
     public function test_a_subclass_of_a_built_in_filter_keeps_its_parents_view(): void
     {
         $filter = ViewResolutionCustomInputFilter::make(name: 'title');
 
-        $html = $filter->render(DataTableState::fromArray([]), null)->render();
+        $view = $filter->render(DataTableState::fromArray([]), null);
 
-        $this->assertSame('datatable::filters.input', $filter->render(DataTableState::fromArray([]), null)->name());
-        $this->assertStringContainsString('dataTableStates.filters.title', $html);
+        $this->assertSame('datatable::filters.input', $view->name());
+        $this->assertStringContainsString('dataTableStates.filters.title', $view->render());
     }
 
     public function test_a_subclass_of_a_built_in_column_keeps_its_parents_view(): void

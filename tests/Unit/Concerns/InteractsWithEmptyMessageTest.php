@@ -8,11 +8,18 @@ use Datalogix\DataTable\Tests\TestCase;
 
 class InteractsWithEmptyMessageTest extends TestCase
 {
-    public function test_it_defaults_to_the_config_value(): void
+    public function test_it_defaults_to_no_records_found(): void
     {
         $builder = DataTableBuilder::make(key: 'empty-message-default')->for(Post::class);
 
-        $this->assertSame(config('datatable.empty_message'), $builder->getEmptyMessage());
+        $this->assertSame('No records found.', $builder->getEmptyMessage());
+    }
+
+    public function test_the_default_comes_from_config(): void
+    {
+        config(['datatable.empty_message' => 'Nothing yet.']);
+
+        $this->assertSame('Nothing yet.', DataTableBuilder::make(key: 'empty-message-config')->getEmptyMessage());
     }
 
     public function test_it_can_be_overridden(): void

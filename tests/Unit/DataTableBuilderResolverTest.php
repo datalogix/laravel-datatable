@@ -10,6 +10,9 @@ use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Contracts\Container\BindingResolutionException;
 use Livewire\Livewire;
 use LogicException;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+class DataTableBuilderResolverSubBuilder extends DataTableBuilder {}
 
 class DataTableBuilderResolverNotABuilder
 {
@@ -53,6 +56,11 @@ class DataTableBuilderResolverNotABuilder
     public function withOptionalParameter(string $type = 'optional'): DataTableBuilder
     {
         return DataTableBuilder::make(key: 'withOptionalParameter');
+    }
+
+    public function subclass(): DataTableBuilderResolverSubBuilder
+    {
+        return DataTableBuilderResolverSubBuilder::make(key: 'subclass');
     }
 
     protected function hidden(): DataTableBuilder
@@ -122,16 +130,33 @@ class DataTableBuilderResolverTest extends TestCase
         }
     }
 
-    public function test_only_a_public_instance_method_declaring_exactly_a_builder_return_type_is_accepted(): void
+    #[DataProvider('refusedMethods')]
+    public function test_only_a_public_instance_method_declaring_a_builder_return_type_is_accepted(string $key): void
     {
-        foreach (['untyped', 'union', 'nullable', 'staticTable', 'hidden', 'withParameter'] as $key) {
-            try {
-                DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, $key);
-                $this->fail("[{$key}] should have been refused.");
-            } catch (LogicException $exception) {
-                $this->assertSame("Data table [{$key}] must be a public method without required parameters declaring a DataTableBuilder return type.", $exception->getMessage());
-            }
-        }
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage("Data table [{$key}] must be a public method without required parameters declaring a DataTableBuilder return type.");
+
+        DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, $key);
+    }
+
+    public static function refusedMethods(): array
+    {
+        return [
+            'no return type' => ['untyped'],
+            'a union return type' => ['union'],
+            'a nullable return type' => ['nullable'],
+            'a static method' => ['staticTable'],
+            'a protected method' => ['hidden'],
+            'a required parameter' => ['withParameter'],
+        ];
+    }
+
+    public function test_a_method_declaring_a_subclass_of_the_builder_is_accepted(): void
+    {
+        $builder = DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, 'subclass');
+
+        $this->assertInstanceOf(DataTableBuilderResolverSubBuilder::class, $builder);
+        $this->assertSame('subclass', $builder->key);
     }
 
     public function test_a_method_whose_parameters_are_all_optional_is_accepted(): void
@@ -157,9 +182,13 @@ class DataTableBuilderResolverTest extends TestCase
 
         ComputedPostsTable::$builds = 0;
 
-        // The action resolves the table, then the render reads it again: both get the same computed builder.
-        $test->call('sortDataTableBy', 'posts', 'title');
+        try {
+            // The action resolves the table, then the render reads it again: both get the same computed builder.
+            $test->call('sortDataTableBy', 'posts', 'title');
 
-        $this->assertSame(1, ComputedPostsTable::$builds);
+            $this->assertSame(1, ComputedPostsTable::$builds);
+        } finally {
+            ComputedPostsTable::$builds = 0;
+        }
     }
 }
