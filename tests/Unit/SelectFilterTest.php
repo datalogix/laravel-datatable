@@ -4,15 +4,15 @@ namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Filters\BooleanFilter;
 use Datalogix\DataTable\Filters\SelectFilter;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
- * SelectFilter's apply()/render() behavior for array values is already covered
- * end-to-end by tests/Feature/FilterMultiSelectTest.php. This file only covers
- * the options()/getOptions() accessor pair that SelectFilter adds on top of the
- * abstract Filter, which isn't exercised anywhere else.
+ * How SelectFilter (and BooleanFilter, built on it) reads its options and lets only their values through.
+ * Several values applied as a whereIn are covered end-to-end by tests/Feature/FilterMultiSelectTest.php.
  */
 class SelectFilterTest extends TestCase
 {
@@ -80,25 +80,110 @@ class SelectFilterTest extends TestCase
         $this->assertSame([['value' => 0, 'label' => 'No'], ['value' => 1, 'label' => 'Yes']], $filter->selectOptions());
     }
 
-    public function test_the_values_an_enum_or_records_send_get_through_the_allowlist(): void
+    public function test_the_value_an_enum_case_sends_gets_through_the_allowlist(): void
     {
-        $enum = Post::query();
+        $query = Post::query();
+
         SelectFilter::make('status')->options(SelectFilterStatus::cases())
-            ->apply($enum, DataTableState::fromArray(['filters' => ['status' => 'draft']]));
+            ->apply($query, DataTableState::fromArray(['filters' => ['status' => 'draft']]));
 
-        $this->assertSame(['draft'], $enum->getBindings());
+        $this->assertSame(['draft'], $query->getBindings());
+    }
 
-        $records = Post::query();
+    public function test_the_id_a_record_sends_gets_through_the_allowlist(): void
+    {
+        $query = Post::query();
+
         SelectFilter::make('author_id')->options([['id' => 1, 'name' => 'Ada']])
-            ->apply($records, DataTableState::fromArray(['filters' => ['author_id' => '1']]));
+            ->apply($query, DataTableState::fromArray(['filters' => ['author_id' => '1']]));
 
-        $this->assertSame(['1'], $records->getBindings());
+        $this->assertSame(['1'], $query->getBindings());
+    }
 
-        $unknown = Post::query();
+    public function test_a_records_field_name_is_no_value_of_the_allowlist(): void
+    {
+        $query = Post::query();
+
         SelectFilter::make('author_id')->options([['id' => 1, 'name' => 'Ada']])
-            ->apply($unknown, DataTableState::fromArray(['filters' => ['author_id' => 'name']]));
+            ->apply($query, DataTableState::fromArray(['filters' => ['author_id' => 'name']]));
 
-        $this->assertSame([], $unknown->getBindings());
+        $this->assertSame([], $query->getBindings());
+    }
+
+    #[DataProvider('looselyEqualValues')]
+    public function test_a_value_only_loosely_equal_to_an_option_is_refused(bool $multiple, mixed $value): void
+    {
+        $query = Post::query();
+
+        SelectFilter::make('status')->options(['1' => 'Yes'])->multiple($multiple)
+            ->apply($query, DataTableState::fromArray(['filters' => ['status' => $value]]));
+
+        $this->assertSame([], $query->getBindings());
+    }
+
+    public static function looselyEqualValues(): array
+    {
+        return [
+            'one value' => [false, '1.0'],
+            'several values' => [true, ['1.0']],
+        ];
+    }
+
+    public function test_options_take_an_enums_label_over_its_name(): void
+    {
+        $this->assertSame(['d' => 'Rascunho'], SelectFilter::make('status')->options(SelectFilterLabelledStatus::class)->getOptions());
+    }
+
+    public function test_options_take_a_pure_enum_by_its_case_names(): void
+    {
+        $this->assertSame(['Low' => 'Low', 'High' => 'High'], SelectFilter::make('priority')->options(SelectFilterPriority::class)->getOptions());
+    }
+
+    public function test_options_read_records_by_their_value_and_label_title_or_text_fields(): void
+    {
+        $records = [['value' => 'a', 'label' => 'A'], ['value' => 'b', 'title' => 'B'], ['value' => 'c', 'text' => 'C']];
+
+        $this->assertSame(['a' => 'A', 'b' => 'B', 'c' => 'C'], SelectFilter::make('slug')->options($records)->getOptions());
+    }
+
+    public function test_a_model_without_a_label_field_is_labelled_by_its_key(): void
+    {
+        $post = (new Post)->forceFill(['id' => 7]);
+
+        $this->assertSame([7 => 7], SelectFilter::make('post_id')->options(collect([$post]))->getOptions());
+    }
+
+    public function test_a_list_of_option_groups_goes_to_the_select_as_it_is(): void
+    {
+        $filter = SelectFilter::make('slug')->options([['a' => 'A'], ['b' => 'B']]);
+
+        $this->assertSame([['a' => 'A'], ['b' => 'B']], $filter->selectOptions());
+    }
+
+    public function test_a_select_filter_with_full_text_matches_its_option_as_text(): void
+    {
+        $query = Post::query();
+
+        SelectFilter::make('slug')->options(['a' => 'A'])->fullText()
+            ->apply($query, DataTableState::fromArray(['filters' => ['slug' => 'a']]));
+
+        $this->assertSame('Fulltext', $query->getQuery()->wheres[0]['type']);
+    }
+
+    public function test_a_boolean_filter_translates_its_labels(): void
+    {
+        app()->setLocale('pt_BR');
+
+        $this->assertSame(['1' => 'Sim', '0' => 'Não'], BooleanFilter::make('is_admin')->getOptions());
+    }
+
+    public function test_a_boolean_filter_takes_false_as_no(): void
+    {
+        $query = Post::query();
+
+        BooleanFilter::make('is_admin')->apply($query, DataTableState::fromArray(['filters' => ['is_admin' => false]]));
+
+        $this->assertSame([false], $query->getBindings());
     }
 
     public function test_a_string_that_is_no_enum_or_model_is_a_single_option(): void
@@ -119,4 +204,20 @@ enum SelectFilterStatus: string
     {
         return ucfirst($this->value);
     }
+}
+
+enum SelectFilterLabelledStatus: string
+{
+    case Draft = 'd';
+
+    public function label(): string
+    {
+        return 'Rascunho';
+    }
+}
+
+enum SelectFilterPriority
+{
+    case Low;
+    case High;
 }

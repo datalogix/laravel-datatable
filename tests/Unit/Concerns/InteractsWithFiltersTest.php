@@ -106,7 +106,7 @@ class InteractsWithFiltersTest extends TestCase
         $this->assertSame('hello', $rows->first()->slug);
     }
 
-    public function test_column_filter_models_are_keyed_by_column_and_skip_columns_without_a_filter(): void
+    public function test_column_filter_models_are_keyed_by_column_and_skip_columns_that_are_not_filterable(): void
     {
         $builder = DataTableBuilder::make('posts', key: 'filters-models')
             ->for(Post::class)
@@ -163,5 +163,17 @@ class InteractsWithFiltersTest extends TestCase
         $this->expectExceptionMessage('The data table already has a filter named [status]. Give each filter its own name.');
 
         DataTableBuilder::make(key: 'filters-duplicate')->filter(InputFilter::make('status'))->filter(SelectFilter::make('status'));
+    }
+
+    public function test_a_filter_is_refused_when_a_filterable_column_already_has_its_name(): void
+    {
+        $builder = DataTableBuilder::make(key: 'filters-column-clash')
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->filterable());
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The data table already has a filter named [title]. Give each filter its own name.');
+
+        $builder->filter(InputFilter::make('title'));
     }
 }
