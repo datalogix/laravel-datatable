@@ -55,7 +55,7 @@ php artisan vendor:publish --tag=datatable-lang
 
 ## Usage
 
-Add `InteractsWithDataTable` to a Livewire component and expose a method that builds and returns a `DataTableBuilder`. The method's name becomes the table's key, which the Blade views use to call back into the component (search, sort, pagination, actions, ...), so keep it defined as a regular named, public method rather than a closure, and declare its `DataTableBuilder` return type: the key arrives from the browser, so only a method declaring that type is ever called through it:
+Add `InteractsWithDataTable` to a class-based Livewire component (`php artisan make:livewire PostsTable --class`) and expose a method that builds and returns a `DataTableBuilder`. The method's name becomes the table's key, which the Blade views use to call back into the component (search, sort, pagination, actions, ...), so keep it defined as a regular named, public method rather than a closure, and declare its `DataTableBuilder` return type: the key arrives from the browser, so only a method declaring that type is ever called through it:
 
 ```php
 use App\Models\Post;
@@ -67,6 +67,7 @@ use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
 
 class PostsTable extends Component
@@ -81,7 +82,7 @@ class PostsTable extends Component
             ->column(BadgeColumn::make('status')->colors(['draft' => 'gray', 'published' => 'green']))
             ->column(DateColumn::make('created_at')->sortable())
             ->action(Action::edit()->route('posts.edit'))
-            ->action(Action::delete()->call('deletePost')->authorize(fn (Post $post) => auth()->user()->can('delete', $post)))
+            ->action(Action::delete()->call('deletePost')->authorize(fn (Post $post) => Gate::allows('delete', $post)))
             ->bulkAction(BulkAction::delete()->call('deleteSelectedPosts'));
     }
 
@@ -106,7 +107,7 @@ class PostsTable extends Component
 }
 ```
 
-Render it in the component's view with the `<x-datatable>` component:
+The example assumes a `Post` model with `title` and `status` columns, a `posts.edit` route and a `PostPolicy` with a `delete` ability (without it, Delete isn't shown and the bulk action is refused). Render it in the component's view with the `<x-datatable>` component:
 
 ```blade
 <x-datatable :builder="$this->table()" />

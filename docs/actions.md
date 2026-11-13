@@ -35,8 +35,8 @@ Row actions are shown inline; `->actionsAsDropdown()` on the builder puts them i
 `Action::visible()`/`->hidden()` control whether an action is rendered (`runDataTableAction()` also checks it server-side). For permissions, use `->authorize()`: it gets the row (`Action`) or the selected records (`BulkAction`), hides a row action it denies, and makes `runDataTableAction()`/`runDataTableBulkAction()` answer 403. The method `call()` names is public, though, so the browser can call it directly too (`$wire.deletePost(42)`), skipping `authorize()`, `visible()`, `confirm()` and the table's query: check the permission and the record's scope inside it as well, or use `handleUsing()`, which the browser can't reach:
 
 ```php
-Action::delete()->call('deletePost')->authorize(fn (Post $post) => auth()->user()->can('delete', $post));
-BulkAction::delete()->call('deleteSelectedPosts')->authorize(fn ($posts) => $posts->every(fn ($post) => auth()->user()->can('delete', $post)));
+Action::delete()->call('deletePost')->authorize(fn (Post $post) => Gate::allows('delete', $post));
+BulkAction::delete()->call('deleteSelectedPosts')->authorize(fn ($posts) => $posts->every(fn ($post) => Gate::allows('delete', $post)));
 ```
 
 ## Bulk actions
