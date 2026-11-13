@@ -14,7 +14,7 @@ vendor/bin/phpunit --no-coverage --filter test_some_name
 vendor/bin/phpunit --no-coverage tests/Feature/DataTableSortTest.php
 ```
 
-CI (`.github/workflows/tests.yml`) runs the shared `datalogix/workflows` Laravel test workflow on `main` and `release/**`; `phpunit.xml.dist` writes `clover.xml` for Codecov.
+CI (`.github/workflows/datalogix.yml`) runs the shared `datalogix/workflows` package pipeline (`package.yml@v2`) on pushes to `main` and on pull requests, with `test-command: vendor/bin/phpunit` so the coverage job gets its Clover report and a 100% minimum coverage; `phpunit.xml.dist` writes `clover.xml` for Codecov.
 
 Test methods use the `test_` prefix, never the `#[Test]` attribute.
 

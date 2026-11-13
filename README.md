@@ -2,7 +2,7 @@
 
 [![Latest Stable Version](https://poser.pugx.org/datalogix/laravel-datatable/version)](https://packagist.org/packages/datalogix/laravel-datatable)
 [![Total Downloads](https://poser.pugx.org/datalogix/laravel-datatable/downloads)](https://packagist.org/packages/datalogix/laravel-datatable)
-[![tests](https://github.com/datalogix/laravel-datatable/actions/workflows/tests.yml/badge.svg)](https://github.com/datalogix/laravel-datatable/actions/workflows/tests.yml)
+[![datalogix](https://github.com/datalogix/laravel-datatable/actions/workflows/datalogix.yml/badge.svg)](https://github.com/datalogix/laravel-datatable/actions/workflows/datalogix.yml)
 [![codecov](https://codecov.io/gh/datalogix/laravel-datatable/branch/main/graph/badge.svg)](https://codecov.io/gh/datalogix/laravel-datatable)
 [![License](https://poser.pugx.org/datalogix/laravel-datatable/license)](https://packagist.org/packages/datalogix/laravel-datatable)
 
