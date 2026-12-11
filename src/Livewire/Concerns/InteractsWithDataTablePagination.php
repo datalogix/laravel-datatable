@@ -7,31 +7,58 @@ use Datalogix\DataTable\DataTableState;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
-use Livewire\Attributes\Url;
 use Livewire\WithoutUrlPagination;
 
 trait InteractsWithDataTablePagination
 {
+    // Only acts on a component that also uses WithPagination: keeps its own ?page= off the URL, where the
+    // tables' page already is.
     use WithoutUrlPagination;
 
-    #[Url(as: 'perPage', history: true)]
     public null|array|int $perPage = null;
 
-    #[Url(as: 'page', history: true)]
     public null|array|int $page = null;
+
+    protected function queryStringInteractsWithDataTablePagination(): array
+    {
+        return [
+            'perPage' => ['as' => $this->dataTableQueryStringKey('perPage'), 'history' => true],
+            'page' => ['as' => $this->dataTableQueryStringKey('page'), 'history' => true],
+        ];
+    }
 
     public function resolveDataTableRows(DataTableBuilder $builder, DataTableState $state): LengthAwarePaginator|EloquentCollection|Collection|array
     {
         $rows = $builder->paginate($state);
 
+        // A page past the last one (fewer rows since) was clamped: the session remembers the page shown.
         if ($rows instanceof LengthAwarePaginator && $rows->currentPage() !== $state->page) {
             $this->setNamedDataTablePage($builder->name, $rows->currentPage());
+            $this->persistDataTableState($builder);
         }
 
         return $rows;
     }
 
-    public function pageNamedDataTableBy(string $key, mixed $page): void
+    /**
+     * Only the browser sets $page and $perPage itself: Back/Forward puts back the URL's value from history,
+     * which each table takes like updatedSearch().
+     */
+    public function updatedPage(): void
+    {
+        foreach ($this->resolvedDataTableStateNames() as $name) {
+            data_set($this->dataTableStates, $this->dataTableStatePath($name, 'page'), $this->parsePageQuery($name) ?? 1);
+        }
+    }
+
+    public function updatedPerPage(): void
+    {
+        foreach ($this->resolvedDataTableStateNames() as $name) {
+            data_set($this->dataTableStates, $this->dataTableStatePath($name, 'perPage'), $this->parsePerPageQuery($name));
+        }
+    }
+
+    public function pageDataTableTo(string $key, mixed $page): void
     {
         $builder = $this->resolveDataTableBuilder($key);
         $this->setNamedDataTablePage($builder->name, $page);
@@ -39,7 +66,7 @@ trait InteractsWithDataTablePagination
 
     protected function setNamedDataTablePage(?string $name, mixed $page): void
     {
-        data_set($this->dataTableStates, $name ? "{$name}.page" : 'page', max(1, (int) $page));
+        data_set($this->dataTableStates, $this->dataTableStatePath($name, 'page'), max(1, (int) $page));
 
         $this->syncPageFromState($name);
     }
@@ -51,10 +78,11 @@ trait InteractsWithDataTablePagination
 
     protected function syncPageFromState(?string $name = null): void
     {
-        $value = data_get($this->dataTableStates, $name ? "{$name}.page" : 'page', null);
+        $value = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'page'));
 
-        if (! is_numeric($value) || (int) $value < 1) {
-            if (is_array($this->page)) {
+        // The first page is what no page in the URL means already.
+        if (! is_numeric($value) || (int) $value <= 1) {
+            if ($name && is_array($this->page)) {
                 data_forget($this->page, $name);
             } else {
                 $this->page = null;
@@ -63,7 +91,7 @@ trait InteractsWithDataTablePagination
             return;
         }
 
-        $page = max(1, (int) $value);
+        $page = (int) $value;
 
         if (! $name) {
             $this->page = $page;
@@ -80,10 +108,10 @@ trait InteractsWithDataTablePagination
 
     protected function syncPerPageFromState(?string $name = null): void
     {
-        $value = data_get($this->dataTableStates, $name ? "{$name}.perPage" : 'perPage', null);
+        $value = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'perPage'));
 
         if (! is_numeric($value) || (int) $value < 1) {
-            if (is_array($this->perPage)) {
+            if ($name && is_array($this->perPage)) {
                 data_forget($this->perPage, $name);
             } else {
                 $this->perPage = null;
@@ -92,7 +120,7 @@ trait InteractsWithDataTablePagination
             return;
         }
 
-        $perPage = max(1, (int) $value);
+        $perPage = (int) $value;
 
         if (! $name) {
             $this->perPage = $perPage;

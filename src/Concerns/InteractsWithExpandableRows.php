@@ -17,11 +17,14 @@ trait InteractsWithExpandableRows
         return $this;
     }
 
-    public function hasRowExpansion(): bool
+    public function isExpandable(): bool
     {
         return $this->rowExpansionCallback !== null;
     }
 
+    /**
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
+     */
     public function buildRowExpansion(mixed $row): string
     {
         $value = ($this->rowExpansionCallback)($row);
@@ -34,6 +37,6 @@ trait InteractsWithExpandableRows
             return $value->toHtml();
         }
 
-        return (string) $value;
+        return e((string) $value);
     }
 }

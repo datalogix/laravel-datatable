@@ -3,63 +3,87 @@
 namespace Datalogix\DataTable\Concerns;
 
 use Datalogix\DataTable\Actions\Action;
+use LogicException;
 
 trait InteractsWithActions
 {
     protected array $actions = [];
 
-    protected string $actionsDisplay = 'inline';
+    /**
+     * From how many actions a row shows them in a menu; null shows them inline.
+     */
+    protected ?int $actionsDropdownThreshold = null;
 
-    protected int $actionsDropdownThreshold = 3;
-
-    public function action(Action $action): static
+    /**
+     * Adds row actions, in order: ->action(Action::edit(), Action::delete()).
+     */
+    public function action(Action ...$actions): static
     {
-        $this->actions[] = $action;
+        foreach ($actions as $action) {
+            $this->addAction($action);
+        }
 
         return $this;
     }
 
-    public function actions(): array
+    protected function addAction(Action $action): void
+    {
+        // The name is how the button finds its action on the server: a second one by that name would never run.
+        if ($this->findAction($action->getName())) {
+            throw new LogicException("The data table already has an action named [{$action->getName()}]. Give each action its own name.");
+        }
+
+        $this->actions[] = $action;
+    }
+
+    public function getActions(): array
     {
         return $this->actions;
     }
 
+    /**
+     * Whether the table has an action column: whether an action shows is then up to each row.
+     */
     public function hasActions(): bool
     {
-        return $this->actions() !== [];
-    }
+        foreach ($this->actions as $action) {
+            if ($action->isRunnable()) {
+                return true;
+            }
+        }
 
-    public function actionsDisplay(string $mode, int $dropdownThreshold = 3): static
-    {
-        $this->actionsDisplay = in_array($mode, ['inline', 'dropdown'], true) ? $mode : 'inline';
-        $this->actionsDropdownThreshold = max(1, $dropdownThreshold);
-
-        return $this;
+        return false;
     }
 
     public function actionsAsDropdown(int $threshold = 3): static
     {
-        return $this->actionsDisplay('dropdown', $threshold);
+        $this->actionsDropdownThreshold = max(1, $threshold);
+
+        return $this;
     }
 
     public function actionsInline(): static
     {
-        return $this->actionsDisplay('inline');
+        $this->actionsDropdownThreshold = null;
+
+        return $this;
     }
 
+    /**
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
+     */
     public function shouldUseActionsDropdownForCount(int $visibleActionsCount): bool
     {
-        if ($this->actionsDisplay !== 'dropdown') {
-            return false;
-        }
-
-        return $visibleActionsCount >= $this->actionsDropdownThreshold;
+        return $this->actionsDropdownThreshold !== null && $visibleActionsCount >= $this->actionsDropdownThreshold;
     }
 
+    /**
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
+     */
     public function findAction(string $name): ?Action
     {
         foreach ($this->actions as $action) {
-            if ($action->name() === $name) {
+            if ($action->getName() === $name) {
                 return $action;
             }
         }

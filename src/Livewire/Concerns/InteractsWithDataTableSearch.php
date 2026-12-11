@@ -2,19 +2,35 @@
 
 namespace Datalogix\DataTable\Livewire\Concerns;
 
-use Livewire\Attributes\Url;
-
 trait InteractsWithDataTableSearch
 {
-    #[Url(as: 'search', history: true)]
     public null|array|string $search = null;
+
+    protected function queryStringInteractsWithDataTableSearch(): array
+    {
+        return [
+            'search' => ['as' => $this->dataTableQueryStringKey('search'), 'history' => true],
+        ];
+    }
+
+    /**
+     * Only the browser sets $search itself: Back/Forward puts back the URL's value from history. Each table
+     * takes it, or none, instead of keeping the term the URL no longer has (resolveDataTableState() falls
+     * back to the table's own state when the URL is empty, which is right for every other request).
+     */
+    public function updatedSearch(): void
+    {
+        foreach ($this->resolvedDataTableStateNames() as $name) {
+            data_set($this->dataTableStates, $this->dataTableStatePath($name, 'search'), $this->parseSearchQuery($name) ?? '');
+        }
+    }
 
     protected function syncSearchFromState(?string $name = null): void
     {
-        $value = data_get($this->dataTableStates, $name ? "{$name}.search" : 'search', null);
+        $value = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'search'));
 
-        if ($value === null || $value === '') {
-            if (is_array($this->search)) {
+        if (! is_string($value) || $value === '') {
+            if ($name && is_array($this->search)) {
                 data_forget($this->search, $name);
             } else {
                 $this->search = null;

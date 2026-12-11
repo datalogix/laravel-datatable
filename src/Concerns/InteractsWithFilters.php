@@ -6,26 +6,65 @@ use Datalogix\DataTable\Columns\Column;
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Filters\Filter;
 use Illuminate\Database\Eloquent\Builder;
+use LogicException;
 
 trait InteractsWithFilters
 {
     protected array $filters = [];
 
-    public function filter(Filter $filter): static
+    /**
+     * Adds filters, in order: ->filter(SelectFilter::make('status'), BooleanFilter::make('active')).
+     */
+    public function filter(Filter ...$filters): static
     {
-        $this->filters[] = $filter;
+        foreach ($filters as $filter) {
+            $this->addFilter($filter);
+        }
 
         return $this;
     }
 
-    public function filters(): array
+    protected function addFilter(Filter $filter): void
+    {
+        $this->assertFilterNameIsFree($filter->getName());
+
+        $this->filters[] = $filter;
+    }
+
+    /**
+     * The name keys the filter's value in the state: two filters by one name, the table's or a column's, would
+     * share it and both apply.
+     */
+    protected function assertFilterNameIsFree(string $name): void
+    {
+        foreach ($this->getAllFilters() as $existing) {
+            if ($existing->getName() === $name) {
+                throw new LogicException("The data table already has a filter named [{$name}]. Give each filter its own name.");
+            }
+        }
+    }
+
+    public function getFilters(): array
     {
         return $this->filters;
     }
 
+    /**
+     * The table's own filters, then those of its filterable columns.
+     *
+     * @return list<Filter>
+     */
+    public function getAllFilters(): array
+    {
+        return [...$this->getFilters(), ...array_values(array_map(
+            static fn (Column $column): Filter => $column->getFilter(),
+            $this->resolvedFilterableColumns(),
+        ))];
+    }
+
     public function hasFilters(): bool
     {
-        return $this->filters() !== [];
+        return $this->getFilters() !== [];
     }
 
     public function hasFilterableColumns(): bool
@@ -33,22 +72,58 @@ trait InteractsWithFilters
         return $this->resolvedFilterableColumns() !== [];
     }
 
+    /**
+     * Whether any filter sits under a column that is shown to begin with: the filter row has nothing to show otherwise.
+     */
+    public function hasVisibleFilters(): bool
+    {
+        foreach ($this->resolvedFilterableColumns() as $column) {
+            if (! $column->isHidden()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The Livewire state path of each filterable column's filter, keyed by column name.
+     *
+     * @return array<string, string>
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
+     */
+    public function columnFilterModels(): array
+    {
+        $models = [];
+
+        foreach ($this->resolvedFilterableColumns() as $column) {
+            $filter = $column->getFilter();
+
+            if ($filter !== null) {
+                $models[$column->getName()] = $filter->getWireModel($this->name);
+            }
+        }
+
+        return $models;
+    }
+
     protected function resolvedFilterableColumns(): array
     {
         return array_filter(
-            $this->columns(),
+            $this->getColumns(),
             static fn (Column $column) => $column->isFilterable(),
         );
     }
 
     protected function applyFilters(Builder $query, DataTableState $state): void
     {
-        foreach ($this->filters() as $filter) {
+        foreach ($this->getFilters() as $filter) {
             $filter->apply($query, $state);
         }
 
         foreach ($this->resolvedFilterableColumns() as $column) {
-            $column->filter()?->apply($query, $state);
+            $column->getFilter()?->apply($query, $state);
         }
     }
 }

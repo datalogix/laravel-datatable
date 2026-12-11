@@ -1,4 +1,11 @@
-<tk:icon
-    name="{{ $value === null ? 'minus' : ($value ? 'check' : 'times') }}"
-    class="{{ $value === null ? 'text-gray-400' : ($value ? 'text-green-500' : 'text-red-500') }}"
-/>
+@php
+    $state = $value === null ? null : (bool) $value;
+    $label = match ($state) {
+        true => __('Yes'),
+        false => __('No'),
+        null => null,
+    };
+@endphp
+@if (($icon = $column->getIcon($state)) !== null)
+    <tk:icon :name="$icon" :class="$column->getIconClass($state)" :aria-label="$label" />
+@endif

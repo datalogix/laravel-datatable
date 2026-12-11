@@ -4,20 +4,30 @@ namespace Datalogix\DataTable\Actions;
 
 use Closure;
 use Datalogix\DataTable\Concerns\InteractsWithAttributes;
-use Illuminate\Support\Str;
+use Datalogix\DataTable\Support\Label;
+use LogicException;
 
+/**
+ * @phpstan-consistent-constructor
+ */
 abstract class BaseAction
 {
     use InteractsWithAttributes;
+
+    protected ?string $componentMethod = null;
+
+    protected ?Closure $handler = null;
+
+    protected array|Closure $arguments = [];
+
+    protected string|Closure|null $confirm = null;
+
+    protected ?Closure $authorizeUsing = null;
 
     public function __construct(
         protected string $name,
         protected string $label,
         protected ?string $icon = null,
-        protected ?string $componentMethod = null,
-        protected ?Closure $handler = null,
-        protected array|Closure $arguments = [],
-        protected string|Closure|null $confirm = null,
     ) {}
 
     public static function make(
@@ -25,15 +35,27 @@ abstract class BaseAction
         ?string $label = null,
         ?string $icon = null,
     ): static {
-        return new static(
+        $action = new static(
             name: $name,
-            label: $label ?? Str::headline(str_replace('_', ' ', $name)),
+            label: $label ?? Label::fromName($name),
             icon: $icon,
         );
+
+        return $action->configure();
     }
 
+    protected function configure(): static
+    {
+        return $this;
+    }
+
+    /**
+     * What the action does is one thing: calling a component method replaces a handler (or, on a row action,
+     * a link) set before.
+     */
     public function call(string $method, array|Closure $arguments = []): static
     {
+        $this->forgetBehavior();
         $this->componentMethod = $method;
         $this->arguments = $arguments;
 
@@ -42,16 +64,61 @@ abstract class BaseAction
 
     public function handleUsing(Closure $handler): static
     {
+        $this->forgetBehavior();
         $this->handler = $handler;
 
         return $this;
     }
 
-    public function icon(string $icon): static
+    protected function forgetBehavior(): void
+    {
+        $this->componentMethod = null;
+        $this->arguments = [];
+        $this->handler = null;
+    }
+
+    /**
+     * Whether the action does something when clicked: a handler or a component method to call.
+     */
+    public function hasBehavior(): bool
+    {
+        return $this->handler instanceof Closure || $this->componentMethod !== null;
+    }
+
+    /**
+     * An action with nothing to do is a mistake in the table: loud while debugging, the button left out otherwise.
+     */
+    public function isRunnable(): bool
+    {
+        if ($this->hasBehavior()) {
+            return true;
+        }
+
+        throw_if(config('app.debug'), LogicException::class, "Data table action [{$this->name}] has nothing to do: give it a route(), url(), call() or handleUsing().");
+
+        return false;
+    }
+
+    public function icon(?string $icon): static
     {
         $this->icon = $icon;
 
         return $this;
+    }
+
+    /**
+     * tk:button's variant; "danger" also gives the confirm question a danger look.
+     */
+    public function variant(?string $variant): static
+    {
+        $this->attributes['variant'] = $variant;
+
+        return $this;
+    }
+
+    public function isDanger(): bool
+    {
+        return ($this->attributes['variant'] ?? null) === 'danger';
     }
 
     public function confirm(string|Closure|null $message): static
@@ -61,37 +128,63 @@ abstract class BaseAction
         return $this;
     }
 
-    public function name(): string
+    /**
+     * Checked on the server before the action runs, with the row (Action) or the selected records
+     * (BulkAction): unlike visible(), it can't be skipped by calling the Livewire method directly.
+     */
+    public function authorize(Closure $callback): static
+    {
+        $this->authorizeUsing = $callback;
+
+        return $this;
+    }
+
+    public function isAuthorized(mixed $subject): bool
+    {
+        return ! $this->authorizeUsing instanceof Closure || (bool) ($this->authorizeUsing)($subject, $this);
+    }
+
+    public function getName(): string
     {
         return $this->name;
     }
 
-    public function label(): string
+    public function label(string $label): static
+    {
+        $this->label = $label;
+
+        return $this;
+    }
+
+    public function getLabel(): string
     {
         return $this->label;
     }
 
-    public function iconName(): ?string
+    public function getIcon(): ?string
     {
         return $this->icon;
     }
 
     protected function resolveConfirmMessage(mixed $subject): ?string
     {
-        if ($this->confirm === null) {
+        if (blank($this->confirm)) {
             return null;
         }
 
+        // A closure's message is the table's own text, translated or not; a fixed one goes through the translations.
         if ($this->confirm instanceof Closure) {
-            return (string) ($this->confirm)($subject, $this);
+            $message = ($this->confirm)($subject, $this);
+
+            return blank($message) ? null : (string) $message;
         }
 
-        return $this->confirm;
+        return __($this->confirm);
     }
 
     protected function invokeWith(object $component, mixed $subject): mixed
     {
-        if ($this->handler) {
+        if ($this->handler instanceof Closure) {
             return ($this->handler)($subject, $this, $component);
         }
 

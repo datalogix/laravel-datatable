@@ -3,8 +3,10 @@
 namespace Datalogix\DataTable\Concerns;
 
 use Datalogix\DataTable\DataTableState;
+use Illuminate\Container\Container;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 
 trait InteractsWithPagination
@@ -13,7 +15,7 @@ trait InteractsWithPagination
 
     protected int $perPage;
 
-    protected bool $withoutPagination = false;
+    protected bool $paginated = true;
 
     public function perPage(int $perPage): static
     {
@@ -24,9 +26,11 @@ trait InteractsWithPagination
 
     public function perPageOptions(?array $options): static
     {
-        $this->perPageOptions = array_values(array_filter(
-            array_map(static fn (mixed $option): int => max(1, (int) $option), $options ?? []),
-        ));
+        // Only whole numbers of at least 1: anything else (0, "abc") is dropped, not turned into a 1.
+        $this->perPageOptions = array_values(array_map(intval(...), array_filter(
+            $options ?? [],
+            static fn (mixed $option): bool => filter_var($option, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) !== false,
+        )));
 
         return $this;
     }
@@ -36,76 +40,99 @@ trait InteractsWithPagination
         return $this->perPage;
     }
 
-    public function availablePerPageOptions(): array
+    /**
+     * The options, each once and smallest first, with the default page size among them: the selector would
+     * otherwise show none of its options selected on the first visit.
+     *
+     * @return array<int, int>
+     */
+    public function getPerPageOptions(): array
     {
-        return $this->perPageOptions;
+        if ($this->perPageOptions === []) {
+            return [];
+        }
+
+        $options = array_values(array_unique([...$this->perPageOptions, $this->perPage]));
+        sort($options);
+
+        return $options;
     }
 
     public function hasPerPageOptions(): bool
     {
-        $availablePerPageOptions = $this->availablePerPageOptions();
-
-        return $this->hasPagination() && count($availablePerPageOptions) > 1;
+        return $this->isPaginated() && count($this->getPerPageOptions()) > 1;
     }
 
-    public function hasPagination(): bool
+    /**
+     * False lists every row on one page, with no pagination under the table.
+     */
+    public function paginated(bool $paginated = true): static
     {
-        return ! $this->withoutPagination;
-    }
-
-    public function withoutPagination(): static
-    {
-        $this->withoutPagination = true;
+        $this->paginated = $paginated;
 
         return $this;
     }
 
-    public function withPagination(): static
+    public function isPaginated(): bool
     {
-        $this->withoutPagination = false;
-
-        return $this;
+        return $this->paginated;
     }
 
+    /**
+     * The page of rows $state asks for, clamped to the last page. The page is read first: when it isn't full, it
+     * is the last one, and how many rows there are follows from it without a COUNT. A table with summaries takes
+     * the count from their query, which goes over every row anyway (see summaries()).
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
+     */
     public function paginate(DataTableState $state): LengthAwarePaginator|EloquentCollection|Collection|array
     {
-        if (! $this->hasPagination()) {
+        if (! $this->isPaginated()) {
             return $this->apply($state)->get();
         }
 
-        $perPage = $this->normalizePerPage($state->perPage);
-
+        $perPage = $this->allowedPerPage($state->perPage);
+        $page = max(1, $state->page);
         $query = $this->apply($state);
 
-        $total = $query->toBase()->getCountForPagination();
+        // A page whose offset doesn't fit in an integer (a URL can carry any number) is past the last one: read
+        // as it is, the offset would wrap around to the first rows.
+        $items = $page > intdiv(PHP_INT_MAX, $perPage)
+            ? $query->getModel()->newCollection()
+            : (clone $query)->forPage($page, $perPage)->get();
 
-        $page = $total > 0
-            ? min($state->page, (int) ceil($total / $perPage))
-            : 1;
+        if ($items->count() < $perPage && ($items->isNotEmpty() || $page === 1)) {
+            $total = ($page - 1) * $perPage + $items->count();
+        } else {
+            $total = $this->hasSummaries() ? $this->summaryTotal($state) : $query->toBase()->getCountForPagination();
+            $lastPage = max(1, (int) ceil($total / $perPage));
 
-        return $query->paginate(
-            perPage: $perPage,
-            columns: ['*'],
-            pageName: $state->pageName,
-            page: $page,
-            total: $total,
-        );
+            if ($page > $lastPage) {
+                $page = $lastPage;
+                $items = (clone $query)->forPage($page, $perPage)->get();
+            }
+        }
+
+        return Container::getInstance()->makeWith(LengthAwarePaginator::class, [
+            'items' => $items,
+            'total' => $total,
+            'perPage' => $perPage,
+            'currentPage' => $page,
+            'options' => ['path' => Paginator::resolveCurrentPath(), 'pageName' => $state->pageName],
+        ]);
     }
 
-    protected function normalizePerPage(int $perPage): int
+    /**
+     * $perPage if the table offers it, else its default page size: a URL can carry any number.
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
+     */
+    public function allowedPerPage(int $perPage): int
     {
         if ($perPage === $this->perPage) {
             return $perPage;
         }
 
-        $availablePerPageOptions = $this->availablePerPageOptions();
-
-        if ($availablePerPageOptions === []) {
-            return $this->perPage;
-        }
-
-        return in_array($perPage, $availablePerPageOptions, true)
-            ? $perPage
-            : $availablePerPageOptions[0];
+        return in_array($perPage, $this->getPerPageOptions(), true) ? $perPage : $this->perPage;
     }
 }

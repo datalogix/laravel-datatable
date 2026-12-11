@@ -2,49 +2,49 @@
 
 namespace Datalogix\DataTable\Columns;
 
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
+use Datalogix\DataTable\Concerns\InteractsWithDisk;
 
 class ImageColumn extends Column
 {
-    protected string $disk = 'public';
+    use InteractsWithDisk;
 
-    protected string $size = 'h-16 w-16';
+    protected string $classes = 'h-16 w-16';
 
-    protected function configure(): static
+    protected function defaultView(): ?string
     {
-        return $this->view($this->resolveView());
+        return $this->resolveView();
     }
 
-    public function disk(string $disk): static
+    /**
+     * The image's CSS classes, its size above all ('h-10 w-10'): literal Tailwind classes, for the build to find.
+     */
+    public function classes(string $classes): static
     {
-        $this->disk = $disk;
+        $this->classes = $classes;
 
         return $this;
     }
 
-    public function size(string $size): static
+    public function getClasses(): string
     {
-        $this->size = $size;
-
-        return $this;
+        return $this->classes;
     }
 
-    public function getSize(): string
+    /**
+     * The images of a value: one path or URL, or a list of them (an array cast), like a FileColumn's files.
+     *
+     * @return array<int, string>
+     */
+    public function getImages(mixed $value): array
     {
-        return $this->size;
+        return $this->paths($value);
     }
 
-    public function url(mixed $value): ?string
+    /**
+     * The URL of one image. $row is the row it is on, for a subclass whose URL depends on it.
+     */
+    public function getUrl(mixed $value, mixed $row = null): ?string
     {
-        if (blank($value)) {
-            return null;
-        }
-
-        if (Str::startsWith($value, ['http://', 'https://', '//', 'data:'])) {
-            return $value;
-        }
-
-        return Storage::disk($this->disk)->url($value);
+        return $this->diskUrl($value, ['http://', 'https://', '//', 'data:image/']);
     }
 }

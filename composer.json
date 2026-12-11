@@ -1,6 +1,6 @@
 {
     "name": "datalogix/laravel-datatable",
-    "description": "A package to build dynamic tables with search, filters, sorting, pagination, and row actions for Laravel and Livewire.",
+    "description": "Server-driven data tables for Laravel and Livewire: columns, search, filters, sorting, pagination, row and bulk actions, row expansion, summaries, and CSV/XLSX export and import.",
     "keywords": [
         "laravel",
         "data-table",
@@ -10,7 +10,13 @@
         "pagination",
         "sorting",
         "filtering",
-        "search"
+        "search",
+        "livewire",
+        "tallkit",
+        "export",
+        "import",
+        "csv",
+        "xlsx"
     ],
     "homepage": "https://github.com/datalogix/laravel-datatable",
     "license": "MIT",
@@ -23,20 +29,29 @@
     ],
     "require": {
         "php": "^8.2",
-        "illuminate/contracts": "^11.0|^12.0|^13.0",
-        "illuminate/database": "^11.0|^12.0|^13.0",
-        "illuminate/pagination": "^11.0|^12.0|^13.0",
-        "illuminate/support": "^11.0|^12.0|^13.0",
-        "illuminate/view": "^11.0|^12.0|^13.0",
-        "livewire/livewire": "^3.4|^4.0"
+        "datalogix/tallkit": "^1.2",
+        "laravel/framework": "^12.14|^13.0",
+        "livewire/livewire": "^4.4.8"
     },
     "require-dev": {
-        "graham-campbell/testbench": "^6.3",
-        "laravel/pint": "^1.30"
+        "larastan/larastan": "^3.14",
+        "laravel/pint": "^1.30",
+        "league/csv": "^9.29.1",
+        "openspout/openspout": "^4.19|^5.0",
+        "orchestra/testbench": "^10.0|^11.0",
+        "pestphp/pest": "^3.8|^4.7|^5.3",
+        "phpunit/phpunit": "^11.5|^12.0|^13.0",
+        "rector/rector": "^2.8"
+    },
+    "conflict": {
+        "league/csv": "<9.29.1",
+        "openspout/openspout": "<4.19 || >=6.0"
     },
     "suggest": {
-        "datalogix/laravel-builder-macros": "Required to use the whereLike macro for LIKE-based search and filters; falls back to a manual LIKE query otherwise.",
-        "laravel/scout": "Required to use Model::search()-driven global search via DataTableBuilder::searchUsingScout()."
+        "ext-intl": "Formats numbers for the app's locale (NumberColumn, summaries, counts) and reads decimal commas on CSV import; without it, numbers fall back to number_format() (\".\" and \",\" unless config/tallkit.php sets other separators) and CSV decimals to \".\".",
+        "laravel/scout": "Required to use Model::search()-driven global search via DataTableBuilder::searchUsingScout().",
+        "league/csv": "Required (^9.29.1) to import/export DataTable data as CSV via DataTableBuilder::importable()/exportable().",
+        "openspout/openspout": "Required (^4.19 on PHP 8.2+, or ^5.0 on PHP 8.3+; 5.4+ needs PHP 8.4) to import/export DataTable data as XLSX via DataTableBuilder::importable()/exportable(). XLSX import also needs league/csv, for its error report."
     },
     "autoload": {
         "psr-4": {
@@ -46,11 +61,31 @@
     "autoload-dev": {
         "psr-4": {
             "Datalogix\\DataTable\\Tests\\": "tests/"
-        }
+        },
+        "files": [
+            "tests/Support/debug_backtrace_override.php",
+            "tests/Support/class_exists_override.php",
+            "tests/Support/register_shutdown_function_override.php",
+            "tests/Support/connection_aborted_override.php"
+        ]
     },
     "scripts": {
-        "lint": "vendor/bin/pint",
-        "test": "vendor/bin/phpunit"
+        "test": "@php vendor/bin/pest",
+        "test:browser": [
+            "@php tests/Browser/install-plugin.php",
+            "@php vendor/bin/pest --testsuite=Browser --no-coverage"
+        ],
+        "lint": [
+            "@php vendor/bin/pint --test --blade",
+            "node_modules/.bin/prettier --no-semi --single-quote --print-width 120 --check resources/js",
+            "@php vendor/bin/phpstan analyse --memory-limit=1G",
+            "@php vendor/bin/rector --dry-run"
+        ],
+        "format": [
+            "@php vendor/bin/rector",
+            "@php vendor/bin/pint --blade",
+            "node_modules/.bin/prettier --no-semi --single-quote --print-width 120 --write resources/js"
+        ]
     },
     "extra": {
         "laravel": {
@@ -60,8 +95,11 @@
         }
     },
     "config": {
-        "sort-packages": true
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true
+        }
     },
-    "minimum-stability": "dev",
+    "minimum-stability": "stable",
     "prefer-stable": true
 }

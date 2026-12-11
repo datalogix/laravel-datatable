@@ -1,0 +1,29 @@
+<?php
+
+namespace Datalogix\DataTable\Tests\Fixtures;
+
+use Datalogix\DataTable\Columns\TextColumn;
+use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
+use Livewire\Component;
+
+/**
+ * A posts table that is importable but never exportable.
+ */
+class PostsTableWithoutExport extends Component
+{
+    use InteractsWithDataTable;
+
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title'))
+            ->importable();
+    }
+
+    public function render()
+    {
+        return view('fixtures::posts-table');
+    }
+}

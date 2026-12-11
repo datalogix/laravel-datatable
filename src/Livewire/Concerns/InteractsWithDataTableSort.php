@@ -2,43 +2,73 @@
 
 namespace Datalogix\DataTable\Livewire\Concerns;
 
-use Livewire\Attributes\Url;
-
 trait InteractsWithDataTableSort
 {
-    #[Url(as: 'sort', history: true)]
     public null|array|string $sort = null;
 
-    public function sortNamedDataTableBy(string $key, string $column): void
+    protected function queryStringInteractsWithDataTableSort(): array
+    {
+        return [
+            'sort' => ['as' => $this->dataTableQueryStringKey('sort'), 'history' => true],
+        ];
+    }
+
+    /**
+     * Only the browser sets $sort itself: Back/Forward puts back the URL's value from history, which each
+     * table takes like updatedSearch() (no sort there means the table's default).
+     */
+    public function updatedSort(): void
+    {
+        foreach ($this->resolvedDataTableStateNames() as $name) {
+            data_set($this->dataTableStates, $this->dataTableStatePath($name, 'sorts'), $this->parseSortQuery($name));
+        }
+    }
+
+    /**
+     * A click sorts by $column alone (asc, then desc, then back to the table's default); with $multiple (a
+     * shift-click) it is added after the sorts already there, or flipped in its place among them.
+     */
+    public function sortDataTableBy(string $key, string $column, bool $multiple = false): void
     {
         $builder = $this->resolveDataTableBuilder($key);
         $name = $builder->name;
 
-        $sorts = $this->parseSortQuery($name);
-
-        if ($sorts === []) {
-            $sorts = $builder->sorts();
+        // Only a header the table renders as sortable can be clicked: anything else is left alone.
+        if ($builder->allowedSorts([$column => 'asc']) === []) {
+            return;
         }
 
-        if (array_key_exists($column, $sorts)) {
-            if ($sorts[$column] === 'asc') {
-                unset($sorts[$column]);
-                $sorts = [$column => 'desc'] + $sorts;
-            } else {
-                unset($sorts[$column]);
-            }
-        } else {
-            $sorts = [$column => 'asc'] + $sorts;
+        // What the table shows now, a sort restored from the session included: the URL only has what was clicked.
+        $current = $this->normalizeSorts((array) data_get($this->dataTableStates, $this->dataTableStatePath($name, 'sorts'), []));
+
+        // A URL can name any column: one the table can't sort by stays out of the click's sorts.
+        if ($current === []) {
+            $current = $builder->allowedSorts($this->parseSortQuery($name)) ?: $builder->getSorts();
         }
 
-        data_set($this->dataTableStates, $name ? "{$name}.sorts" : 'sorts', $sorts);
+        $sorts = $multiple ? $current : array_intersect_key($current, [$column => true]);
+
+        $sorts = match ($sorts[$column] ?? null) {
+            'asc' => array_replace($sorts, [$column => 'desc']),
+            'desc' => array_diff_key($sorts, [$column => true]),
+            default => $sorts + [$column => 'asc'],
+        };
+
+        // No sort at all means the builder's default, so taking the last one off the default itself would
+        // bring it straight back: a default "title desc" could never become "title asc". The column flips
+        // instead; taken off any other sort, the table goes back to its default.
+        if ($sorts === [] && $current === $builder->getSorts() && $current !== []) {
+            $sorts = [$column => $current[$column] === 'asc' ? 'desc' : 'asc'];
+        }
+
+        data_set($this->dataTableStates, $this->dataTableStatePath($name, 'sorts'), $sorts);
 
         $this->syncSortFromState($name);
     }
 
     protected function syncSortFromState(?string $name = null): void
     {
-        $sorts = $this->normalizeSorts((array) data_get($this->dataTableStates, $name ? "{$name}.sorts" : 'sorts', []));
+        $sorts = $this->normalizeSorts((array) data_get($this->dataTableStates, $this->dataTableStatePath($name, 'sorts'), []));
 
         if ($sorts === []) {
             if ($name && is_array($this->sort)) {
@@ -71,11 +101,14 @@ trait InteractsWithDataTableSort
     {
         $value = '';
 
-        if (is_array($this->sort) && $name) {
-            $value = trim((string) data_get($this->sort, $name, ''));
+        if ($name) {
+            $value = is_array($this->sort) ? data_get($this->sort, $name, '') : '';
         } elseif (is_string($this->sort)) {
-            $value = trim((string) $this->sort);
+            $value = $this->sort;
         }
+
+        // Anything else (?sort[posts][]=a) is not a sort a click could have written.
+        $value = is_string($value) ? trim($value) : '';
 
         if ($value === '') {
             return [];
@@ -90,22 +123,17 @@ trait InteractsWithDataTableSort
                 continue;
             }
 
-            $lastSeparatorPosition = strrpos($segment, '~');
+            $column = $segment;
+            $direction = 'asc';
 
-            if ($lastSeparatorPosition === false) {
-                $lastSeparatorPosition = strrpos($segment, ':');
-            }
-
-            if ($lastSeparatorPosition === false) {
-                $lastSeparatorPosition = strrpos($segment, '.');
-            }
-
-            if ($lastSeparatorPosition === false) {
-                $column = $segment;
-                $direction = 'asc';
-            } else {
-                $column = trim(substr($segment, 0, $lastSeparatorPosition));
-                $direction = strtolower(trim(substr($segment, $lastSeparatorPosition + 1)));
+            // "~" is what syncSortFromState() writes. ":" and "." are older spellings, only taken as a
+            // separator when a direction follows: otherwise "users.name" is a column, not "users" + "name".
+            if (($position = strrpos($segment, '~')) !== false) {
+                $column = trim(substr($segment, 0, $position));
+                $direction = strtolower(trim(substr($segment, $position + 1)));
+            } elseif (preg_match('/^(.*)[:.](asc|desc)$/i', $segment, $matches) === 1) {
+                $column = trim($matches[1]);
+                $direction = strtolower($matches[2]);
             }
 
             if ($column === '') {
@@ -125,11 +153,11 @@ trait InteractsWithDataTableSort
         foreach ($sorts as $column => $direction) {
             $column = trim((string) $column);
 
-            if ($column === '') {
+            if ($column === '' || ! is_string($direction)) {
                 continue;
             }
 
-            $normalized[$column] = strtolower((string) $direction) === 'desc' ? 'desc' : 'asc';
+            $normalized[$column] = strtolower($direction) === 'desc' ? 'desc' : 'asc';
         }
 
         return $normalized;

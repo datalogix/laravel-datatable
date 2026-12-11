@@ -1,0 +1,3 @@
+providers:
+  - Datalogix\DataTable\DataTableServiceProvider
+  - Datalogix\DataTable\Tests\Support\FixturesServiceProvider
