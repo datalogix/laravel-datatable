@@ -73,7 +73,7 @@
         "test": "@php vendor/bin/pest",
         "test:browser": [
             "@php tests/Browser/install-plugin.php",
-            "@php vendor/bin/pest --testsuite=Browser"
+            "@php vendor/bin/pest --testsuite=Browser --no-coverage"
         ],
         "lint": [
             "@php vendor/bin/pint --test --blade",
