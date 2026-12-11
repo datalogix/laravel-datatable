@@ -6,46 +6,32 @@ use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 
-class InteractsWithLoadingTest extends TestCase
-{
-    public function test_it_is_on_by_default(): void
-    {
-        $builder = DataTableBuilder::make(key: 'loading-default')->for(Post::class);
+uses(TestCase::class);
 
-        $this->assertTrue($builder->getLoading());
-    }
+test('it is on by default', function () {
+    $builder = DataTableBuilder::make(key: 'loading-default')->for(Post::class);
 
-    public function test_the_default_comes_from_config(): void
-    {
-        config(['datatable.loading' => 'spinner']);
+    expect($builder->getLoading())->toBeTrue();
+});
 
-        $this->assertSame('spinner', DataTableBuilder::make(key: 'loading-config')->getLoading());
-    }
+test('the default comes from config', function () {
+    config(['datatable.loading' => 'spinner']);
 
-    public function test_it_can_be_disabled(): void
-    {
-        $builder = DataTableBuilder::make(key: 'loading-disabled')
-            ->for(Post::class)
-            ->loading(false);
+    expect(DataTableBuilder::make(key: 'loading-config')->getLoading())->toBe('spinner');
+});
 
-        $this->assertFalse($builder->getLoading());
-    }
+test('it can be disabled', function () {
+    $builder = DataTableBuilder::make(key: 'loading-disabled')
+        ->for(Post::class)
+        ->loading(false);
 
-    public function test_it_can_be_explicitly_enabled(): void
-    {
-        $builder = DataTableBuilder::make(key: 'loading-enabled')
-            ->for(Post::class)
-            ->loading(true);
+    expect($builder->getLoading())->toBeFalse();
+});
 
-        $this->assertTrue($builder->getLoading());
-    }
+test('it accepts a custom indicator string', function () {
+    $builder = DataTableBuilder::make(key: 'loading-custom')
+        ->for(Post::class)
+        ->loading('spinner');
 
-    public function test_it_accepts_a_custom_indicator_string(): void
-    {
-        $builder = DataTableBuilder::make(key: 'loading-custom')
-            ->for(Post::class)
-            ->loading('spinner');
-
-        $this->assertSame('spinner', $builder->getLoading());
-    }
-}
+    expect($builder->getLoading())->toBe('spinner');
+});

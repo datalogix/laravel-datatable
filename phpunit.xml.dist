@@ -1,18 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         xsi:noNamespaceSchemaLocation="./vendor/phpunit/phpunit/phpunit.xsd"
          bootstrap="vendor/autoload.php"
-         cacheDirectory=".phpunit.cache"
          colors="true"
          failOnRisky="true"
          failOnWarning="true"
+         defaultTestSuite="Laravel Package Test Suite"
 >
     <testsuites>
         <testsuite name="Laravel Package Test Suite">
-            <directory suffix="Test.php">tests</directory>
+            <directory suffix="Test.php">./tests</directory>
+            <exclude>./tests/Browser</exclude>
+        </testsuite>
+        <!-- A real browser (Playwright), run apart: composer test:browser. -->
+        <testsuite name="Browser">
+            <directory suffix="Test.php">./tests/Browser</directory>
         </testsuite>
     </testsuites>
-    <!-- Read by CI, which uploads it to Codecov; a local run without a coverage driver takes no-coverage. -->
     <coverage>
         <report>
             <clover outputFile="clover.xml"/>
@@ -21,7 +25,7 @@
     </coverage>
     <source>
         <include>
-            <directory suffix=".php">src</directory>
+            <directory suffix=".php">./src</directory>
         </include>
     </source>
 </phpunit>

@@ -11,240 +11,266 @@ use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 use InvalidArgumentException;
 
-class ImportConfigurationTest extends TestCase
-{
-    public function test_the_primary_key_is_always_excluded_regardless_of_only(): void
-    {
-        $config = new ImportConfiguration(
-            [TextColumn::make('id'), TextColumn::make('title'), TextColumn::make('slug')],
-            fn (): string => 'id',
-        );
+uses(TestCase::class);
 
-        $config->only(['id', 'title']);
+test('the primary key is always excluded regardless of only', function () {
+    $config = new ImportConfiguration(
+        [TextColumn::make('id'), TextColumn::make('title'), TextColumn::make('slug')],
+        fn (): string => 'id',
+    );
 
-        $this->assertSame(['title'], array_keys($config->fields()));
-    }
+    $config->only(['id', 'title']);
 
-    public function test_the_primary_key_is_always_excluded_regardless_of_except(): void
-    {
-        $config = new ImportConfiguration(
-            [TextColumn::make('id'), TextColumn::make('title'), TextColumn::make('slug')],
-            fn (): string => 'id',
-        );
+    expect(array_keys($config->getFields()))->toBe(['title']);
+});
 
-        $config->except(['slug']);
+test('the primary key is always excluded regardless of except', function () {
+    $config = new ImportConfiguration(
+        [TextColumn::make('id'), TextColumn::make('title'), TextColumn::make('slug')],
+        fn (): string => 'id',
+    );
 
-        $this->assertSame(['title'], array_keys($config->fields()));
-    }
+    $config->except(['slug']);
 
-    public function test_only_restricts_fields_to_the_given_names(): void
-    {
-        $config = new ImportConfiguration([
-            TextColumn::make('title'),
-            TextColumn::make('slug'),
-        ]);
+    expect(array_keys($config->getFields()))->toBe(['title']);
+});
 
-        $config->only(['slug']);
+test('only restricts fields to the given names', function () {
+    $config = new ImportConfiguration([
+        TextColumn::make('title'),
+        TextColumn::make('slug'),
+    ]);
 
-        $this->assertSame(['slug'], array_keys($config->fields()));
-    }
+    $config->only(['slug']);
 
-    public function test_except_removes_the_given_names(): void
-    {
-        $config = new ImportConfiguration([
-            TextColumn::make('title'),
-            TextColumn::make('slug'),
-        ]);
+    expect(array_keys($config->getFields()))->toBe(['slug']);
+});
 
-        $config->except(['slug']);
+test('except removes the given names', function () {
+    $config = new ImportConfiguration([
+        TextColumn::make('title'),
+        TextColumn::make('slug'),
+    ]);
 
-        $this->assertSame(['title'], array_keys($config->fields()));
-    }
+    $config->except(['slug']);
 
-    public function test_primary_key_returns_null_without_a_resolver(): void
-    {
-        $config = new ImportConfiguration([TextColumn::make('title')]);
+    expect(array_keys($config->getFields()))->toBe(['title']);
+});
 
-        $this->assertNull($config->primaryKey());
-    }
+test('primary key returns null without a resolver', function () {
+    $config = new ImportConfiguration([TextColumn::make('title')]);
 
-    public function test_chunk_size_defaults_from_config_and_is_clamped_to_a_minimum_of_one(): void
-    {
-        config(['datatable.import.chunk_size' => 0]);
+    expect($config->getPrimaryKey())->toBeNull();
+});
 
-        $config = new ImportConfiguration;
+test('chunk size defaults from config and is clamped to a minimum of one', function () {
+    config(['datatable.import.chunk_size' => 0]);
 
-        $this->assertSame(1, $config->getChunkSize());
-    }
+    $config = new ImportConfiguration;
 
-    public function test_chunk_size_uses_the_configured_default_when_positive(): void
-    {
-        config(['datatable.import.chunk_size' => 50]);
+    expect($config->getChunkSize())->toBe(1);
+});
 
-        $config = new ImportConfiguration;
+test('chunk size uses the configured default when positive', function () {
+    config(['datatable.import.chunk_size' => 50]);
 
-        $this->assertSame(50, $config->getChunkSize());
-    }
+    $config = new ImportConfiguration;
 
-    public function test_the_explicit_chunk_size_setter_is_also_clamped_to_a_minimum_of_one(): void
-    {
-        $config = new ImportConfiguration;
+    expect($config->getChunkSize())->toBe(50);
+});
 
-        $config->chunkSize(-5);
+test('the explicit chunk size setter is also clamped to a minimum of one', function () {
+    $config = new ImportConfiguration;
 
-        $this->assertSame(1, $config->getChunkSize());
-    }
+    $config->chunkSize(-5);
 
-    public function test_the_explicit_chunk_size_setter_accepts_a_valid_size(): void
-    {
-        $config = new ImportConfiguration;
+    expect($config->getChunkSize())->toBe(1);
+});
 
-        $config->chunkSize(25);
+test('the explicit chunk size setter accepts a valid size', function () {
+    $config = new ImportConfiguration;
 
-        $this->assertSame(25, $config->getChunkSize());
-    }
+    $config->chunkSize(25);
 
-    public function test_upsert_configures_strategy_keys_columns_and_fast_flag_together(): void
-    {
-        $config = new ImportConfiguration;
+    expect($config->getChunkSize())->toBe(25);
+});
 
-        $config->upsert(uniqueBy: ['email'], updateColumns: ['title', 'slug'], fast: true);
+test('upsert configures strategy keys columns and fast flag together', function () {
+    $config = new ImportConfiguration;
 
-        $this->assertSame(UpsertStrategy::Upsert, $config->strategy());
-        $this->assertSame(['email'], $config->upsertKeys());
-        $this->assertSame(['title', 'slug'], $config->upsertColumns());
-        $this->assertTrue($config->isFastUpsert());
-    }
+    $config->upsert(uniqueBy: ['email'], updateColumns: ['title', 'slug'], fast: true);
 
-    public function test_upsert_defaults_update_columns_to_null_and_fast_to_false(): void
-    {
-        $config = new ImportConfiguration;
+    expect($config->getStrategy())->toBe(UpsertStrategy::Upsert);
+    expect($config->getUpsertKeys())->toBe(['email']);
+    expect($config->getUpsertColumns())->toBe(['title', 'slug']);
+    expect($config->isFastUpsert())->toBeTrue();
+});
 
-        $config->upsert(uniqueBy: ['email']);
+test('upsert defaults update columns to null and fast to false', function () {
+    $config = new ImportConfiguration;
 
-        $this->assertSame(UpsertStrategy::Upsert, $config->strategy());
-        $this->assertSame(['email'], $config->upsertKeys());
-        $this->assertNull($config->upsertColumns());
-        $this->assertFalse($config->isFastUpsert());
-    }
+    $config->upsert(uniqueBy: ['email']);
 
-    public function test_upsert_refuses_an_empty_unique_by(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
+    expect($config->getStrategy())->toBe(UpsertStrategy::Upsert);
+    expect($config->getUpsertKeys())->toBe(['email']);
+    expect($config->getUpsertColumns())->toBeNull();
+    expect($config->isFastUpsert())->toBeFalse();
+});
 
-        (new ImportConfiguration)->upsert(uniqueBy: []);
-    }
+test('upsert refuses an empty unique by', function () {
+    $this->expectException(InvalidArgumentException::class);
 
-    public function test_strategy_defaults_to_create_only(): void
-    {
-        $config = new ImportConfiguration;
+    (new ImportConfiguration)->upsert(uniqueBy: []);
+});
 
-        $this->assertSame(UpsertStrategy::CreateOnly, $config->strategy());
-        $this->assertSame([], $config->upsertKeys());
-    }
+test('strategy defaults to create only', function () {
+    $config = new ImportConfiguration;
 
-    public function test_authorized_returns_true_when_no_callback_is_set(): void
-    {
-        $config = new ImportConfiguration;
+    expect($config->getStrategy())->toBe(UpsertStrategy::CreateOnly);
+    expect($config->getUpsertKeys())->toBe([]);
+});
 
-        $this->assertTrue($config->authorized());
-    }
+test('authorized returns true when no callback is set', function () {
+    $config = new ImportConfiguration;
 
-    public function test_authorized_delegates_to_the_configured_callback_with_its_arguments(): void
-    {
-        $config = new ImportConfiguration;
-        $received = null;
+    expect($config->isAuthorized())->toBeTrue();
+});
 
-        $config->authorize(function ($user) use (&$received) {
-            $received = $user;
+test('authorized delegates to the configured callback with its arguments', function () {
+    $config = new ImportConfiguration;
+    $received = null;
 
-            return $user === 'admin';
-        });
+    $config->authorize(function ($user) use (&$received) {
+        $received = $user;
 
-        $this->assertTrue($config->authorized('admin'));
-        $this->assertSame('admin', $received);
-        $this->assertFalse($config->authorized('guest'));
-    }
+        return $user === 'admin';
+    });
 
-    public function test_field_adds_a_brand_new_field_not_derived_from_any_column(): void
-    {
-        $config = new ImportConfiguration([TextColumn::make('title')]);
+    expect($config->isAuthorized('admin'))->toBeTrue();
+    expect($received)->toBe('admin');
+    expect($config->isAuthorized('guest'))->toBeFalse();
+});
 
-        $config->field('email', fn ($field) => $field->required());
+test('field adds a brand new field not derived from any column', function () {
+    $config = new ImportConfiguration([TextColumn::make('title')]);
 
-        $fields = $config->fields();
+    $config->field('email', fn ($field) => $field->required());
 
-        $this->assertArrayHasKey('email', $fields);
-        $this->assertTrue($fields['email']->isRequired());
-    }
+    $fields = $config->getFields();
 
-    public function test_field_mutates_an_existing_field_in_place_instead_of_replacing_it(): void
-    {
-        $config = new ImportConfiguration([TextColumn::make('title', 'Post Title')]);
+    expect($fields)->toHaveKey('email');
+    expect($fields['email']->isRequired())->toBeTrue();
+});
 
-        $config->field('title', fn ($field) => $field->required());
+test('field mutates an existing field in place instead of replacing it', function () {
+    $config = new ImportConfiguration([TextColumn::make('title', 'Post Title')]);
 
-        $field = $config->findField('title');
+    $config->field('title', fn ($field) => $field->required());
 
-        // The column-derived label survives, proving it's the SAME field instance, get-or-create.
-        $this->assertSame('Post Title', $field->getLabel());
-        $this->assertTrue($field->isRequired());
-    }
+    $field = $config->findField('title');
 
-    public function test_field_without_a_callback_still_creates_or_keeps_the_field(): void
-    {
-        $config = new ImportConfiguration;
+    // The column-derived label survives, proving it's the SAME field instance, get-or-create.
+    expect($field->getLabel())->toBe('Post Title');
+    expect($field->isRequired())->toBeTrue();
+});
 
-        $config->field('email');
+test('field without a callback still creates or keeps the field', function () {
+    $config = new ImportConfiguration;
 
-        $this->assertArrayHasKey('email', $config->fields());
-    }
+    $config->field('email');
 
-    public function test_with_mount_state_stores_the_given_properties(): void
-    {
-        $config = new ImportConfiguration;
+    expect($config->getFields())->toHaveKey('email');
+});
 
-        $config->withMountState(['foo' => 'bar']);
+test('with mount state stores the given properties', function () {
+    $config = new ImportConfiguration;
 
-        $this->assertSame(['foo' => 'bar'], $config->mountStateProperties());
-    }
+    $config->withMountState(['foo' => 'bar']);
 
-    public function test_find_field_returns_null_for_an_unknown_field(): void
-    {
-        $config = new ImportConfiguration;
+    expect($config->getMountStateProperties())->toBe(['foo' => 'bar']);
+});
 
-        $this->assertNull($config->findField('unknown'));
-    }
+test('find field returns null for an unknown field', function () {
+    $config = new ImportConfiguration;
 
-    public function test_a_date_time_exported_in_the_display_timezone_imports_back_to_the_stored_one(): void
-    {
-        config(['app.timezone' => 'UTC']);
+    expect($config->findField('unknown'))->toBeNull();
+});
 
-        $column = DateColumn::make('published_at')->timezone('America/Sao_Paulo');
-        $config = new ImportConfiguration([$column, DateColumn::make('born_on')->timezone('America/Sao_Paulo')->date()]);
-        $exported = $column->exportValue((new Post(['title' => 'x']))->forceFill(['published_at' => '2026-01-01 12:00:00']));
+test('field called again keeps what the first call configured', function () {
+    $config = new ImportConfiguration;
 
-        $this->assertSame('2026-01-01 09:00:00', $exported);
-        $this->assertSame('2026-01-01 12:00:00', $config->findField('published_at')->cast($exported));
-        $this->assertSame('2026-01-01', $config->findField('published_at')->cast('2026-01-01'));
-        $this->assertSame('2026-01-01 09:00:00', $config->findField('born_on')->cast('2026-01-01 09:00:00'));
-        $this->assertSame('not a date', $config->findField('published_at')->cast('not a date'));
-    }
+    $config->field('email', fn ($field) => $field->required());
+    $config->field('email', fn ($field) => $field->label('E-mail'));
 
-    public function test_a_number_with_a_decimal_comma_imports_with_a_point(): void
-    {
-        $field = (new ImportConfiguration([NumberColumn::make('price'), TextColumn::make('code')]))->findField('price');
-        $code = (new ImportConfiguration([TextColumn::make('code')]))->findField('code');
+    $field = $config->findField('email');
 
-        app()->setLocale('en');
+    expect($field->isRequired())->toBeTrue();
+    expect($field->getLabel())->toBe('E-mail');
+});
 
-        $this->assertSame('-1234.5', $field->cast('-1234,5'));
-        $this->assertSame('1,500', $field->cast('1,500'));
-        $this->assertSame('1234.5', $field->cast('1234.5'));
-        $this->assertSame('1,5', $code->cast('1,5'));
+test('a label set on the field wins over the columns', function () {
+    $config = new ImportConfiguration([TextColumn::make('title', 'Post Title')]);
 
-        app()->setLocale('pt_BR');
+    $config->field('title', fn ($field) => $field->label('Headline'));
 
-        $this->assertSame('1.500', $field->cast('1,500'));
-    }
-}
+    expect($config->findField('title')->getLabel())->toBe('Headline');
+});
+
+test('upserting by the primary key keeps the field declared for it', function () {
+    $config = new ImportConfiguration([TextColumn::make('title')], fn (): string => 'id');
+
+    $config->upsert(uniqueBy: ['id']);
+    $config->field('id', fn ($field) => $field->rules(['integer']));
+
+    expect($config->findField('id')->getValidationRules())->toBe(['nullable', 'integer']);
+});
+
+test('a date time exported in the display timezone imports back to the stored one', function () {
+    config(['app.timezone' => 'UTC']);
+
+    $column = DateColumn::make('published_at')->timezone('America/Sao_Paulo');
+    $exported = $column->exportValue((new Post(['title' => 'x']))->forceFill(['published_at' => '2026-01-01 12:00:00']));
+
+    expect($exported)->toBe('2026-01-01 09:00:00');
+    expect((new ImportConfiguration([$column]))->findField('published_at')->cast($exported))->toBe('2026-01-01 12:00:00');
+});
+
+dataset('dateCastProvider', fn () => [
+    'a date alone on a date-time column is left as is' => ['published_at', '2026-01-01', '2026-01-01'],
+    'a date column is not shifted' => ['born_on', '2026-01-01 09:00:00', '2026-01-01 09:00:00'],
+    'a value that is not a date is left as is' => ['published_at', 'not a date', 'not a date'],
+]);
+
+test('a date column reads its value back', function (string $name, string $input, string $expected) {
+    config(['app.timezone' => 'UTC']);
+
+    $config = new ImportConfiguration([
+        DateColumn::make('published_at')->timezone('America/Sao_Paulo'),
+        DateColumn::make('born_on')->timezone('America/Sao_Paulo')->date(),
+    ]);
+
+    expect($config->findField($name)->cast($input))->toBe($expected);
+})->with('dateCastProvider');
+
+dataset('numberCastProvider', fn () => [
+    'a decimal comma becomes a point' => ['en', 'price', '-1234,5', '-1234.5'],
+    'a thousands comma is left as is' => ['en', 'price', '1,500', '1,500'],
+    'a decimal point is left as is' => ['en', 'price', '1234.5', '1234.5'],
+    'a text column is not a number' => ['en', 'code', '1,5', '1,5'],
+    'pt_BR reads a comma as decimal' => ['pt_BR', 'price', '1,500', '1.500'],
+]);
+
+test('a number with a decimal comma imports with a point', function (string $locale, string $name, string $input, string $expected) {
+    $config = new ImportConfiguration([NumberColumn::make('price'), TextColumn::make('code')]);
+
+    app()->setLocale($locale);
+
+    expect($config->findField($name)->cast($input))->toBe($expected);
+})->with('numberCastProvider');
+
+test('async threshold defaults to the import config', function () {
+    expect((new ImportConfiguration)->getAsyncThreshold())->toBeNull();
+
+    config(['datatable.import.async_threshold' => 20]);
+    expect((new ImportConfiguration)->getAsyncThreshold())->toBe(20);
+});

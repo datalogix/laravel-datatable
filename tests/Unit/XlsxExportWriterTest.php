@@ -3,153 +3,200 @@
 namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Export\Writers\XlsxExportWriter;
+use Datalogix\DataTable\Tests\Support\OverrideFlags;
 use Datalogix\DataTable\Tests\TestCase;
+use LogicException;
 use OpenSpout\Reader\XLSX\Reader;
+use OpenSpout\Writer\XLSX\Writer;
 
-class XlsxExportWriterTest extends TestCase
+uses(TestCase::class);
+
+beforeEach(function () {
+    $this->tempFiles = [];
+});
+
+function xlsxExportWriterTempFile(): string
 {
-    protected array $tempFiles = [];
+    $path = tempnam(sys_get_temp_dir(), 'xlsx-export-test-');
+    test()->target->tempFiles[] = $path;
 
-    protected function tempFile(): string
-    {
-        $path = tempnam(sys_get_temp_dir(), 'xlsx-export-test-');
-        $this->tempFiles[] = $path;
-
-        return $path;
-    }
-
-    protected function tearDown(): void
-    {
-        foreach ($this->tempFiles as $path) {
-            @unlink($path);
-        }
-
-        $this->tempFiles = [];
-
-        parent::tearDown();
-    }
-
-    protected function readRows(string $path): array
-    {
-        $reader = new Reader;
-        $reader->open($path);
-
-        $rows = [];
-
-        foreach ($reader->getSheetIterator() as $sheet) {
-            foreach ($sheet->getRowIterator() as $row) {
-                $rows[] = $row->toArray();
-            }
-        }
-
-        $reader->close();
-
-        return $rows;
-    }
-
-    public function test_writing_before_open_is_a_safe_no_op(): void
-    {
-        // Regression test for the fix: the $writer property is now nullable and every
-        // write method uses the nullsafe operator, so calling writeHeader()/writeRow()/
-        // close() before open() must not fatal-error.
-        $writer = new XlsxExportWriter($path = $this->tempFile());
-
-        $writer->writeHeader(['Name', 'Age']);
-        $writer->writeRow(['Alice', '30']);
-        $writer->close();
-
-        $this->assertSame(0, filesize($path));
-    }
-
-    public function test_it_writes_a_header_and_rows_that_round_trip_through_a_real_file(): void
-    {
-        $path = $this->tempFile();
-        $writer = new XlsxExportWriter($path);
-
-        $writer->open();
-        $writer->writeHeader(['Name', 'Age']);
-        $writer->writeRow(['Alice', '30']);
-        $writer->writeRow(['Bob', '25']);
-        $writer->close();
-
-        $rows = $this->readRows($path);
-
-        $this->assertSame(['Name', 'Age'], $rows[0]);
-        $this->assertSame(['Alice', '30'], $rows[1]);
-        $this->assertSame(['Bob', '25'], $rows[2]);
-    }
-
-    public function test_close_after_open_without_any_rows_still_produces_a_valid_file(): void
-    {
-        $path = $this->tempFile();
-        $writer = new XlsxExportWriter($path);
-
-        $writer->open();
-        $writer->close();
-
-        $this->assertFileExists($path);
-        $this->assertSame([], $this->readRows($path));
-    }
-
-    public function test_a_string_starting_with_an_equals_sign_is_written_as_text_not_as_a_formula(): void
-    {
-        $path = $this->tempFile();
-        $writer = new XlsxExportWriter($path);
-
-        $writer->open();
-        $writer->writeHeader(['=Name', 'Total']);
-        $writer->writeRow(['=HYPERLINK("http://evil","click")', 12.5]);
-        $writer->close();
-
-        $zip = new \ZipArchive;
-        $zip->open($path);
-        $sheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
-        $zip->close();
-
-        $this->assertStringNotContainsString('<f>', $sheet);
-        $this->assertSame(['=Name', 'Total'], $this->readRows($path)[0]);
-        $this->assertSame(['=HYPERLINK("http://evil","click")', 12.5], $this->readRows($path)[1]);
-    }
-
-    public function test_a_cell_longer_than_excel_holds_is_cut_to_its_limit_instead_of_failing_the_export(): void
-    {
-        $path = $this->tempFile();
-        $writer = new XlsxExportWriter($path);
-
-        $writer->open();
-        $writer->writeRow([str_repeat('a', XlsxExportWriter::MAX_CELL_LENGTH + 10)]);
-        $writer->close();
-
-        $this->assertSame(XlsxExportWriter::MAX_CELL_LENGTH, mb_strlen($this->readRows($path)[0][0]));
-    }
-
-    public function test_a_full_sheet_goes_on_in_a_new_one_that_starts_with_the_header_again(): void
-    {
-        $path = $this->tempFile();
-        $writer = new SmallSheetXlsxExportWriter($path);
-
-        $writer->open();
-        $writer->writeHeader(['Name']);
-
-        foreach (['A', 'B', 'C', 'D'] as $name) {
-            $writer->writeRow([$name]);
-        }
-
-        $writer->close();
-
-        $reader = new Reader;
-        $reader->open($path);
-        $sheets = [];
-
-        foreach ($reader->getSheetIterator() as $sheet) {
-            $sheets[] = array_map(fn ($row) => $row->toArray(), iterator_to_array($sheet->getRowIterator(), false));
-        }
-
-        $reader->close();
-
-        $this->assertSame([[['Name'], ['A'], ['B']], [['Name'], ['C'], ['D']]], $sheets);
-    }
+    return $path;
 }
+
+afterEach(function () {
+    foreach ($this->tempFiles as $path) {
+        @unlink($path);
+    }
+
+    $this->tempFiles = [];
+
+});
+
+function readRows(string $path): array
+{
+    $reader = new Reader;
+    $reader->open($path);
+
+    $rows = [];
+
+    foreach ($reader->getSheetIterator() as $sheet) {
+        foreach ($sheet->getRowIterator() as $row) {
+            $rows[] = $row->toArray();
+        }
+    }
+
+    $reader->close();
+
+    return $rows;
+}
+
+/**
+ * @return array<int, array<int, array<int, mixed>>>
+ */
+function readSheets(string $path): array
+{
+    $reader = new Reader;
+    $reader->open($path);
+    $sheets = [];
+
+    foreach ($reader->getSheetIterator() as $sheet) {
+        $sheets[] = array_map(fn ($row) => $row->toArray(), iterator_to_array($sheet->getRowIterator(), false));
+    }
+
+    $reader->close();
+
+    return $sheets;
+}
+
+test('writing before open is a safe no op', function () {
+    // Regression test for the fix: the $writer property is now nullable and every
+    // write method uses the nullsafe operator, so calling writeHeader()/writeRow()/
+    // close() before open() must not fatal-error.
+    $writer = new XlsxExportWriter($path = xlsxExportWriterTempFile());
+
+    $writer->writeHeader(['Name', 'Age']);
+    $writer->writeRow(['Alice', '30']);
+    $writer->close();
+
+    expect(filesize($path))->toBe(0);
+});
+
+test('it writes a header and rows that round trip through a real file', function () {
+    $path = xlsxExportWriterTempFile();
+    $writer = new XlsxExportWriter($path);
+
+    $writer->open();
+    $writer->writeHeader(['Name', 'Age']);
+    $writer->writeRow(['Alice', '30']);
+    $writer->writeRow(['Bob', '25']);
+    $writer->close();
+
+    $rows = readRows($path);
+
+    expect($rows[0])->toBe(['Name', 'Age']);
+    expect($rows[1])->toBe(['Alice', '30']);
+    expect($rows[2])->toBe(['Bob', '25']);
+});
+
+test('close after open without any rows still produces a valid file', function () {
+    $path = xlsxExportWriterTempFile();
+    $writer = new XlsxExportWriter($path);
+
+    $writer->open();
+    $writer->close();
+
+    expect($path)->toBeFile();
+    expect(readRows($path))->toBe([]);
+});
+
+test('a string starting with an equals sign is written as text not as a formula', function () {
+    $path = xlsxExportWriterTempFile();
+    $writer = new XlsxExportWriter($path);
+
+    $writer->open();
+    $writer->writeHeader(['=Name', 'Total']);
+    $writer->writeRow(['=HYPERLINK("http://evil","click")', 12.5]);
+    $writer->close();
+
+    $zip = new \ZipArchive;
+    $zip->open($path);
+    $sheet = (string) $zip->getFromName('xl/worksheets/sheet1.xml');
+    $zip->close();
+
+    $this->assertStringNotContainsString('<f>', $sheet);
+    expect(readRows($path)[0])->toBe(['=Name', 'Total']);
+    expect(readRows($path)[1])->toBe(['=HYPERLINK("http://evil","click")', 12.5]);
+});
+
+test('a cell longer than excel holds is cut to its limit instead of failing the export', function () {
+    $path = xlsxExportWriterTempFile();
+    $writer = new XlsxExportWriter($path);
+
+    $writer->open();
+    $writer->writeRow([str_repeat('a', XlsxExportWriter::MAX_CELL_LENGTH + 10)]);
+    $writer->close();
+
+    expect(mb_strlen(readRows($path)[0][0]))->toBe(XlsxExportWriter::MAX_CELL_LENGTH);
+});
+
+test('a multibyte cell is measured and cut in characters not bytes', function () {
+    $path = xlsxExportWriterTempFile();
+    $writer = new XlsxExportWriter($path);
+
+    $writer->open();
+    $writer->writeRow([str_repeat('é', XlsxExportWriter::MAX_CELL_LENGTH)]);
+    $writer->writeRow([str_repeat('é', XlsxExportWriter::MAX_CELL_LENGTH + 10)]);
+    $writer->close();
+
+    $rows = readRows($path);
+
+    expect($rows[0][0])->toBe(str_repeat('é', XlsxExportWriter::MAX_CELL_LENGTH));
+    expect($rows[1][0])->toBe(str_repeat('é', XlsxExportWriter::MAX_CELL_LENGTH));
+});
+
+test('a full sheet goes on in a new one that starts with the header again', function () {
+    $path = xlsxExportWriterTempFile();
+    $writer = new SmallSheetXlsxExportWriter($path);
+
+    $writer->open();
+    $writer->writeHeader(['Name']);
+
+    foreach (['A', 'B', 'C', 'D'] as $name) {
+        $writer->writeRow([$name]);
+    }
+
+    $writer->close();
+
+    expect(readSheets($path))->toBe([[['Name'], ['A'], ['B']], [['Name'], ['C'], ['D']]]);
+});
+
+test('a full sheet without a header goes on in a new one without one', function () {
+    $path = xlsxExportWriterTempFile();
+    $writer = new SmallSheetXlsxExportWriter($path);
+
+    $writer->open();
+
+    foreach (['A', 'B', 'C', 'D'] as $name) {
+        $writer->writeRow([$name]);
+    }
+
+    $writer->close();
+
+    expect(readSheets($path))->toBe([[['A'], ['B'], ['C']], [['D']]]);
+});
+
+test('it fails with how to install openspout when it is missing', function () {
+    OverrideFlags::$unavailableClasses = [Writer::class];
+
+    try {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The [openspout/openspout] package is required to export DataTable data as XLSX. Install it with: composer require openspout/openspout');
+
+        new XlsxExportWriter(sys_get_temp_dir().'/x.xlsx');
+    } finally {
+        OverrideFlags::$unavailableClasses = [];
+    }
+});
 
 class SmallSheetXlsxExportWriter extends XlsxExportWriter
 {

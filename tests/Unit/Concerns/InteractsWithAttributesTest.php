@@ -2,81 +2,98 @@
 
 namespace Datalogix\DataTable\Tests\Unit\Concerns;
 
+use Datalogix\DataTable\Actions\Action;
+use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\Filters\InputFilter;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\View\ComponentAttributeBag;
 
-class InteractsWithAttributesTest extends TestCase
-{
-    public function test_attributes_defaults_to_the_configured_table_attributes(): void
-    {
-        $builder = DataTableBuilder::make(key: 'attributes-default')->for(Post::class);
+uses(TestCase::class);
 
-        $this->assertSame(config('datatable.table'), $builder->attributes());
-    }
+test('attributes defaults to the configured table attributes', function () {
+    $builder = DataTableBuilder::make(key: 'attributes-default')->for(Post::class);
 
-    public function test_set_attributes_replaces_the_whole_attributes_bag(): void
-    {
-        $builder = DataTableBuilder::make(key: 'attributes-set')
-            ->for(Post::class)
-            ->setAttributes(['class' => 'foo']);
+    expect($builder->getAttributes())->toBe(config('datatable.table'));
+});
 
-        $this->assertSame(['class' => 'foo'], $builder->attributes());
-    }
+test('attributes replaces the whole attributes bag', function () {
+    $builder = DataTableBuilder::make(key: 'attributes-set')
+        ->for(Post::class)
+        ->attributes(['class' => 'foo']);
 
-    public function test_the_magic_call_method_adds_a_fluent_attribute(): void
-    {
-        $builder = DataTableBuilder::make(key: 'attributes-magic-call')
-            ->for(Post::class)
-            ->setAttributes([])
-            ->class('my-class');
+    expect($builder->getAttributes())->toBe(['class' => 'foo']);
+});
 
-        $this->assertSame(['class' => 'my-class'], $builder->attributes());
-    }
+test('with attribute adds one attribute and keeps the others', function () {
+    $builder = DataTableBuilder::make(key: 'attributes-with')
+        ->for(Post::class)
+        ->attributes([])
+        ->withAttribute('class', 'foo')
+        ->withAttribute('id', 'bar')
+        ->withAttribute('disabled');
 
-    public function test_the_magic_call_method_defaults_to_true_when_no_argument_is_given(): void
-    {
-        $builder = DataTableBuilder::make(key: 'attributes-magic-call-true')
-            ->for(Post::class)
-            ->setAttributes([])
-            ->disabled();
+    expect($builder->getAttributes())->toBe(['class' => 'foo', 'id' => 'bar', 'disabled' => true]);
+});
 
-        $this->assertSame(['disabled' => true], $builder->attributes());
-    }
+test('a null attribute is left out of the tag', function () {
+    $builder = DataTableBuilder::make(key: 'attributes-null')
+        ->for(Post::class)
+        ->attributes([])
+        ->withAttribute('disabled', null);
 
-    public function test_the_magic_call_method_with_null_leaves_the_attribute_out(): void
-    {
-        $builder = DataTableBuilder::make(key: 'attributes-magic-call-null')
-            ->for(Post::class)
-            ->setAttributes([])
-            ->disabled(null);
+    expect((string) $builder->getAttributesBag())->toBe('');
+});
 
-        // Null, not true: the attribute bag leaves a null attribute out of the tag.
-        $this->assertSame(['disabled' => null], $builder->attributes());
-        $this->assertSame('', (string) $builder->attributesBag());
-    }
+test('a method that does not exist is an error, never an attribute', function () {
+    expect(fn () => DataTableBuilder::make(key: 'attributes-no-magic')->sortabel())
+        ->toThrow(\Error::class, 'Call to undefined method');
+});
 
-    public function test_the_magic_call_method_is_chainable_and_accumulates_attributes(): void
-    {
-        $builder = DataTableBuilder::make(key: 'attributes-magic-call-chain')
-            ->for(Post::class)
-            ->setAttributes([])
-            ->class('foo')
-            ->id('bar');
+test('attributes bag returns a component attribute bag', function () {
+    $builder = DataTableBuilder::make(key: 'attributes-bag')
+        ->for(Post::class)
+        ->attributes(['class' => 'foo']);
 
-        $this->assertSame(['class' => 'foo', 'id' => 'bar'], $builder->attributes());
-    }
+    $bag = $builder->getAttributesBag();
 
-    public function test_attributes_bag_returns_a_component_attribute_bag(): void
-    {
-        $builder = DataTableBuilder::make(key: 'attributes-bag')
-            ->for(Post::class)
-            ->setAttributes(['class' => 'foo']);
+    expect($bag)->toBeInstanceOf(ComponentAttributeBag::class);
+    expect($bag->get('class'))->toBe('foo');
+});
 
-        $bag = $builder->attributesBag();
+test('when, unless and tap run their callback instead of becoming attributes', function (object $target) {
+    $calls = [];
 
-        $this->assertInstanceOf(ComponentAttributeBag::class, $bag);
-        $this->assertSame('foo', $bag->get('class'));
-    }
-}
+    $result = $target
+        ->when(true, function ($self) use (&$calls) {
+            $calls[] = 'when';
+        })
+        ->when(false, function () use (&$calls) {
+            $calls[] = 'skipped';
+        })
+        ->unless(false, function ($self) use (&$calls) {
+            $calls[] = 'unless';
+        })
+        ->tap(function ($self) use (&$calls, $target) {
+            $calls[] = $self === $target ? 'tap' : 'other';
+        });
+
+    expect($result)->toBe($target)
+        ->and($calls)->toBe(['when', 'unless', 'tap'])
+        ->and($target->getAttributes())->not->toHaveKeys(['when', 'unless', 'tap']);
+})->with([
+    'builder' => fn () => DataTableBuilder::make(name: 'posts')->for(Post::class),
+    'column' => fn () => TextColumn::make('title'),
+    'filter' => fn () => InputFilter::make('title'),
+    'action' => fn () => Action::make('edit'),
+]);
+
+test('when adds to the builder only when the condition holds', function () {
+    $builder = DataTableBuilder::make(name: 'posts')
+        ->for(Post::class)
+        ->when(false, fn (DataTableBuilder $builder) => $builder->column(TextColumn::make('slug')))
+        ->when(true, fn (DataTableBuilder $builder) => $builder->column(TextColumn::make('title')));
+
+    expect(array_map(fn ($column) => $column->getName(), $builder->getColumns()))->toBe(['title']);
+});

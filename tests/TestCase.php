@@ -4,23 +4,39 @@ namespace Datalogix\DataTable\Tests;
 
 use Datalogix\DataTable\DataTableServiceProvider;
 use Datalogix\DataTable\Support\ColumnType;
+use Datalogix\DataTable\Support\RelationPath;
+use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Support\FixturesServiceProvider;
-use Datalogix\DataTable\Tests\Support\TallKitFacadeStub;
-use GrahamCampbell\TestBench\AbstractPackageTestCase;
+use Datalogix\DataTable\Tests\Support\OverrideFlags;
 use Illuminate\Database\Query\Grammars\Grammar;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\LivewireServiceProvider;
+use Orchestra\Testbench\TestCase as BaseTestCase;
+use TALLKit\Facades\TALLKit as TALLKitFacade;
+use TALLKit\TALLKit;
 
-abstract class TestCase extends AbstractPackageTestCase
+abstract class TestCase extends BaseTestCase
 {
     protected function setUp(): void
     {
         parent::setUp();
 
+        // Jobs run on the sync queue and exports written in the request would otherwise leave their files in
+        // testbench's real storage, where they outlive the test.
+        Storage::fake('local');
+
+        // A test that forgot its finally block must not leave an override on for every test after it.
+        OverrideFlags::reset();
+
         // Column types are cached for the whole process: a table recreated by another test could be read with the old type.
         (new \ReflectionProperty(ColumnType::class, 'types'))->setValue(null, []);
+
+        // Relation paths are cached per model class and path for the whole process too: a model class reused by another
+        // test (with relations registered by resolveRelationUsing(), say) could be walked with the old answer.
+        (new \ReflectionProperty(RelationPath::class, 'walked'))->setValue(null, []);
 
         Schema::create('posts', function ($table) {
             $table->id();
@@ -37,6 +53,31 @@ abstract class TestCase extends AbstractPackageTestCase
     protected function dataTableSessionKey(string $component, string $key = 'posts'): string
     {
         return 'datatable.'.app('livewire.finder')->normalizeName($component).".{$key}.state";
+    }
+
+    /**
+     * What the first data table in $html hands its Alpine component (x-data="datalogixDataTable(...)"): key, modals,
+     * columnFilterModels. Js::from() writes it as JSON.parse('...'): a JavaScript string to read before the JSON in it.
+     *
+     * @return array<string, mixed>
+     */
+    protected function dataTableConfig(string $html): array
+    {
+        $this->assertMatchesRegularExpression('/x-data="datalogixDataTable\(JSON\.parse\(\'(.*?)\'\)\)"/', $html);
+
+        preg_match('/x-data="datalogixDataTable\(JSON\.parse\(\'(.*?)\'\)\)"/', $html, $match);
+
+        return json_decode(json_decode('"'.$match[1].'"', flags: JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Creates $count posts titled "Post 1", "Post 2"...
+     */
+    protected function createPosts(int $count, ?string $slug = null): void
+    {
+        for ($i = 1; $i <= $count; $i++) {
+            Post::create(['title' => "Post {$i}", 'slug' => $slug]);
+        }
     }
 
     /**
@@ -80,9 +121,19 @@ abstract class TestCase extends AbstractPackageTestCase
 
         $app['config']->set('app.key', 'base64:'.base64_encode(random_bytes(32)));
 
-        // The views call tallkit's TALLKit facade, whose alias tallkit's service provider registers: the tests don't load it.
+        // A fresh in-memory SQLite database for every test.
+        $app['config']->set('database.default', 'testing');
+
+        // What the package logs (a failed job, say) would otherwise land in testbench's storage/logs/laravel.log.
+        $app['config']->set('logging.default', 'null');
+
+        // The views call tallkit's TALLKit facade, which tallkit's service provider binds and aliases: the tests don't
+        // load that provider, so the real class and facade are wired here by hand.
+        $app->singleton(TALLKit::class);
+        $app->alias(TALLKit::class, 'tallkit');
+
         if (! class_exists('TALLKit')) {
-            class_alias(TallKitFacadeStub::class, 'TALLKit');
+            class_alias(TALLKitFacade::class, 'TALLKit');
         }
     }
 }

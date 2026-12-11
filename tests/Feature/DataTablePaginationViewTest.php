@@ -2,69 +2,74 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
+use Datalogix\DataTable\Columns\NumberColumn;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
+use Datalogix\DataTable\Tests\Fixtures\FlatNamePostsTable;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Livewire\Component;
 use Livewire\Livewire;
 
+uses(TestCase::class, RendersTallKitStubs::class);
+
+test('the pagination is tallkit\'s, paging through the table\'s own state', function () {
+    $html = paginationViewHtml(PaginatedPostsTable::class);
+
+    $this->assertStringContainsString('<tk:pagination ', $html);
+    $this->assertStringContainsString("action=\"pageDataTableTo('posts', :page)\"", $html);
+    $this->assertStringContainsString('per-page-name="dataTableStates.posts.perPage"', $html);
+    $this->assertStringContainsString('jump="jump"', $html);
+    $this->assertStringContainsString('total="count"', $html);
+});
+
+test('the search input stops at the length the search keeps', function () {
+    Livewire::test(PaginatedPostsTable::class)->assertSeeHtml('aria-label="Search" maxlength="255"');
+
+    config(['datatable.max_search_length' => null]);
+
+    Livewire::test(PaginatedPostsTable::class)
+        ->assertSeeHtml('aria-label="Search"')
+        ->assertDontSeeHtml('maxlength=');
+});
+
+test('the search and the summaries are translated', function () {
+    app()->setLocale('pt_BR');
+    Post::create(['title' => 'a']);
+
+    $html = paginationViewHtml(SummarizedPaginatedPostsTable::class);
+
+    $this->assertStringContainsString('Soma:', $html);
+    $this->assertStringContainsString('aria-label="Buscar"', paginationViewHtml(PaginatedPostsTable::class));
+});
+
+test('a table without a name binds its footer and search at the root of the state', function () {
+    $html = paginationViewHtml(FlatNamePostsTable::class);
+
+    $this->assertStringContainsString("action=\"pageDataTableTo('flatTable', :page)\"", $html);
+    $this->assertStringContainsString('per-page-name="dataTableStates.perPage"', $html);
+    $this->assertStringContainsString('wire:model.live.debounce.300ms="dataTableStates.search"', $html);
+});
+
+test('a table without pagination has no footer', function () {
+    Post::create(['title' => 'a']);
+
+    $this->assertStringNotContainsString('<tk:pagination', paginationViewHtml(UnpaginatedPostsTable::class));
+});
+
 /**
- * The footer's pagination and the search input, with the tk: tags' attributes evaluated.
+ * The component as it renders, entities decoded and Livewire's morph markers dropped.
  */
-class DataTablePaginationViewTest extends TestCase
+function paginationViewHtml(string $component): string
 {
-    use RendersTallKitStubs;
+    return paginationViewDecode(Livewire::test($component)->html());
+}
 
-    public function test_the_pagination_is_a_named_navigation_landmark(): void
-    {
-        Livewire::test(PaginatedPostsTable::class)
-            ->assertSeeHtml('<nav aria-label="Table pagination" class="flex flex-wrap items-center justify-between gap-2">');
-    }
-
-    public function test_the_page_number_is_sent_on_change_not_while_it_is_typed(): void
-    {
-        Livewire::test(PaginatedPostsTable::class)
-            ->assertSeeHtml('wire:model.live.change="dataTableStates.posts.page"')
-            ->assertDontSeeHtml('wire:model.live="dataTableStates.posts.page"');
-    }
-
-    public function test_a_disabled_page_button_stays_visible_to_assistive_technology(): void
-    {
-        $html = Livewire::test(PaginatedPostsTable::class)
-            ->assertSeeHtml('<tk:button disabled="disabled" action="pageDataTableTo(\'posts\', 0)" icon="chevron-left" tooltip="Previous page" />')
-            ->html();
-
-        $this->assertStringNotContainsString('aria-hidden="aria-hidden"', $html);
-        $this->assertStringNotContainsString('rel="prev"', $html);
-        $this->assertStringNotContainsString('rel="next"', $html);
-    }
-
-    public function test_the_total_is_written_like_any_other_count(): void
-    {
-        config(['datatable.number.thousands_separator' => '.']);
-
-        $now = now();
-
-        foreach (array_chunk(range(1, 1234), 500) as $chunk) {
-            Post::insert(array_map(fn (int $i) => ['title' => "Post {$i}", 'created_at' => $now, 'updated_at' => $now], $chunk));
-        }
-
-        Livewire::test(PaginatedPostsTable::class)->assertSeeHtml('<span>1.234 results</span>');
-    }
-
-    public function test_the_search_input_stops_at_the_length_the_search_keeps(): void
-    {
-        Livewire::test(PaginatedPostsTable::class)->assertSeeHtml('aria-label="Search" maxlength="255"');
-
-        config(['datatable.max_search_length' => null]);
-
-        Livewire::test(PaginatedPostsTable::class)
-            ->assertSeeHtml('aria-label="Search"')
-            ->assertDontSeeHtml('maxlength=');
-    }
+function paginationViewDecode(string $html): string
+{
+    return preg_replace('/<!--\[if (?:END)?BLOCK\]><!\[endif\]-->/', '', html_entity_decode($html, ENT_QUOTES));
 }
 
 class PaginatedPostsTable extends Component
@@ -81,5 +86,24 @@ class PaginatedPostsTable extends Component
     public function render()
     {
         return view('fixtures::posts-table');
+    }
+}
+
+class SummarizedPaginatedPostsTable extends PaginatedPostsTable
+{
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title'))
+            ->column(NumberColumn::make('id')->summarize('sum'));
+    }
+}
+
+class UnpaginatedPostsTable extends PaginatedPostsTable
+{
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()->for(Post::class)->column(TextColumn::make('title'))->paginated(false);
     }
 }

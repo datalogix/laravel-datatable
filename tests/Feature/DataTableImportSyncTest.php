@@ -18,86 +18,76 @@ use Livewire\Component;
 use Livewire\Livewire;
 use RuntimeException;
 
-/**
- * An import runs in the request itself, so the modal shows the result at once. With $config->async($rows), a
- * file of that many rows or more goes to the queue instead.
- */
-class DataTableImportSyncTest extends TestCase
-{
-    public function test_a_file_under_the_threshold_is_imported_right_away(): void
-    {
-        Livewire::test(PostsImportedAsyncFromThree::class)
-            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\nTwo\n"))
-            ->call('prepareDataTableImport', 'posts')
-            ->call('runDataTableImport', 'posts')
-            ->assertSet('dataTableImportJobs.posts.status.status', 'finished')
-            ->assertSet('dataTableImportJobs.posts.status.created', 2);
+uses(TestCase::class);
 
-        $this->assertSame(['One', 'Two'], Post::orderBy('id')->pluck('title')->all());
-    }
+test('a file under the threshold is imported right away', function () {
+    Livewire::test(PostsImportedAsyncFromThree::class)
+        ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\nTwo\n"))
+        ->call('prepareDataTableImport', 'posts')
+        ->call('runDataTableImport', 'posts')
+        ->assertSet('dataTableImportJobs.posts.status.status', 'finished')
+        ->assertSet('dataTableImportJobs.posts.status.created', 2);
 
-    public function test_a_file_at_the_threshold_goes_to_the_queue(): void
-    {
-        Bus::fake();
+    expect(Post::orderBy('id')->pluck('title')->all())->toBe(['One', 'Two']);
+});
 
-        Livewire::test(PostsImportedAsyncFromThree::class)
-            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\nTwo\nThree\n"))
-            ->call('prepareDataTableImport', 'posts')
-            ->call('runDataTableImport', 'posts')
-            ->assertSet('dataTableImportJobs.posts.status', null);
+test('a file at the threshold goes to the queue', function () {
+    Bus::fake();
 
-        Bus::assertDispatched(ImportDataTableJob::class);
-        Bus::assertNotDispatchedSync(ImportDataTableJob::class);
-    }
+    Livewire::test(PostsImportedAsyncFromThree::class)
+        ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\nTwo\nThree\n"))
+        ->call('prepareDataTableImport', 'posts')
+        ->call('runDataTableImport', 'posts')
+        ->assertSet('dataTableImportJobs.posts.status', null);
 
-    public function test_a_file_that_cannot_be_counted_goes_to_the_queue_to_report_why(): void
-    {
-        Bus::fake();
+    Bus::assertDispatched(ImportDataTableJob::class);
+    Bus::assertNotDispatchedSync(ImportDataTableJob::class);
+});
 
-        // Prepared with a sound file, then swapped for one whose rows can't be read.
-        Livewire::test(PostsImportedAsyncFromThree::class)
-            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\n"))
-            ->call('prepareDataTableImport', 'posts')
-            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title,title\nOne,Two\n"))
-            ->call('runDataTableImport', 'posts');
+test('a file that cannot be counted goes to the queue to report why', function () {
+    Bus::fake();
 
-        Bus::assertDispatched(ImportDataTableJob::class);
-    }
+    // Prepared with a sound file, then swapped for one whose rows can't be read.
+    Livewire::test(PostsImportedAsyncFromThree::class)
+        ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\n"))
+        ->call('prepareDataTableImport', 'posts')
+        ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title,title\nOne,Two\n"))
+        ->call('runDataTableImport', 'posts');
 
-    public function test_without_a_threshold_every_import_runs_right_away_like_an_export(): void
-    {
-        Livewire::test(PostsTable::class)
-            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\nTwo\nThree\nFour\n"))
-            ->call('prepareDataTableImport', 'posts')
-            ->call('runDataTableImport', 'posts')
-            ->assertSet('dataTableImportJobs.posts.status.status', 'finished')
-            ->assertSet('dataTableImportJobs.posts.status.created', 4);
-    }
+    Bus::assertDispatched(ImportDataTableJob::class);
+    Bus::assertNotDispatchedSync(ImportDataTableJob::class);
+});
 
-    public function test_an_import_that_fails_in_the_request_shows_as_failed_instead_of_breaking_it(): void
-    {
-        $this->app->bind(DataTableImporter::class, fn () => throw new RuntimeException('boom'));
+test('without a threshold every import runs right away like an export', function () {
+    Livewire::test(PostsTable::class)
+        ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\nTwo\nThree\nFour\n"))
+        ->call('prepareDataTableImport', 'posts')
+        ->call('runDataTableImport', 'posts')
+        ->assertSet('dataTableImportJobs.posts.status.status', 'finished')
+        ->assertSet('dataTableImportJobs.posts.status.created', 4);
+});
 
-        Livewire::test(PostsImportedAsyncFromThree::class)
-            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\n"))
-            ->call('prepareDataTableImport', 'posts')
-            ->call('runDataTableImport', 'posts')
-            ->assertOk()
-            ->assertSet('dataTableImportJobs.posts.status.status', 'failed');
-    }
+test('an import that fails in the request shows as failed instead of breaking it', function () {
+    $this->app->bind(DataTableImporter::class, fn () => throw new RuntimeException('boom'));
 
-    public function test_a_listener_that_throws_leaves_the_import_finished(): void
-    {
-        Event::listen(DataTableImportFinished::class, fn () => throw new RuntimeException('boom'));
+    Livewire::test(PostsImportedAsyncFromThree::class)
+        ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\n"))
+        ->call('prepareDataTableImport', 'posts')
+        ->call('runDataTableImport', 'posts')
+        ->assertOk()
+        ->assertSet('dataTableImportJobs.posts.status.status', 'failed');
+});
 
-        Livewire::test(PostsImportedAsyncFromThree::class)
-            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\n"))
-            ->call('prepareDataTableImport', 'posts')
-            ->call('runDataTableImport', 'posts')
-            ->assertSet('dataTableImportJobs.posts.status.status', 'finished')
-            ->assertSet('dataTableImportJobs.posts.status.created', 1);
-    }
-}
+test('a listener that throws leaves the import finished', function () {
+    Event::listen(DataTableImportFinished::class, fn () => throw new RuntimeException('boom'));
+
+    Livewire::test(PostsImportedAsyncFromThree::class)
+        ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nOne\n"))
+        ->call('prepareDataTableImport', 'posts')
+        ->call('runDataTableImport', 'posts')
+        ->assertSet('dataTableImportJobs.posts.status.status', 'finished')
+        ->assertSet('dataTableImportJobs.posts.status.created', 1);
+});
 
 class PostsImportedAsyncFromThree extends Component
 {

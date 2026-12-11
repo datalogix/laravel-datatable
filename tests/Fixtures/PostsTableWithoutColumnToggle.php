@@ -21,7 +21,7 @@ class PostsTableWithoutColumnToggle extends Component
             ->for(Post::class)
             ->column(TextColumn::make('title'))
             ->column(TextColumn::make('slug'))
-            ->columnToggle(false);
+            ->toggleableColumns(false);
     }
 
     public function render()

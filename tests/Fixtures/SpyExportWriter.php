@@ -6,9 +6,9 @@ use Datalogix\DataTable\Export\Writers\ExportWriter;
 use Throwable;
 
 /**
- * A test-only ExportWriter that records every call it receives, and can
- * optionally throw when writeRow() is invoked, to exercise the
- * try/finally close() guarantee in DataTableExporter::run().
+ * A test-only ExportWriter that records whether it was opened and closed and
+ * the header it was given, and throws when writeRow() is invoked, to exercise
+ * the try/finally close() guarantee in DataTableExporter::run().
  */
 class SpyExportWriter implements ExportWriter
 {
@@ -16,11 +16,9 @@ class SpyExportWriter implements ExportWriter
 
     public array $headers = [];
 
-    public array $rows = [];
-
     public bool $closed = false;
 
-    public function __construct(protected ?Throwable $throwOnWriteRow = null) {}
+    public function __construct(protected Throwable $throwOnWriteRow) {}
 
     public function open(): void
     {
@@ -34,11 +32,7 @@ class SpyExportWriter implements ExportWriter
 
     public function writeRow(array $row): void
     {
-        if ($this->throwOnWriteRow !== null) {
-            throw $this->throwOnWriteRow;
-        }
-
-        $this->rows[] = $row;
+        throw $this->throwOnWriteRow;
     }
 
     public function close(): void

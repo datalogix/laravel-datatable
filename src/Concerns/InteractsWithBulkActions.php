@@ -14,19 +14,29 @@ trait InteractsWithBulkActions
      */
     protected ?array $visibleBulkActions = null;
 
-    public function bulkAction(BulkAction $bulkAction): static
+    /**
+     * Adds bulk actions, in order: ->bulkAction(BulkAction::make('archive'), BulkAction::delete()).
+     */
+    public function bulkAction(BulkAction ...$bulkActions): static
     {
-        if ($this->findBulkAction($bulkAction->name())) {
-            throw new LogicException("The data table already has a bulk action named [{$bulkAction->name()}]. Give each bulk action its own name.");
+        foreach ($bulkActions as $bulkAction) {
+            $this->addBulkAction($bulkAction);
         }
-
-        $this->bulkActions[] = $bulkAction;
-        $this->visibleBulkActions = null;
 
         return $this;
     }
 
-    public function bulkActions(): array
+    protected function addBulkAction(BulkAction $bulkAction): void
+    {
+        if ($this->findBulkAction($bulkAction->getName())) {
+            throw new LogicException("The data table already has a bulk action named [{$bulkAction->getName()}]. Give each bulk action its own name.");
+        }
+
+        $this->bulkActions[] = $bulkAction;
+        $this->visibleBulkActions = null;
+    }
+
+    public function getBulkActions(): array
     {
         return $this->bulkActions;
     }
@@ -36,13 +46,13 @@ trait InteractsWithBulkActions
      */
     public function hasBulkActions(): bool
     {
-        return $this->visibleBulkActions() !== [];
+        return $this->getVisibleBulkActions() !== [];
     }
 
     /**
      * @return list<BulkAction>
      */
-    public function visibleBulkActions(): array
+    public function getVisibleBulkActions(): array
     {
         return $this->visibleBulkActions ??= array_values(array_filter(
             $this->bulkActions,
@@ -50,10 +60,13 @@ trait InteractsWithBulkActions
         ));
     }
 
+    /**
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
+     */
     public function findBulkAction(string $name): ?BulkAction
     {
         foreach ($this->bulkActions as $bulkAction) {
-            if ($bulkAction->name() === $name) {
+            if ($bulkAction->getName() === $name) {
                 return $bulkAction;
             }
         }

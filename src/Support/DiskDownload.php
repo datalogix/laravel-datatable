@@ -48,7 +48,7 @@ class DiskDownload
             throw UnreadableFileException::onDisk($path, $disk);
         }
 
-        $claimed = $claim ? $claim() : true;
+        $claimed = $claim instanceof Closure ? $claim() : true;
 
         if ($claimed === null) {
             fclose($stream);
@@ -64,16 +64,22 @@ class DiskDownload
                 try {
                     fpassthru($stream);
                 } catch (Throwable $exception) {
-                    $unclaim && $unclaim($claimed);
+                    if ($unclaim instanceof Closure) {
+                        $unclaim($claimed);
+                    }
 
                     throw $exception;
                 } finally {
-                    is_resource($stream) && fclose($stream);
+                    if (is_resource($stream)) {
+                        fclose($stream);
+                    }
                     ignore_user_abort((bool) $ignoredAbort);
                 }
 
                 if (connection_aborted()) {
-                    $unclaim && $unclaim($claimed);
+                    if ($unclaim instanceof Closure) {
+                        $unclaim($claimed);
+                    }
 
                     return;
                 }

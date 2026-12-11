@@ -14,19 +14,29 @@ trait InteractsWithActions
      */
     protected ?int $actionsDropdownThreshold = null;
 
-    public function action(Action $action): static
+    /**
+     * Adds row actions, in order: ->action(Action::edit(), Action::delete()).
+     */
+    public function action(Action ...$actions): static
     {
-        // The name is how the button finds its action on the server: a second one by that name would never run.
-        if ($this->findAction($action->name())) {
-            throw new LogicException("The data table already has an action named [{$action->name()}]. Give each action its own name.");
+        foreach ($actions as $action) {
+            $this->addAction($action);
         }
-
-        $this->actions[] = $action;
 
         return $this;
     }
 
-    public function actions(): array
+    protected function addAction(Action $action): void
+    {
+        // The name is how the button finds its action on the server: a second one by that name would never run.
+        if ($this->findAction($action->getName())) {
+            throw new LogicException("The data table already has an action named [{$action->getName()}]. Give each action its own name.");
+        }
+
+        $this->actions[] = $action;
+    }
+
+    public function getActions(): array
     {
         return $this->actions;
     }
@@ -59,15 +69,21 @@ trait InteractsWithActions
         return $this;
     }
 
+    /**
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
+     */
     public function shouldUseActionsDropdownForCount(int $visibleActionsCount): bool
     {
         return $this->actionsDropdownThreshold !== null && $visibleActionsCount >= $this->actionsDropdownThreshold;
     }
 
+    /**
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
+     */
     public function findAction(string $name): ?Action
     {
         foreach ($this->actions as $action) {
-            if ($action->name() === $name) {
+            if ($action->getName() === $name) {
                 return $action;
             }
         }

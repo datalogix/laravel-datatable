@@ -7,9 +7,11 @@ use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
+use Datalogix\DataTable\Support\DataTableScript;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsActionsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsAuthorizedActionsTable;
+use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Enumerable;
@@ -19,307 +21,300 @@ use Livewire\Component;
 use Livewire\Livewire;
 use LogicException;
 
-class InteractsWithDataTableBulkActionsTest extends TestCase
-{
-    public function test_running_a_bulk_action_passes_all_the_selected_records_to_the_callback(): void
-    {
-        $first = Post::create(['title' => 'First post']);
-        $second = Post::create(['title' => 'Second post']);
-        Post::create(['title' => 'Untouched post']);
+uses(TestCase::class, RendersTallKitStubs::class);
 
-        Livewire::test(PostsActionsTable::class)
-            ->call('runDataTableBulkAction', 'actionsTable', 'delete', [$first->id, $second->id])
-            ->assertReturned(2);
+test('running a bulk action passes all the selected records to the callback', function () {
+    $first = Post::create(['title' => 'First post']);
+    $second = Post::create(['title' => 'Second post']);
+    Post::create(['title' => 'Untouched post']);
 
-        $this->assertSame(1, Post::count());
-        $this->assertSame('Untouched post', Post::sole()->title);
+    Livewire::test(PostsActionsTable::class)
+        ->call('runDataTableBulkAction', 'actionsTable', 'delete', [$first->id, $second->id])
+        ->assertReturned(2);
+
+    expect(Post::count())->toBe(1);
+    expect(Post::sole()->title)->toBe('Untouched post');
+});
+
+test('running a bulk action without keys takes the selection the bulk bar set', function () {
+    $first = Post::create(['title' => 'First post']);
+    Post::create(['title' => 'Untouched post']);
+
+    Livewire::test(PostsActionsTable::class)
+        ->set('dataTableBulkRecordKeys', [$first->id])
+        ->call('runDataTableBulkAction', 'actionsTable', 'delete')
+        ->assertReturned(1);
+
+    expect(Post::sole()->title)->toBe('Untouched post');
+});
+
+test('running a bulk action without arguments takes select all from the bulk bar', function () {
+    $this->createPosts(3);
+
+    Livewire::test(PostsActionsTable::class)
+        ->set('dataTableBulkAllMatching', true)
+        ->call('runDataTableBulkAction', 'actionsTable', 'count')
+        ->assertReturned(3);
+});
+
+test('the selection the bulk bar set is forgotten once the action ran', function () {
+    $first = Post::create(['title' => 'First post']);
+
+    Livewire::test(PostsActionsTable::class)
+        ->set('dataTableBulkRecordKeys', [$first->id])
+        ->set('dataTableBulkAllMatching', true)
+        ->call('runDataTableBulkAction', 'actionsTable', 'delete')
+        ->assertSet('dataTableBulkRecordKeys', [])
+        ->assertSet('dataTableBulkAllMatching', false);
+});
+
+test('a bulk action without keys and no selection set is not found', function () {
+    Post::create(['title' => 'First post']);
+
+    Livewire::test(PostsActionsTable::class)
+        ->call('runDataTableBulkAction', 'actionsTable', 'delete')
+        ->assertNotFound();
+
+    expect(Post::count())->toBe(1);
+});
+
+test('running a bulk action with no selected records is not found', function () {
+    Livewire::test(PostsActionsTable::class)
+        ->call('runDataTableBulkAction', 'actionsTable', 'delete', [])
+        ->assertNotFound();
+});
+
+test('running a bulk action with only nonexistent record keys is not found', function () {
+    Livewire::test(PostsActionsTable::class)
+        ->call('runDataTableBulkAction', 'actionsTable', 'delete', [999999])
+        ->assertNotFound();
+});
+
+test('the confirm message is null when the bulk action has none configured', function () {
+    $post = Post::create(['title' => 'First post']);
+
+    Livewire::test(PostsActionsTable::class)
+        ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'count', [$post->id])
+        ->assertReturned(null);
+});
+
+test('requesting a confirm message for an unknown bulk action throws a logic exception', function () {
+    $post = Post::create(['title' => 'First post']);
+
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('Data table [actionsTable] has no bulk action named [missing].');
+
+    Livewire::test(PostsActionsTable::class)
+        ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'missing', [$post->id]);
+});
+
+test('requesting a confirm message with no selected records is not found', function () {
+    Livewire::test(PostsActionsTable::class)
+        ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'delete', [])
+        ->assertNotFound();
+});
+
+test('a fixed confirm message does not load the selected records', function () {
+    $post = Post::create(['title' => 'First post']);
+    $test = Livewire::test(PostsActionsTable::class);
+
+    DB::enableQueryLog();
+
+    $test->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'delete', [$post->id])
+        ->assertReturned('Are you sure you want to delete these records?');
+
+    // The call also re-renders the table (a count and a page of rows); only the lookup of the
+    // selected keys filters by them.
+    $queries = collect(DB::getQueryLog())->pluck('query')->filter(fn ($sql) => str_contains($sql, '" in ('));
+
+    expect($queries)->toHaveCount(1);
+    expect($queries->first())->toStartWith('select exists');
+});
+
+test('a fixed confirm message still refuses keys that match no record', function () {
+    Livewire::test(PostsActionsTable::class)
+        ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'delete', [999999])
+        ->assertNotFound();
+});
+
+test('a confirm closure still receives the selected records', function () {
+    $first = Post::create(['title' => 'A']);
+    $second = Post::create(['title' => 'B']);
+
+    Livewire::test(PostsAuthorizedActionsTable::class)
+        ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'archive', [$first->id, $second->id])
+        ->assertReturned('Archive 2?');
+});
+
+test('the confirm message without keys takes the selection the bulk bar set and forgets it', function () {
+    $first = Post::create(['title' => 'A']);
+    Post::create(['title' => 'B']);
+
+    Livewire::test(PostsAuthorizedActionsTable::class)
+        ->set('dataTableBulkRecordKeys', [$first->id])
+        ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'archive')
+        ->assertReturned('Archive 1?')
+        ->assertSet('dataTableBulkRecordKeys', [])
+        ->assertSet('dataTableBulkAllMatching', false);
+});
+
+test('the confirm message without arguments takes select all from the bulk bar', function () {
+    Post::create(['title' => 'A']);
+    Post::create(['title' => 'B']);
+
+    Livewire::test(PostsAuthorizedActionsTable::class)
+        ->set('dataTableBulkAllMatching', true)
+        ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'archive')
+        ->assertReturned('Archive 2?');
+});
+
+test('a confirm closure refuses keys that match no record', function () {
+    Livewire::test(PostsAuthorizedActionsTable::class)
+        ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'archive', [999999])
+        ->assertNotFound();
+});
+
+test('a bulk action with a fixed or no message confirms without asking the server', function () {
+    $html = html_entity_decode(Livewire::test(PostsActionsTable::class)->html(), ENT_QUOTES);
+
+    $this->assertStringContainsString("runBulkAction('delete', { selectedIds, allMatching, confirm: 'Are you sure you want to delete these records?', danger: false, keepSelection: false })", $html);
+    $this->assertStringContainsString("runBulkAction('count', { selectedIds, allMatching, confirm: null, danger: false, keepSelection: false })", $html);
+    $this->assertStringContainsString('if (!resolveConfirm) return confirmThenRun(confirm)', DataTableScript::contents());
+    $this->assertStringNotContainsString('resolveConfirm: true', $html);
+    $this->assertStringContainsString('wire:target="runDataTableBulkAction(\'actionsTable\', \'delete\')"', $html);
+});
+
+test('a bulk action with a confirm or authorize closure asks the server first', function () {
+    $html = html_entity_decode(Livewire::test(PostsAuthorizedActionsTable::class)->html(), ENT_QUOTES);
+
+    $this->assertStringContainsString("runBulkAction('archive', { selectedIds, allMatching, resolveConfirm: true, danger: false, keepSelection: false })", $html);
+    expect(DataTableScript::contents())
+        ->toContain('.resolveDataTableBulkConfirmMessage(this.key, name)')
+        ->toContain('.resolveDataTableBulkConfirmMessage(this.key, name).then(confirmThenRun)');
+    $this->assertStringContainsString('wire:target="runDataTableBulkAction(\'actionsTable\', \'archive\'), resolveDataTableBulkConfirmMessage(\'actionsTable\', \'archive\')"', $html);
+});
+
+test('select all runs the bulk action on every matching record across pages', function () {
+    $this->createPosts(20);
+
+    // The table shows 15 per page: select all takes the 20 of both pages.
+    Livewire::test(PostsActionsTable::class)
+        ->call('runDataTableBulkAction', 'actionsTable', 'count', [], true)
+        ->assertReturned(20);
+});
+
+test('select all follows the current search', function () {
+    Post::create(['title' => 'Keep me']);
+    Post::create(['title' => 'Keep me too']);
+    Post::create(['title' => 'Other']);
+
+    Livewire::withQueryParams(['search' => ['actionsTable' => 'keep']])
+        ->test(PostsActionsTable::class)
+        ->call('runDataTableBulkAction', 'actionsTable', 'delete', [], true)
+        ->assertReturned(2);
+
+    expect(Post::pluck('title')->all())->toBe(['Other']);
+});
+
+test('select all with nothing matching is refused', function () {
+    Livewire::test(PostsActionsTable::class)->call('runDataTableBulkAction', 'actionsTable', 'count', [], true)
+        ->assertNotFound();
+});
+
+test('select all past the selection limit is refused', function () {
+    foreach (['A', 'B', 'C'] as $title) {
+        Post::create(['title' => $title]);
     }
 
-    public function test_running_a_bulk_action_without_keys_takes_the_selection_the_bulk_bar_set(): void
-    {
-        $first = Post::create(['title' => 'First post']);
-        Post::create(['title' => 'Untouched post']);
+    Livewire::test(PostsAuthorizedActionsTable::class)
+        ->call('runDataTableBulkAction', 'actionsTable', 'archive', [], true)
+        ->assertStatus(422);
 
-        Livewire::test(PostsActionsTable::class)
-            ->set('dataTableBulkRecordKeys', [$first->id])
-            ->call('runDataTableBulkAction', 'actionsTable', 'delete')
-            ->assertReturned(1);
+    expect(Post::where('slug', 'archived')->count())->toBe(0);
+});
 
-        $this->assertSame('Untouched post', Post::sole()->title);
+test('select all without a selection limit hands the records over lazily', function () {
+    foreach (['C', 'A', 'B'] as $title) {
+        Post::create(['title' => $title]);
     }
 
-    public function test_the_selection_the_bulk_bar_set_is_forgotten_once_the_action_ran(): void
-    {
-        $first = Post::create(['title' => 'First post']);
+    Livewire::withQueryParams(['sort' => ['posts' => 'title']])
+        ->test(PostsBulkTableWithoutSelectionLimit::class)
+        ->call('runDataTableBulkAction', 'posts', 'archive', [], true)
+        ->assertReturned([LazyCollection::class, 3]);
 
-        Livewire::test(PostsActionsTable::class)
-            ->set('dataTableBulkRecordKeys', [$first->id])
-            ->set('dataTableBulkAllMatching', true)
-            ->call('runDataTableBulkAction', 'actionsTable', 'delete')
-            ->assertSet('dataTableBulkRecordKeys', [])
-            ->assertSet('dataTableBulkAllMatching', false);
-    }
+    expect(Post::pluck('slug')->all())->toBe(['archived', 'archived', 'archived']);
+});
 
-    public function test_a_bulk_action_without_keys_and_no_selection_set_is_not_found(): void
-    {
-        Post::create(['title' => 'First post']);
+test('select all without a selection limit takes every record once whatever the sort', function () {
+    // More records than one lazyById() chunk (1000): a chunk read in the sort order would skip or repeat some.
+    Post::query()->insert(array_map(fn (int $i): array => ['title' => "Post {$i}"], range(1, 1001)));
 
-        Livewire::test(PostsActionsTable::class)
-            ->call('runDataTableBulkAction', 'actionsTable', 'delete')
-            ->assertNotFound();
+    $builder = DataTableBuilder::make(key: 'posts')
+        ->for(Post::class)
+        ->column(TextColumn::make('title')->sortable())
+        ->maxSelection(null);
 
-        $this->assertSame(1, Post::count());
-    }
+    $ids = $builder->matchingRecords(DataTableState::fromArray(['sorts' => ['title' => 'desc']]))->pluck('id');
 
-    public function test_running_an_unknown_bulk_action_throws_a_logic_exception(): void
-    {
-        $post = Post::create(['title' => 'First post']);
+    expect($ids->count())->toBe(1001);
+    expect($ids->unique()->count())->toBe(1001);
+});
 
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Data table [actionsTable] has no bulk action named [missing].');
+test('select all without a selection limit is still authorized record by record', function () {
+    Post::create(['title' => 'A']);
+    Post::create(['title' => 'Locked']);
 
-        Livewire::test(PostsActionsTable::class)
-            ->call('runDataTableBulkAction', 'actionsTable', 'missing', [$post->id]);
-    }
+    Livewire::test(PostsBulkTableWithoutSelectionLimit::class)
+        ->call('runDataTableBulkAction', 'posts', 'archive', [], true)
+        ->assertForbidden();
 
-    public function test_running_a_bulk_action_with_no_selected_records_is_not_found(): void
-    {
-        Livewire::test(PostsActionsTable::class)
-            ->call('runDataTableBulkAction', 'actionsTable', 'delete', [])
-            ->assertNotFound();
-    }
+    expect(Post::pluck('slug')->all())->toBe([null, null]);
+});
 
-    public function test_running_a_bulk_action_with_only_nonexistent_record_keys_is_not_found(): void
-    {
-        Livewire::test(PostsActionsTable::class)
-            ->call('runDataTableBulkAction', 'actionsTable', 'delete', [999999])
-            ->assertNotFound();
-    }
+test('select all within a selection limit loads a collection', function () {
+    Post::create(['title' => 'A']);
 
-    public function test_the_confirm_message_is_returned_when_the_bulk_action_has_one_configured(): void
-    {
-        $post = Post::create(['title' => 'First post']);
+    $builder = DataTableBuilder::make(key: 'posts')->for(Post::class)->column(TextColumn::make('title'));
 
-        Livewire::test(PostsActionsTable::class)
-            ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'delete', [$post->id])
-            ->assertReturned('Are you sure you want to delete these records?');
-    }
+    expect($builder->maxSelection(5)->matchingRecords(DataTableState::fromArray([])))->toBeInstanceOf(Collection::class);
+    expect($builder->maxSelection(null)->matchingRecords(DataTableState::fromArray([])))->toBeInstanceOf(LazyCollection::class);
+});
 
-    public function test_the_confirm_message_is_null_when_the_bulk_action_has_none_configured(): void
-    {
-        $post = Post::create(['title' => 'First post']);
+test('select all gets the confirm message for every matching record', function () {
+    Post::create(['title' => 'A']);
+    Post::create(['title' => 'B']);
 
-        Livewire::test(PostsActionsTable::class)
-            ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'export', [$post->id])
-            ->assertReturned(null);
-    }
+    Livewire::test(PostsAuthorizedActionsTable::class)
+        ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'archive', [], true)
+        ->assertReturned('Archive 2?');
 
-    public function test_requesting_a_confirm_message_for_an_unknown_bulk_action_throws_a_logic_exception(): void
-    {
-        $post = Post::create(['title' => 'First post']);
+    Livewire::test(PostsActionsTable::class)
+        ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'delete', [], true)
+        ->assertReturned('Are you sure you want to delete these records?');
+});
 
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Data table [actionsTable] has no bulk action named [missing].');
+test('the bulk bar offers select all only when more records match than the page shows', function () {
+    $this->createPosts(16);
 
-        Livewire::test(PostsActionsTable::class)
-            ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'missing', [$post->id]);
-    }
+    $html = html_entity_decode(Livewire::test(PostsActionsTable::class)->html(), ENT_QUOTES);
+    $this->assertStringContainsString('label="Select all 16 results"', $html);
+    $this->assertStringContainsString('selectedIds.length === 15', $html);
 
-    public function test_requesting_a_confirm_message_with_no_selected_records_is_not_found(): void
-    {
-        Livewire::test(PostsActionsTable::class)
-            ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'delete', [])
-            ->assertNotFound();
-    }
+    Post::query()->limit(1)->delete();
 
-    public function test_a_fixed_confirm_message_does_not_load_the_selected_records(): void
-    {
-        $post = Post::create(['title' => 'First post']);
-        $test = Livewire::test(PostsActionsTable::class);
+    $html = html_entity_decode(Livewire::test(PostsActionsTable::class)->html(), ENT_QUOTES);
+    $this->assertStringNotContainsString('label="Select all', $html);
+});
 
-        DB::enableQueryLog();
+test('the selected count is put into the translated text on the client', function () {
+    app()->setLocale('pt_BR');
+    Post::create(['title' => 'A']);
 
-        $test->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'delete', [$post->id])
-            ->assertReturned('Are you sure you want to delete these records?');
+    $html = html_entity_decode(Livewire::test(PostsActionsTable::class)->html(), ENT_QUOTES);
 
-        // The call also re-renders the table (a count and a page of rows); only the lookup of the
-        // selected keys filters by them.
-        $queries = collect(DB::getQueryLog())->pluck('query')->filter(fn ($sql) => str_contains($sql, '" in ('));
-
-        $this->assertCount(1, $queries);
-        $this->assertStringStartsWith('select exists', $queries->first());
-    }
-
-    public function test_a_fixed_confirm_message_still_refuses_keys_that_match_no_record(): void
-    {
-        Livewire::test(PostsActionsTable::class)
-            ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'delete', [999999])
-            ->assertNotFound();
-    }
-
-    public function test_a_confirm_closure_still_receives_the_selected_records(): void
-    {
-        $first = Post::create(['title' => 'A']);
-        $second = Post::create(['title' => 'B']);
-
-        Livewire::test(PostsAuthorizedActionsTable::class)
-            ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'archive', [$first->id, $second->id])
-            ->assertReturned('Archive 2?');
-    }
-
-    public function test_a_confirm_closure_refuses_keys_that_match_no_record(): void
-    {
-        Livewire::test(PostsAuthorizedActionsTable::class)
-            ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'archive', [999999])
-            ->assertNotFound();
-    }
-
-    public function test_a_bulk_action_with_a_fixed_or_no_message_confirms_without_asking_the_server(): void
-    {
-        $html = html_entity_decode(Livewire::test(PostsActionsTable::class)->html(), ENT_QUOTES);
-
-        $this->assertStringContainsString(
-            "askConfirm('Are you sure you want to delete these records?', () => (\$wire.\$set('dataTableBulkRecordKeys', selectedIds, false), \$wire.\$set('dataTableBulkAllMatching', allMatching, false), \$wire.runDataTableBulkAction('actionsTable', 'delete')).then(() => resetSelection()), false)",
-            $html,
-        );
-        $this->assertStringContainsString(
-            "askConfirm(null, () => (\$wire.\$set('dataTableBulkRecordKeys', selectedIds, false), \$wire.\$set('dataTableBulkAllMatching', allMatching, false), \$wire.runDataTableBulkAction('actionsTable', 'export')).then(() => resetSelection()), false)",
-            $html,
-        );
-        $this->assertStringNotContainsString('resolveDataTableBulkConfirmMessage', $html);
-        $this->assertStringContainsString('wire:target="runDataTableBulkAction(\'actionsTable\', \'delete\')"', $html);
-    }
-
-    public function test_a_bulk_action_with_a_confirm_or_authorize_closure_asks_the_server_first(): void
-    {
-        $html = html_entity_decode(Livewire::test(PostsAuthorizedActionsTable::class)->html(), ENT_QUOTES);
-
-        $this->assertStringContainsString(
-            "(\$wire.\$set('dataTableBulkRecordKeys', selectedIds, false), \$wire.\$set('dataTableBulkAllMatching', allMatching, false), \$wire.resolveDataTableBulkConfirmMessage('actionsTable', 'archive')).then((message) => askConfirm(message, () => (\$wire.\$set('dataTableBulkRecordKeys', selectedIds, false), \$wire.\$set('dataTableBulkAllMatching', allMatching, false), \$wire.runDataTableBulkAction('actionsTable', 'archive')).then(() => resetSelection()), false))",
-            $html,
-        );
-        $this->assertStringContainsString('wire:target="runDataTableBulkAction(\'actionsTable\', \'archive\'), resolveDataTableBulkConfirmMessage(\'actionsTable\', \'archive\')"', $html);
-    }
-
-    public function test_select_all_runs_the_bulk_action_on_every_matching_record_across_pages(): void
-    {
-        foreach (range(1, 20) as $i) {
-            Post::create(['title' => "Post {$i}"]);
-        }
-
-        // The table shows 15 per page: select all takes the 20 of both pages.
-        Livewire::test(PostsActionsTable::class)
-            ->call('runDataTableBulkAction', 'actionsTable', 'export', [], true)
-            ->assertReturned(20);
-    }
-
-    public function test_select_all_follows_the_current_search_and_filters(): void
-    {
-        Post::create(['title' => 'Keep me']);
-        Post::create(['title' => 'Keep me too']);
-        Post::create(['title' => 'Other']);
-
-        Livewire::withQueryParams(['search' => ['actionsTable' => 'keep']])
-            ->test(PostsActionsTable::class)
-            ->call('runDataTableBulkAction', 'actionsTable', 'delete', [], true)
-            ->assertReturned(2);
-
-        $this->assertSame(['Other'], Post::pluck('title')->all());
-    }
-
-    public function test_select_all_with_nothing_matching_is_refused(): void
-    {
-        Livewire::test(PostsActionsTable::class)->call('runDataTableBulkAction', 'actionsTable', 'export', [], true)
-            ->assertNotFound();
-    }
-
-    public function test_select_all_past_the_selection_limit_is_refused(): void
-    {
-        foreach (['A', 'B', 'C'] as $title) {
-            Post::create(['title' => $title]);
-        }
-
-        Livewire::test(PostsAuthorizedActionsTable::class)
-            ->call('runDataTableBulkAction', 'actionsTable', 'archive', [], true)
-            ->assertStatus(422);
-    }
-
-    public function test_select_all_without_a_selection_limit_hands_the_records_over_lazily(): void
-    {
-        foreach (['C', 'A', 'B'] as $title) {
-            Post::create(['title' => $title]);
-        }
-
-        Livewire::withQueryParams(['sort' => ['posts' => 'title']])
-            ->test(PostsBulkTableWithoutSelectionLimit::class)
-            ->call('runDataTableBulkAction', 'posts', 'archive', [], true)
-            ->assertReturned([LazyCollection::class, 3]);
-
-        $this->assertSame(['archived', 'archived', 'archived'], Post::pluck('slug')->all());
-    }
-
-    public function test_select_all_without_a_selection_limit_is_still_authorized_record_by_record(): void
-    {
-        Post::create(['title' => 'A']);
-        Post::create(['title' => 'Locked']);
-
-        Livewire::test(PostsBulkTableWithoutSelectionLimit::class)
-            ->call('runDataTableBulkAction', 'posts', 'archive', [], true)
-            ->assertForbidden();
-
-        $this->assertSame([null, null], Post::pluck('slug')->all());
-    }
-
-    public function test_select_all_within_a_selection_limit_loads_a_collection(): void
-    {
-        Post::create(['title' => 'A']);
-
-        $builder = DataTableBuilder::make(key: 'posts')->for(Post::class)->column(TextColumn::make('title'));
-
-        $this->assertInstanceOf(Collection::class, $builder->maxSelection(5)->matchingRecords(DataTableState::fromArray([])));
-        $this->assertInstanceOf(LazyCollection::class, $builder->maxSelection(null)->matchingRecords(DataTableState::fromArray([])));
-    }
-
-    public function test_select_all_gets_the_confirm_message_for_every_matching_record(): void
-    {
-        Post::create(['title' => 'A']);
-        Post::create(['title' => 'B']);
-
-        Livewire::test(PostsAuthorizedActionsTable::class)
-            ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'archive', [], true)
-            ->assertReturned('Archive 2?');
-
-        Livewire::test(PostsActionsTable::class)
-            ->call('resolveDataTableBulkConfirmMessage', 'actionsTable', 'delete', [], true)
-            ->assertReturned('Are you sure you want to delete these records?');
-    }
-
-    public function test_the_bulk_bar_offers_select_all_only_when_more_records_match_than_the_page_shows(): void
-    {
-        foreach (range(1, 16) as $i) {
-            Post::create(['title' => "Post {$i}"]);
-        }
-
-        $html = html_entity_decode(Livewire::test(PostsActionsTable::class)->html(), ENT_QUOTES);
-        $this->assertStringContainsString('Select all :count results', $html);
-        $this->assertStringContainsString('selectedIds.length === 15', $html);
-
-        Post::query()->limit(1)->delete();
-
-        $html = html_entity_decode(Livewire::test(PostsActionsTable::class)->html(), ENT_QUOTES);
-        $this->assertStringNotContainsString('Select all :count results', $html);
-    }
-
-    public function test_the_selected_count_is_put_into_the_translated_text_on_the_client(): void
-    {
-        app()->setLocale('pt_BR');
-        Post::create(['title' => 'A']);
-
-        $html = html_entity_decode(Livewire::test(PostsActionsTable::class)->html(), ENT_QUOTES);
-
-        $this->assertStringContainsString("(selectedIds.length === 1 ? '__COUNT__ selecionado' : '__COUNT__ selecionados').replace('__COUNT__', selectedIds.length)", $html);
-    }
-}
+    $this->assertStringContainsString("(selectedIds.length === 1 ? '__COUNT__ selecionado' : '__COUNT__ selecionados').replace('__COUNT__', selectedIds.length)", $html);
+});
 
 class PostsBulkTableWithoutSelectionLimit extends Component
 {

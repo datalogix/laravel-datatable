@@ -4,96 +4,98 @@ namespace Datalogix\DataTable\Tests\Feature;
 
 use Datalogix\DataTable\Tests\Fixtures\FlatNamePostsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
+use Datalogix\DataTable\Tests\Fixtures\PostsTableWithDefaultSort;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithFilterableColumn;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Js;
 use Livewire\Livewire;
 
-/**
- * "Clear filters" undoes whatever isn't the builder's own declared default (sorts, page, per-page, search,
- * filters) — the same state that also lives in the session (see [[project-session-state-persistence]]),
- * so it only shows up once there's actually something to clear. It's a standalone button next to the
- * per-page select (not tucked into the "..." settings menu): active filters need a fast, obvious way out,
- * not a submenu hunt.
- */
-class DataTableClearFiltersTest extends TestCase
-{
-    public function test_no_clear_filters_button_at_the_default_state(): void
-    {
-        Livewire::test(PostsTableWithFilterableColumn::class)
-            ->assertDontSeeHtml('tooltip="Clear filters"');
-    }
+uses(TestCase::class);
 
-    public function test_a_table_with_no_other_settings_still_offers_clear_filters_once_a_filter_is_set(): void
-    {
-        config(['datatable.column_toggle' => false, 'datatable.column_draggable' => false, 'datatable.column_resizable' => false, 'datatable.column_pinnable' => false]);
+test('no clear filters button at the default state', function () {
+    Livewire::test(PostsTableWithFilterableColumn::class)
+        ->assertDontSeeHtml('tooltip="Clear filters"');
+});
 
-        Livewire::test(PostsTableWithFilterableColumn::class)
-            ->set('dataTableStates.posts.filters.slug', 'hello')
-            ->assertSeeHtml('tooltip="Clear filters"')
-            ->assertSeeHtml('wire:click="resetDataTableState('.Js::from('posts').')"');
-    }
+test('a table with no other settings still offers clear filters once a filter is set', function () {
+    config(['datatable.toggleable_columns' => false, 'datatable.draggable_columns' => false, 'datatable.resizable_columns' => false, 'datatable.pinnable_columns' => false]);
 
-    public function test_clear_filters_does_not_depend_on_the_settings_menu_being_present(): void
-    {
-        config(['datatable.column_toggle' => false, 'datatable.column_draggable' => false, 'datatable.column_resizable' => false, 'datatable.column_pinnable' => false]);
+    Livewire::test(PostsTableWithFilterableColumn::class)
+        ->set('dataTableStates.posts.filters.slug', 'hello')
+        ->assertSeeHtml('tooltip="Clear filters"')
+        ->assertSeeHtml('wire:click="resetDataTableState('.Js::from('posts').')"');
+});
 
-        Livewire::test(PostsTableWithFilterableColumn::class)
-            ->set('dataTableStates.posts.filters.slug', 'hello')
-            ->assertSeeHtml('tooltip="Clear filters"')
-            ->assertDontSeeHtml('wire:target="openDataTableExport');
-    }
+test('clear filters does not depend on the settings menu being present', function () {
+    config(['datatable.toggleable_columns' => false, 'datatable.draggable_columns' => false, 'datatable.resizable_columns' => false, 'datatable.pinnable_columns' => false]);
 
-    public function test_clear_filters_puts_the_filter_page_and_per_page_back_to_their_defaults(): void
-    {
-        Livewire::test(PostsTableWithFilterableColumn::class)
-            ->set('dataTableStates.posts.filters.slug', 'hello')
-            ->call('pageDataTableTo', 'posts', 2)
-            ->set('dataTableStates.posts.perPage', 30)
-            ->call('resetDataTableState', 'posts')
-            ->assertSet('dataTableStates.posts.filters', [])
-            ->assertSet('dataTableStates.posts.page', 1)
-            ->assertSet('dataTableStates.posts.perPage', 15)
-            // The defaults are what the URL means without them, so the reset leaves none behind.
-            ->assertSet('filters', [])
-            ->assertSet('page', [])
-            ->assertSet('perPage', []);
-    }
+    Livewire::test(PostsTableWithFilterableColumn::class)
+        ->set('dataTableStates.posts.filters.slug', 'hello')
+        ->assertSeeHtml('tooltip="Clear filters"')
+        ->assertDontSeeHtml('wire:target="openDataTableExport');
+});
 
-    public function test_clearing_filters_also_overwrites_the_stale_session_value_on_the_next_resolve(): void
-    {
-        session([$this->dataTableSessionKey(PostsTableWithFilterableColumn::class) => ['filters' => ['slug' => 'from-session'], 'page' => 3]]);
+test('clear filters puts the filter page and per page back to their defaults', function () {
+    Livewire::test(PostsTableWithFilterableColumn::class)
+        ->set('dataTableStates.posts.filters.slug', 'hello')
+        ->call('pageDataTableTo', 'posts', 2)
+        ->set('dataTableStates.posts.perPage', 30)
+        ->call('resetDataTableState', 'posts')
+        ->assertSet('dataTableStates.posts.filters', [])
+        ->assertSet('dataTableStates.posts.page', 1)
+        ->assertSet('dataTableStates.posts.perPage', 15)
+        // The defaults are what the URL means without them, so the reset leaves none behind.
+        ->assertSet('filters', [])
+        ->assertSet('page', [])
+        ->assertSet('perPage', []);
+});
 
-        // First render restores from the session (nothing set yet in this tab).
-        $test = Livewire::test(PostsTableWithFilterableColumn::class)
-            ->assertSet('dataTableStates.posts.filters', ['slug' => 'from-session']);
+test('clear filters also puts the sort and search back and leaves the url without them', function () {
+    $this->createPosts(40);
 
-        $test->call('resetDataTableState', 'posts');
+    Livewire::test(PostsTableWithDefaultSort::class)
+        ->call('sortDataTableBy', 'posts', 'slug')
+        ->set('dataTableStates.posts.search', 'Post')
+        ->call('pageDataTableTo', 'posts', 2)
+        ->call('resetDataTableState', 'posts')
+        ->assertSet('dataTableStates.posts.sorts', ['title' => 'desc'])
+        ->assertSet('dataTableStates.posts.search', '')
+        ->assertSet('dataTableStates.posts.page', 1)
+        ->assertSet('sort', [])
+        ->assertSet('search', [])
+        ->assertSet('page', []);
+});
 
-        // A render right after resetDataTableState() is what writes the cleared state to the
-        // session (resolveDataTableState() runs on every render); Livewire::test triggers one per call.
-        $this->assertSame([], session($this->dataTableSessionKey(PostsTableWithFilterableColumn::class).'.filters'));
-        $this->assertSame(1, session($this->dataTableSessionKey(PostsTableWithFilterableColumn::class).'.page'));
-    }
+test('clearing filters also overwrites the stale session value on the next resolve', function () {
+    session([$this->dataTableSessionKey(PostsTableWithFilterableColumn::class) => ['filters' => ['slug' => 'from-session'], 'page' => 3]]);
 
-    public function test_clear_filters_works_on_a_table_with_an_explicitly_empty_name(): void
-    {
-        Livewire::test(FlatNamePostsTable::class)
-            ->set('dataTableStates.filters.slug', 'flat-slug')
-            ->call('resetDataTableState', 'flatTable')
-            ->assertSet('dataTableStates.filters', [])
-            ->assertSet('dataTableStates.page', 1)
-            ->assertSet('dataTableStates.perPage', 5);
-    }
+    // First render restores from the session (nothing set yet in this tab).
+    $test = Livewire::test(PostsTableWithFilterableColumn::class)
+        ->assertSet('dataTableStates.posts.filters', ['slug' => 'from-session']);
 
-    public function test_a_table_at_its_default_state_offers_neither_clear_filters_nor_reset_columns(): void
-    {
-        // PostsTable is exportable/importable, so the "..." menu itself still renders regardless — this
-        // only checks the two items that are gated on column-layout/state, not the menu's own presence.
-        config(['datatable.column_toggle' => false, 'datatable.column_draggable' => false, 'datatable.column_resizable' => false, 'datatable.column_pinnable' => false]);
+    $test->call('resetDataTableState', 'posts');
 
-        Livewire::test(PostsTable::class)
-            ->assertDontSeeHtml('tooltip="Clear filters"')
-            ->assertDontSeeHtml('label="Reset columns"');
-    }
-}
+    // A render right after resetDataTableState() is what writes the cleared state to the
+    // session (resolveDataTableState() runs on every render); Livewire::test triggers one per call.
+    expect(session($this->dataTableSessionKey(PostsTableWithFilterableColumn::class).'.filters'))->toBe([]);
+    expect(session($this->dataTableSessionKey(PostsTableWithFilterableColumn::class).'.page'))->toBe(1);
+});
+
+test('clear filters works on a table with an explicitly empty name', function () {
+    Livewire::test(FlatNamePostsTable::class)
+        ->set('dataTableStates.filters.slug', 'flat-slug')
+        ->call('resetDataTableState', 'flatTable')
+        ->assertSet('dataTableStates.filters', [])
+        ->assertSet('dataTableStates.page', 1)
+        ->assertSet('dataTableStates.perPage', 5);
+});
+
+test('a table at its default state offers neither clear filters nor reset columns', function () {
+    // PostsTable is exportable/importable, so the "..." menu itself still renders regardless — this
+    // only checks the two items that are gated on column-layout/state, not the menu's own presence.
+    config(['datatable.toggleable_columns' => false, 'datatable.draggable_columns' => false, 'datatable.resizable_columns' => false, 'datatable.pinnable_columns' => false]);
+
+    Livewire::test(PostsTable::class)
+        ->assertDontSeeHtml('tooltip="Clear filters"')
+        ->assertDontSeeHtml('label="Reset columns"');
+});

@@ -8,9 +8,8 @@ use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Livewire\Component;
 
 /**
- * A data table whose export is always denied by its own ->authorize()
- * callback, used to exercise ExportDataTableJob::handle()'s "no longer
- * authorized" RuntimeException branch.
+ * A posts table whose export authorize() always denies: no export offered, every export call answers 403
+ * and the job refuses to run.
  */
 class PostsTableExportUnauthorized extends Component
 {

@@ -38,7 +38,7 @@ trait InteractsWithQuery
 
         $model = $this->baseQuery->getModel();
 
-        foreach ($this->columns() as $column) {
+        foreach ($this->getColumns() as $column) {
             $column->usingModel($model);
         }
 
@@ -50,7 +50,7 @@ trait InteractsWithQuery
         return isset($this->baseQuery) ? $this->baseQuery->getModel() : null;
     }
 
-    public function query(): Builder
+    public function getQuery(): Builder
     {
         if (! isset($this->baseQuery)) {
             throw new LogicException("The data table [{$this->name}] has no query: call ->for(Post::class) or ->for(Post::query()) on it.");
@@ -91,9 +91,12 @@ trait InteractsWithQuery
         return $query;
     }
 
+    /**
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
+     */
     public function apply(DataTableState $state): Builder
     {
-        $query = $this->withColumnRelations($this->query());
+        $query = $this->withColumnRelations($this->getQuery());
 
         $scoutKeys = $this->applySearch($query, $state);
         $this->applyFilters($query, $state);
@@ -105,13 +108,15 @@ trait InteractsWithQuery
     /**
      * Loads the relations the columns read ("author" for "author.name", "tags" for a RelationColumn on
      * tags) along with the rows, instead of one query per row and column.
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
     public function withColumnRelations(Builder $query): Builder
     {
         $relations = [];
 
-        foreach ($this->columns() as $column) {
-            if (($relation = RelationPath::relationPrefix($query->getModel(), $column->name())) !== null) {
+        foreach ($this->getColumns() as $column) {
+            if (($relation = RelationPath::relationPrefix($query->getModel(), $column->getName())) !== null) {
                 $relations[$relation] = $relation;
             }
         }

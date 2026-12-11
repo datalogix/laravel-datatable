@@ -21,7 +21,7 @@ abstract class RangeFilter extends Filter
      */
     protected function acceptedValue(mixed $value): mixed
     {
-        if ($this->query !== null) {
+        if ($this->query instanceof \Closure) {
             return $value;
         }
 
@@ -60,5 +60,5 @@ abstract class RangeFilter extends Filter
     /**
      * The input type of both ends: "date", "number"...
      */
-    abstract public function inputType(): string;
+    abstract public function getInputType(): string;
 }

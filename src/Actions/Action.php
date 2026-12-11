@@ -5,13 +5,13 @@ namespace Datalogix\DataTable\Actions;
 use ArrayAccess;
 use Closure;
 use Datalogix\DataTable\DataTableBuilder;
-use Datalogix\DataTable\Support\SafeUrl;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Js;
 use LogicException;
 use ReflectionMethod;
 use ReflectionNamedType;
+use TALLKit\TALLKit;
 
 class Action extends BaseAction
 {
@@ -98,13 +98,13 @@ class Action extends BaseAction
 
     /**
      * The action's URL for $row: null when it has none, or when $row can't make one (a route parameter whose
-     * attribute is empty, a URL with a scheme like javascript:, see SafeUrl, a route name that isn't registered).
+     * attribute is empty, a URL with a scheme like javascript:, see TALLKit::safeHref(), a route name that isn't registered).
      * Such an action isn't shown.
      */
-    public function resolveUrl(mixed $row): ?string
+    public function getUrl(mixed $row): ?string
     {
         if ($this->url !== null) {
-            return SafeUrl::sanitize($this->url instanceof Closure ? ($this->url)($row, $this) : $this->url);
+            return app(TALLKit::class)->safeHref($this->url instanceof Closure ? ($this->url)($row, $this) : $this->url);
         }
 
         if ($this->route === null) {
@@ -112,7 +112,7 @@ class Action extends BaseAction
         }
 
         if ($this->route instanceof Closure) {
-            return SafeUrl::sanitize(($this->route)($row, $this));
+            return app(TALLKit::class)->safeHref(($this->route)($row, $this));
         }
 
         // A route name that isn't registered is a mistake in the table, not something a row can cause: loud while
@@ -227,7 +227,7 @@ class Action extends BaseAction
      */
     public function getLabel(mixed $row = null): string
     {
-        if ($this->labelUsing === null || $row === null) {
+        if (! $this->labelUsing instanceof Closure || $row === null) {
             return parent::getLabel();
         }
 
@@ -238,7 +238,7 @@ class Action extends BaseAction
 
     public function getIcon(mixed $row = null): ?string
     {
-        if ($this->iconUsing === null || $row === null) {
+        if (! $this->iconUsing instanceof Closure || $row === null) {
             return parent::getIcon();
         }
 
@@ -276,42 +276,27 @@ class Action extends BaseAction
     }
 
     /**
-     * The attributes that make the action's button (or menu item) on $row do what it does: run on the component, ask
-     * first, or follow $href, the URL resolveUrl() gave for the row. A plain link needs none.
+     * The attributes that make the action's button (or menu item) on $row do what it does: run on the component, or
+     * follow $href, the URL getUrl() gave for the row; with a confirm() message, tallkit's `confirm` asks first.
      *
      * @return array<string, mixed>
      */
     public function clickAttributes(DataTableBuilder $builder, mixed $row, ?string $href): array
     {
         $confirmMessage = $this->getConfirmMessage($row);
-        $runCall = 'runDataTableAction('.Js::from($builder->key).', '.Js::from($this->name()).', '.Js::from($builder->recordKey($row)).')';
+        $confirm = $confirmMessage ? ['confirm' => ['message' => $confirmMessage, 'danger' => $this->isDanger()]] : [];
 
-        // The click reaches $wire.runDataTableAction() through Alpine (directly, or from inside askConfirm's callback),
-        // never through a wire:click attribute tk:button's `loading` could infer a wire:target from on its own.
-        // Without one, wire:loading fires for ANY request the component makes, lighting up every row's button.
-        $wireTarget = ['wire:target' => $runCall];
-
-        if (! $href && ! $confirmMessage) {
-            return $wireTarget + ['x-on:click' => "\$wire.{$runCall}"];
+        if ($href) {
+            // tallkit follows the link once confirmed, where it would have gone without the question.
+            return $confirm;
         }
 
-        if ($href && ! $confirmMessage) {
-            return [];
-        }
+        $runCall = 'runDataTableAction('.Js::from($builder->key).', '.Js::from($this->getName()).', '.Js::from($builder->recordKey($row)).')';
 
-        // Once confirmed, the link goes where tk:element would have sent it: a new tab for target="_blank", a page load
-        // for a file or another site, Livewire.navigate otherwise. It gets no wire:navigate of its own (navigate: false),
-        // which Livewire runs on mousedown, before this click could ask anything.
-        $navigable = ($this->attributes()['target'] ?? null) !== '_blank'
-            && ! preg_match('/\.(?!html?$|php$)[a-z0-9]{2,5}$/i', (string) parse_url((string) $href, PHP_URL_PATH));
-        $follow = "((el) => el.target === '_blank' ? window.open(el.href, '_blank', 'noopener') : (".Js::from($navigable).' && el.origin === window.location.origin ? Livewire.navigate(el.href) : window.location.assign(el.href)))($el)';
-
-        $onClick = $href
-            ? 'askConfirm('.Js::from($confirmMessage).", () => {$follow}, ".Js::from($this->isDanger()).')'
-            : 'askConfirm('.Js::from($confirmMessage).", () => \$wire.{$runCall}, ".Js::from($this->isDanger()).')';
-
-        // A confirmed href navigates instead of calling the wire method, so it has no request to scope to.
-        return ($href ? ['navigate' => false] : $wireTarget) + [$href ? 'x-on:click.prevent' : 'x-on:click' => $onClick];
+        // The click reaches $wire.runDataTableAction() through Alpine, never through a wire:click attribute tk:button's
+        // `loading` could infer a wire:target from on its own. Without one, wire:loading fires for ANY request the
+        // component makes, lighting up every row's button.
+        return ['wire:target' => $runCall, 'x-on:click' => "\$wire.{$runCall}"] + $confirm;
     }
 
     public function invoke(object $component, mixed $row): mixed

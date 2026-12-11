@@ -20,6 +20,15 @@ trait InteractsWithDataTableState
     #[Locked]
     public array $dataTableFilterDefaults = [];
 
+    /**
+     * The names of the tables whose state has resolved ('' for a table without one). Kept apart from
+     * dataTableStates, which the browser can change: a key it adds there is no table.
+     *
+     * @var array<int, string>
+     */
+    #[Locked]
+    public array $dataTableResolvedNames = [];
+
     public function updatedDataTableStates(mixed $value, ?string $key = null): void
     {
         $fields = ['sorts', 'page', 'perPage', 'search', 'filters'];
@@ -34,7 +43,12 @@ trait InteractsWithDataTableState
             };
 
             foreach ($states as $name => $state) {
-                $stateFields = is_array($state) ? array_map('strval', array_keys($state)) : [];
+                // Fields at the root with no table without a name to take them: the browser's, left alone.
+                if ($name === '' && ! in_array(null, $this->resolvedDataTableStateNames(), true)) {
+                    continue;
+                }
+
+                $stateFields = is_array($state) ? array_map(strval(...), array_keys($state)) : [];
                 // A page that comes along is the page: it is taken last, after the fields that would reset it.
                 $bringsPage = in_array('page', $stateFields, true);
 
@@ -51,7 +65,9 @@ trait InteractsWithDataTableState
         }
 
         if (Str::doesntContain($key, '.') || Str::startsWith($key, ['filters.', 'sorts.'])) {
-            $this->syncDataTableStateField(null, $key);
+            if (in_array(null, $this->resolvedDataTableStateNames(), true)) {
+                $this->syncDataTableStateField(null, $key);
+            }
 
             return;
         }
@@ -83,7 +99,7 @@ trait InteractsWithDataTableState
             $this->syncFiltersFromState($name);
         }
 
-        if ($resetPage && ($field === 'perPage' || $field === 'search' || $field === 'filters' || Str::startsWith($field, 'filters.'))) {
+        if ($resetPage && (in_array($field, ['perPage', 'search', 'filters'], true) || Str::startsWith($field, 'filters.'))) {
             $this->resetNamedDataTablePage($name);
         }
     }
@@ -126,6 +142,7 @@ trait InteractsWithDataTableState
     {
         $name = $builder->name;
         $this->assertDataTableNamesDontMix($name);
+        $this->dataTableResolvedNames = array_values(array_unique([...$this->dataTableResolvedNames, $name ?: '']));
         $state = (array) ($name ? data_get($this->dataTableStates, $name, []) : $this->dataTableStates);
 
         // An empty $state means this is the first time this table resolves in this browser tab: nothing
@@ -150,7 +167,7 @@ trait InteractsWithDataTableState
         }
 
         if ($sorts === []) {
-            $sorts = $builder->sorts();
+            $sorts = $builder->getSorts();
         }
 
         $state['sorts'] = $sorts;
@@ -165,7 +182,7 @@ trait InteractsWithDataTableState
 
         if ($search !== null) {
             $state['search'] = $search;
-        } elseif (! empty($sessionState['search'])) {
+        } elseif (is_string($sessionState['search'] ?? null) && $sessionState['search'] !== '') {
             $state['search'] = $sessionState['search'];
         }
 
@@ -180,7 +197,10 @@ trait InteractsWithDataTableState
         // Keys must exist before the first interaction: Livewire reports a newly added
         // key as an update to its parent, which wire:target on the inputs never matches. A type the browser
         // could have sent instead is dropped here, before the session keeps it.
-        $state['search'] = is_string($state['search'] ?? null) ? $state['search'] : '';
+        $search = is_string($state['search'] ?? null) ? $state['search'] : '';
+        // Cut where the query would cut it, like the input's maxlength: a longer one (typed into the URL) is kept
+        // neither in the URL nor in the session.
+        $state['search'] = DataTableState::limitSearch($search);
         $state['filters'] = is_array($state['filters'] ?? null) ? $state['filters'] : [];
 
         // A page only means something for the rows it was taken from: a search or filters other than the ones
@@ -201,6 +221,10 @@ trait InteractsWithDataTableState
             $this->syncPerPageFromState($name);
         }
 
+        if ($state['search'] !== $search) {
+            $this->syncSearchFromState($name);
+        }
+
         $this->rememberDataTableFilterDefaults($builder);
         $this->persistDataTableState($builder);
 
@@ -214,10 +238,10 @@ trait InteractsWithDataTableState
     {
         $names = [];
 
-        foreach ($builder->allFilters() as $filter) {
+        foreach ($builder->getAllFilters() as $filter) {
             // Emptied ('') is only a change against a default.
-            if ($filter->differsFromDefault(DataTableState::fromArray(['filters' => [$filter->name() => '']]))) {
-                $names[] = $filter->name();
+            if ($filter->differsFromDefault(DataTableState::fromArray(['filters' => [$filter->getName() => '']]))) {
+                $names[] = $filter->getName();
             }
         }
 
@@ -247,14 +271,7 @@ trait InteractsWithDataTableState
      */
     protected function resolvedDataTableStateNames(): array
     {
-        if (array_key_exists('sorts', $this->dataTableStates)) {
-            return [null];
-        }
-
-        return array_keys(array_filter(
-            $this->dataTableStates,
-            static fn (mixed $state): bool => is_array($state) && array_key_exists('sorts', $state),
-        ));
+        return array_map(static fn (string $name): ?string => $name === '' ? null : $name, $this->dataTableResolvedNames);
     }
 
     /**
@@ -281,6 +298,10 @@ trait InteractsWithDataTableState
         return ($this->dataTableQueryStringPrefix() ?? '').$key;
     }
 
+    /**
+     * Part of the API: a component overrides it to put its tables' URL keys under a prefix of its own ("orders_"),
+     * so it can share a page with another component that has tables. Null (the default) keeps the plain keys.
+     */
     protected function dataTableQueryStringPrefix(): ?string
     {
         return null;

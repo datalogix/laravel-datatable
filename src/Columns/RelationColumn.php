@@ -9,9 +9,13 @@ use LogicException;
 
 class RelationColumn extends Column
 {
-    protected ?int $max = null;
+    protected ?int $limit = null;
 
     protected ?string $attribute = null;
+
+    protected bool $avatars = false;
+
+    protected ?string $color = null;
 
     protected function defaultView(): ?string
     {
@@ -22,10 +26,10 @@ class RelationColumn extends Column
      * Caps how many items are shown before the rest collapse into a "+N" chip. Null (the
      * default) shows every item.
      */
-    public function max(?int $max): static
+    public function limit(?int $limit): static
     {
         // take(0) or take(-1) would list nothing, or every record but the last, and count them all as more.
-        $this->max = $max === null ? null : max(1, $max);
+        $this->limit = $limit === null ? null : max(1, $limit);
 
         return $this;
     }
@@ -36,16 +40,16 @@ class RelationColumn extends Column
      */
     public function attribute(?string $attribute): static
     {
-        $previous = $this->queryColumn();
+        $previous = $this->getQueryColumn();
         $this->attribute = $attribute;
         $this->moveQueriesFrom($previous);
 
         return $this;
     }
 
-    public function queryColumn(): string
+    public function getQueryColumn(): string
     {
-        return $this->attribute === null ? $this->name() : $this->name().'.'.$this->attribute;
+        return $this->attribute === null ? $this->getName() : $this->getName().'.'.$this->attribute;
     }
 
     /**
@@ -69,31 +73,67 @@ class RelationColumn extends Column
             $item = data_get($item, $this->attribute);
         } elseif ($item instanceof Model) {
             // A model cast to string is its whole JSON: never what anyone wants to see in a cell.
-            throw new LogicException("The [{$this->name()}] RelationColumn lists models: pick what to show of each with ->attribute(), like ->attribute('name').");
+            throw new LogicException("The [{$this->getName()}] RelationColumn lists models: pick what to show of each with ->attribute(), like ->attribute('name').");
         }
 
         // As it exports: an enum as its value, a date as Y-m-d H:i:s.
         return (string) $this->plainExportValue($item);
     }
 
-    public function items(mixed $value): Collection
+    public function getItems(mixed $value): Collection
     {
         return Collection::wrap($value)->map(fn (mixed $item): string|Htmlable => $this->displayValue($item));
     }
 
-    public function visibleItems(mixed $value): Collection
+    public function getVisibleItems(mixed $value): Collection
     {
-        $items = $this->items($value);
+        $items = $this->getItems($value);
 
-        return $this->max === null ? $items : $items->take($this->max);
+        return $this->limit === null ? $items : $items->take($this->limit);
     }
 
-    public function remainingCount(mixed $value): int
+    /**
+     * The items as overlapping avatars with their initials (the people of a team...), limit() of them and a
+     * "+N" for the rest, instead of badges.
+     */
+    public function avatars(bool $avatars = true): static
     {
-        if ($this->max === null) {
+        $this->avatars = $avatars;
+
+        return $this;
+    }
+
+    public function hasAvatars(): bool
+    {
+        return $this->avatars;
+    }
+
+    public function getLimit(): ?int
+    {
+        return $this->limit;
+    }
+
+    /**
+     * The badges' color name ('blue'...); null is tallkit's neutral gray.
+     */
+    public function color(?string $color): static
+    {
+        $this->color = $color;
+
+        return $this;
+    }
+
+    public function getColor(): ?string
+    {
+        return $this->color;
+    }
+
+    public function getRemainingCount(mixed $value): int
+    {
+        if ($this->limit === null) {
             return 0;
         }
 
-        return max(0, $this->items($value)->count() - $this->max);
+        return max(0, $this->getItems($value)->count() - $this->limit);
     }
 }

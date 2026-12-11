@@ -11,107 +11,112 @@ use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyExceptio
 use Livewire\Livewire;
 use LogicException;
 
-class DataTableRowExpansionTest extends TestCase
-{
-    use RendersTallKitStubs;
+uses(TestCase::class, RendersTallKitStubs::class);
 
-    protected function setUp(): void
-    {
-        parent::setUp();
+beforeEach(function () {
+    PostsTableWithExpandableRows::$built = 0;
+});
 
-        PostsTableWithExpandableRows::$built = 0;
+test('no expansion is built until a row is opened', function () {
+    $this->createPosts(10);
+
+    Livewire::test(PostsTableWithExpandableRows::class)
+        ->assertDontSee('Details of');
+
+    expect(PostsTableWithExpandableRows::$built)->toBe(0);
+});
+
+test('opening a row builds only its expansion and keeps it open across requests', function () {
+    $post = Post::create(['title' => 'First']);
+    Post::create(['title' => 'Second']);
+
+    $test = Livewire::test(PostsTableWithExpandableRows::class)
+        ->call('toggleDataTableRow', 'posts', $post->id)
+        ->assertSee('Details of First')
+        ->assertDontSee('Details of Second')
+        ->assertSeeHtml('data-expanded="open"');
+
+    expect(PostsTableWithExpandableRows::$built)->toBe(1);
+
+    // Any other request (here, a page change) renders it open again instead of closing it.
+    $test->call('pageDataTableTo', 'posts', 1)->assertSee('Details of First');
+});
+
+test('toggling an open row closes it', function () {
+    $post = Post::create(['title' => 'First']);
+
+    Livewire::test(PostsTableWithExpandableRows::class)
+        ->call('toggleDataTableRow', 'posts', $post->id)
+        ->call('toggleDataTableRow', 'posts', (string) $post->id)
+        ->assertSet('dataTableExpandedRows', ['posts' => []])
+        ->assertDontSee('Details of First');
+});
+
+test('closing one open row keeps the others open', function () {
+    $first = Post::create(['title' => 'First']);
+    $second = Post::create(['title' => 'Second']);
+
+    Livewire::test(PostsTableWithExpandableRows::class)
+        ->call('toggleDataTableRow', 'posts', $first->id)
+        ->call('toggleDataTableRow', 'posts', $second->id)
+        ->call('toggleDataTableRow', 'posts', $first->id)
+        ->assertSet('dataTableExpandedRows', ['posts' => [(string) $second->id]])
+        ->assertSee('Details of Second')
+        ->assertDontSee('Details of First');
+});
+
+test('a row open in one table is not open in another', function () {
+    $post = Post::create(['title' => 'First']);
+
+    $test = Livewire::test(PostsTableWithExpandableRows::class)->call('toggleDataTableRow', 'posts', $post->id);
+
+    expect($test->instance()->isDataTableRowExpanded('posts', $post->id))->toBeTrue();
+    expect($test->instance()->isDataTableRowExpanded('comments', $post->id))->toBeFalse();
+});
+
+test('each row has the toggle call on its expand button', function () {
+    $post = Post::create(['title' => 'First']);
+
+    $html = html_entity_decode(Livewire::test(PostsTableWithExpandableRows::class)->html(), ENT_QUOTES);
+
+    $this->assertStringContainsString("button:x-on:click=\"\$wire.toggleDataTableRow('posts', {$post->id})\"", $html);
+});
+
+test('the list of open rows is bounded', function () {
+    $test = Livewire::test(PostsTableWithExpandableRows::class);
+
+    foreach (range(1, 101) as $key) {
+        $test->instance()->toggleDataTableRow('posts', $key);
     }
 
-    public function test_no_expansion_is_built_until_a_row_is_opened(): void
-    {
-        foreach (range(1, 10) as $i) {
-            Post::create(['title' => "Post {$i}"]);
-        }
+    $open = $test->instance()->dataTableExpandedRows['posts'];
 
-        Livewire::test(PostsTableWithExpandableRows::class)
-            ->assertDontSee('Details of');
+    expect($open)->toHaveCount(100);
+    expect($open[0])->toBe('2');
+    expect($open[99])->toBe('101');
+});
 
-        $this->assertSame(0, PostsTableWithExpandableRows::$built);
-    }
+test('a table without expandable rows refuses the toggle', function () {
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('Data table [posts] has no expandable rows.');
 
-    public function test_opening_a_row_builds_only_its_expansion_and_keeps_it_open_across_requests(): void
-    {
-        $post = Post::create(['title' => 'First']);
-        Post::create(['title' => 'Second']);
+    Livewire::test(PostsTable::class)->call('toggleDataTableRow', 'posts', 1);
+});
 
-        $test = Livewire::test(PostsTableWithExpandableRows::class)
-            ->call('toggleDataTableRow', 'posts', $post->id)
-            ->assertSee('Details of First')
-            ->assertDontSee('Details of Second')
-            ->assertSeeHtml('data-expanded="open"');
+test('the client cannot set the open rows directly', function () {
+    $this->expectException(CannotUpdateLockedPropertyException::class);
 
-        $this->assertSame(1, PostsTableWithExpandableRows::$built);
+    Livewire::test(PostsTableWithExpandableRows::class)->set('dataTableExpandedRows', ['posts' => ['1']]);
+});
 
-        // Any other request (here, a page change) renders it open again instead of closing it.
-        $test->call('pageDataTableTo', 'posts', 1)->assertSee('Details of First');
-    }
+test('a closed row shows a loading indicator while its expansion is built', function () {
+    $post = Post::create(['title' => 'First']);
 
-    public function test_toggling_an_open_row_closes_it(): void
-    {
-        $post = Post::create(['title' => 'First']);
+    $html = html_entity_decode(Livewire::test(PostsTableWithExpandableRows::class)->html(), ENT_QUOTES);
 
-        Livewire::test(PostsTableWithExpandableRows::class)
-            ->call('toggleDataTableRow', 'posts', $post->id)
-            ->call('toggleDataTableRow', 'posts', (string) $post->id)
-            ->assertSet('dataTableExpandedRows', ['posts' => []])
-            ->assertDontSee('Details of First');
-    }
+    $this->assertStringContainsString("wire:target=\"toggleDataTableRow('posts', {$post->id})\"", $html);
 
-    public function test_each_row_has_the_toggle_call_on_its_open_and_close_buttons(): void
-    {
-        $post = Post::create(['title' => 'First']);
+    $html = html_entity_decode(Livewire::test(PostsTableWithExpandableRows::class)->call('toggleDataTableRow', 'posts', $post->id)->html(), ENT_QUOTES);
 
-        $html = html_entity_decode(Livewire::test(PostsTableWithExpandableRows::class)->html(), ENT_QUOTES);
-
-        $this->assertStringContainsString("open:x-on:click=\"\$wire.toggleDataTableRow('posts', {$post->id})\"", $html);
-        $this->assertStringContainsString("close:x-on:click=\"\$wire.toggleDataTableRow('posts', {$post->id})\"", $html);
-    }
-
-    public function test_the_list_of_open_rows_is_bounded(): void
-    {
-        $test = Livewire::test(PostsTableWithExpandableRows::class);
-
-        foreach (range(1, 101) as $key) {
-            $test->instance()->toggleDataTableRow('posts', $key);
-        }
-
-        $open = $test->instance()->dataTableExpandedRows['posts'];
-
-        $this->assertCount(100, $open);
-        $this->assertSame('2', $open[0]);
-        $this->assertSame('101', $open[99]);
-    }
-
-    public function test_a_table_without_expandable_rows_refuses_the_toggle(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Data table [posts] has no expandable rows.');
-
-        Livewire::test(PostsTable::class)->call('toggleDataTableRow', 'posts', 1);
-    }
-
-    public function test_the_client_cannot_set_the_open_rows_directly(): void
-    {
-        $this->expectException(CannotUpdateLockedPropertyException::class);
-
-        Livewire::test(PostsTableWithExpandableRows::class)->set('dataTableExpandedRows', ['posts' => ['1']]);
-    }
-
-    public function test_a_closed_row_shows_a_loading_indicator_while_its_expansion_is_built(): void
-    {
-        $post = Post::create(['title' => 'First']);
-
-        $html = html_entity_decode(Livewire::test(PostsTableWithExpandableRows::class)->html(), ENT_QUOTES);
-
-        $this->assertStringContainsString("wire:target=\"toggleDataTableRow('posts', {$post->id})\"", $html);
-
-        $html = html_entity_decode(Livewire::test(PostsTableWithExpandableRows::class)->call('toggleDataTableRow', 'posts', $post->id)->html(), ENT_QUOTES);
-
-        $this->assertStringNotContainsString("wire:target=\"toggleDataTableRow('posts', {$post->id})\"", $html);
-    }
-}
+    $this->assertStringNotContainsString("wire:target=\"toggleDataTableRow('posts', {$post->id})\"", $html);
+});

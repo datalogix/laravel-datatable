@@ -15,10 +15,13 @@ use Datalogix\DataTable\Support\AuthContext;
 use Datalogix\DataTable\Support\CsvDialect;
 use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Support\MountStateSnapshot;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Renderless;
 use LogicException;
 use Throwable;
 
@@ -76,7 +79,7 @@ trait InteractsWithDataTableExport
         $builder = $this->resolveDataTableBuilder($key);
         $config = $this->requireExportConfiguration($builder);
 
-        if (! $config->authorized($builder)) {
+        if (! $config->isAuthorized($builder)) {
             abort(403);
         }
 
@@ -85,7 +88,7 @@ trait InteractsWithDataTableExport
         $exportable = $this->exportableDataTableColumnNames($builder, $config);
 
         // Only names of exportable columns count, whatever the client sent.
-        $visible = $layout === null ? $exportable : array_values(array_intersect(array_filter($layout, 'is_string'), $exportable));
+        $visible = $layout === null ? $exportable : array_values(array_intersect(array_filter($layout, is_string(...)), $exportable));
 
         $this->dataTableExportColumnOrder = array_values(array_unique([...$visible, ...$exportable]));
         $this->dataTableExportColumns = $visible;
@@ -117,18 +120,18 @@ trait InteractsWithDataTableExport
      */
     public function dataTableExportColumnsInOrder(DataTableBuilder $builder): array
     {
-        $config = $builder->exportConfiguration();
-        $exportable = $config === null ? [] : array_flip($this->exportableDataTableColumnNames($builder, $config));
+        $config = $builder->getExportConfiguration();
+        $exportable = $config instanceof ExportConfiguration ? array_flip($this->exportableDataTableColumnNames($builder, $config)) : [];
         $columns = [];
 
-        foreach ($builder->columns() as $column) {
-            if (isset($exportable[$column->name()])) {
-                $columns[$column->name()] = $column;
+        foreach ($builder->getColumns() as $column) {
+            if (isset($exportable[$column->getName()])) {
+                $columns[$column->getName()] = $column;
             }
         }
 
         // A client-set property: anything but a column name is ignored.
-        $ordered = array_intersect_key(array_flip(array_filter($this->dataTableExportColumnOrder, 'is_string')), $columns);
+        $ordered = array_intersect_key(array_flip(array_filter($this->dataTableExportColumnOrder, is_string(...))), $columns);
 
         return array_values(array_replace($ordered, $columns));
     }
@@ -171,7 +174,7 @@ trait InteractsWithDataTableExport
     {
         $formats = $this->availableDataTableExportFormats();
 
-        return array_combine($formats, array_map('strtoupper', $formats));
+        return array_combine($formats, array_map(strtoupper(...), $formats));
     }
 
     /**
@@ -200,7 +203,7 @@ trait InteractsWithDataTableExport
         $builder = $this->resolveDataTableBuilder($key);
         $config = $this->requireExportConfiguration($builder);
 
-        if (! $config->authorized($builder)) {
+        if (! $config->isAuthorized($builder)) {
             abort(403);
         }
 
@@ -208,7 +211,7 @@ trait InteractsWithDataTableExport
 
         ExportWriterFactory::assertSupported($format);
 
-        if ($columns !== null && array_intersect(array_filter($columns, 'is_string'), $this->exportableDataTableColumnNames($builder, $config)) === []) {
+        if ($columns !== null && array_intersect(array_filter($columns, is_string(...)), $this->exportableDataTableColumnNames($builder, $config)) === []) {
             throw ValidationException::withMessages(['dataTableExportColumns' => __('Choose at least one column to export.')]);
         }
 
@@ -218,7 +221,7 @@ trait InteractsWithDataTableExport
         // The selection too comes out sorted the way the table shows it.
         $state = $this->resolveDataTableState($builder);
 
-        if ($recordKeys === null && $config->asyncThreshold() !== null && $builder->apply($state)->count() >= $config->asyncThreshold()) {
+        if ($recordKeys === null && $config->getAsyncThreshold() !== null && $this->dataTableExportThresholdQuery($builder->apply($state), $config->getAsyncThreshold())->exists()) {
             $this->dispatchDataTableExportJob($builder, $config, $builder->key, $format, $state, $columns, $delimiter);
 
             return;
@@ -257,7 +260,26 @@ trait InteractsWithDataTableExport
      */
     public function refreshDataTableExportStatus(?string $key = null): void
     {
-        $this->refreshDataTableJobStatus('export', $key, ['The export is no longer being tracked. Start it again if you still need it.', []]);
+        $this->refreshDataTableJobStatus('export', $key, $this->dataTableExportGoneMessage());
+    }
+
+    /**
+     * Where $key's background export is at, for its modal to show without rendering the table (see pollDataTableJob()).
+     *
+     * @return array{status: string|null, message: string}
+     */
+    #[Renderless]
+    public function pollDataTableExportStatus(string $key): array
+    {
+        return $this->pollDataTableJob('export', $key, $this->dataTableExportGoneMessage());
+    }
+
+    /**
+     * @return array{0: string, 1: array<string, mixed>}
+     */
+    protected function dataTableExportGoneMessage(): array
+    {
+        return ['The export is no longer being tracked. Start it again if you still need it.', []];
     }
 
     /**
@@ -335,20 +357,36 @@ trait InteractsWithDataTableExport
     protected function exportableDataTableColumnNames(DataTableBuilder $builder, ExportConfiguration $config): array
     {
         return array_values(array_filter(
-            array_map(static fn (Column $column): string => $column->name(), $builder->columns()),
-            static fn (string $name): bool => $config->isColumnExportable($name),
+            array_map(static fn (Column $column): string => $column->getName(), $builder->getColumns()),
+            $config->isColumnExportable(...),
         ));
     }
 
     protected function requireExportConfiguration(DataTableBuilder $builder): ExportConfiguration
     {
-        $config = $builder->exportConfiguration();
+        $config = $builder->getExportConfiguration();
 
-        if (! $config) {
+        if (! $config instanceof ExportConfiguration) {
             throw new LogicException("Data table [{$builder->key}] is not exportable.");
         }
 
         return $config;
+    }
+
+    /**
+     * The query of the $threshold-th row the table lists: whether it exists, rather than a count of every row, is
+     * what sends an export to the queue. No full scan, and no ORDER BY, which Postgres refuses next to count(*). A
+     * distinct query is read as a subquery: SQL Server's exists() would make it "select distinct 1", one row.
+     */
+    protected function dataTableExportThresholdQuery(EloquentBuilder $query, int $threshold): QueryBuilder
+    {
+        $rows = $query->reorder()->toBase();
+
+        if ($rows->distinct) {
+            $rows = $rows->newQuery()->fromSub($rows, 'datatable_rows');
+        }
+
+        return $rows->offset($threshold - 1)->limit(1);
     }
 
     protected function dispatchDataTableExportJob(DataTableBuilder $builder, ExportConfiguration $config, string $key, string $format, DataTableState $state, ?array $columns, ?string $delimiter = null): void
@@ -360,7 +398,7 @@ trait InteractsWithDataTableExport
         ExportDataTableJob::dispatch(
             componentName: $this->getName(),
             dataTableKey: $key,
-            mountState: MountStateSnapshot::capture($this, $config->mountStateProperties()),
+            mountState: MountStateSnapshot::capture($this, $config->getMountStateProperties()),
             format: $format,
             state: $state->toArray(),
             columns: $columns,

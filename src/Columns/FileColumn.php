@@ -4,28 +4,15 @@ namespace Datalogix\DataTable\Columns;
 
 use Datalogix\DataTable\Concerns\InteractsWithDisk;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Number;
 use Illuminate\Support\Str;
+use TALLKit\TALLKit;
 use Throwable;
 
 class FileColumn extends Column
 {
     use InteractsWithDisk;
 
-    protected const ICONS_BY_EXTENSION = [
-        'image' => ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp'],
-        'video' => ['mp4', 'mov', 'avi', 'mkv', 'webm'],
-        'audio' => ['mp3', 'wav', 'ogg', 'flac'],
-        'pdf' => ['pdf'],
-        'doc' => ['doc', 'docx', 'odt'],
-        'xls' => ['xls', 'xlsx', 'ods'],
-        'ppt' => ['ppt', 'pptx', 'odp'],
-        'archive' => ['zip', 'rar', '7z', 'tar', 'gz'],
-        'csv' => ['csv'],
-        'text' => ['txt', 'md'],
-    ];
-
-    protected bool $showSize = false;
+    protected bool $withSize = false;
 
     protected function defaultView(): ?string
     {
@@ -36,16 +23,16 @@ class FileColumn extends Column
      * Shows each file's size next to its name. Off by default: it asks the disk for every row on every render,
      * one request per file on S3.
      */
-    public function showSize(bool $showSize = true): static
+    public function withSize(bool $withSize = true): static
     {
-        $this->showSize = $showSize;
+        $this->withSize = $withSize;
 
         return $this;
     }
 
-    public function isSizeShown(): bool
+    public function hasSize(): bool
     {
-        return $this->showSize;
+        return $this->withSize;
     }
 
     /**
@@ -53,7 +40,7 @@ class FileColumn extends Column
      *
      * @return array<int, string>
      */
-    public function files(mixed $value): array
+    public function getFiles(mixed $value): array
     {
         return $this->paths($value);
     }
@@ -61,12 +48,12 @@ class FileColumn extends Column
     /**
      * The link to one file. $row is the row it is on, for a subclass whose link depends on it.
      */
-    public function resolveUrl(mixed $value, mixed $row = null): ?string
+    public function getUrl(mixed $value, mixed $row = null): ?string
     {
         return $this->diskUrl($value, ['http://', 'https://', '//']);
     }
 
-    public function filename(mixed $value): ?string
+    public function getFilename(mixed $value): ?string
     {
         if (! is_string($value) || blank($value)) {
             return null;
@@ -82,29 +69,21 @@ class FileColumn extends Column
     /**
      * The file's size, readable ("2 KB"), or null when it isn't a stored file (a URL, nothing, a missing file).
      */
-    public function fileSize(mixed $value): ?string
+    public function getFileSize(mixed $value): ?string
     {
         if (! is_string($value) || blank($value) || Str::startsWith(strtolower($value), ['http://', 'https://', '//', 'data:'])) {
             return null;
         }
 
         try {
-            return Number::fileSize(Storage::disk($this->disk)->size($value));
+            return app(TALLKit::class)->formatFileSize(Storage::disk($this->disk)->size($value));
         } catch (Throwable) {
             return null;
         }
     }
 
-    public function resolveIcon(mixed $value): string
+    public function getIcon(mixed $value): string
     {
-        $extension = Str::lower(pathinfo($this->filename($value) ?? '', PATHINFO_EXTENSION));
-
-        foreach (static::ICONS_BY_EXTENSION as $type => $extensions) {
-            if (in_array($extension, $extensions, true)) {
-                return "ph:file-{$type}";
-            }
-        }
-
-        return 'ph:file';
+        return app(TALLKit::class)->fileIcon($this->getFilename($value));
     }
 }

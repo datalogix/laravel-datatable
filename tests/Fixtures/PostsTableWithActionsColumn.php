@@ -23,8 +23,8 @@ class PostsTableWithActionsColumn extends Component
             ->for(Post::class)
             ->column(TextColumn::make('title')->filterable())
             ->column(TextColumn::make('slug'))
-            ->action(Action::show()->call('show'))
-            ->columnResizable();
+            ->action(Action::show()->url(fn (Post $post) => "/posts/{$post->id}"))
+            ->resizableColumns();
     }
 
     public function render()

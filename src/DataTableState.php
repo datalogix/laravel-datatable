@@ -45,7 +45,7 @@ class DataTableState
     /**
      * The search runs as a LIKE against every searchable column, so an unbounded one is an unbounded query.
      */
-    protected static function limitSearch(string $search): string
+    public static function limitSearch(string $search): string
     {
         $maxLength = config('datatable.max_search_length', 255);
 

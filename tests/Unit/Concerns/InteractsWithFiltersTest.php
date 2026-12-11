@@ -11,169 +11,161 @@ use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 use LogicException;
 
-class InteractsWithFiltersTest extends TestCase
-{
-    public function test_has_filters_and_has_filterable_columns_are_false_by_default(): void
-    {
-        $builder = DataTableBuilder::make(key: 'filters-none')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'));
+uses(TestCase::class);
 
-        $this->assertFalse($builder->hasFilters());
-        $this->assertFalse($builder->hasFilterableColumns());
-    }
+test('has filters and has filterable columns are false by default', function () {
+    $builder = DataTableBuilder::make(key: 'filters-none')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'));
 
-    public function test_has_filters_is_true_when_a_standalone_filter_is_registered(): void
-    {
-        $builder = DataTableBuilder::make(key: 'filters-standalone')
-            ->for(Post::class)
-            ->filter(InputFilter::make(name: 'title'));
+    expect($builder->hasFilters())->toBeFalse();
+    expect($builder->hasFilterableColumns())->toBeFalse();
+});
 
-        $this->assertTrue($builder->hasFilters());
-        $this->assertFalse($builder->hasFilterableColumns());
-    }
+test('has filters is true when a standalone filter is registered', function () {
+    $builder = DataTableBuilder::make(key: 'filters-standalone')
+        ->for(Post::class)
+        ->filter(InputFilter::make(name: 'title'));
 
-    public function test_has_filterable_columns_is_true_when_a_column_is_filterable(): void
-    {
-        $builder = DataTableBuilder::make(key: 'filters-column')
-            ->for(Post::class)
-            ->column(TextColumn::make('title')->filterable());
+    expect($builder->hasFilters())->toBeTrue();
+    expect($builder->hasFilterableColumns())->toBeFalse();
+});
 
-        $this->assertTrue($builder->hasFilterableColumns());
-        $this->assertFalse($builder->hasFilters());
-    }
+test('has filterable columns is true when a column is filterable', function () {
+    $builder = DataTableBuilder::make(key: 'filters-column')
+        ->for(Post::class)
+        ->column(TextColumn::make('title')->filterable());
 
-    public function test_apply_filters_applies_a_standalone_filter(): void
-    {
-        Post::create(['title' => 'Hello']);
-        Post::create(['title' => 'World']);
+    expect($builder->hasFilterableColumns())->toBeTrue();
+    expect($builder->hasFilters())->toBeFalse();
+});
 
-        $builder = DataTableBuilder::make(key: 'filters-apply-standalone')
-            ->for(Post::class)
-            ->filter(InputFilter::make(name: 'title'));
+test('apply filters applies a standalone filter', function () {
+    Post::create(['title' => 'Hello']);
+    Post::create(['title' => 'World']);
 
-        $rows = $builder->apply(DataTableState::fromArray(['filters' => ['title' => 'Hello']]))->get();
+    $builder = DataTableBuilder::make(key: 'filters-apply-standalone')
+        ->for(Post::class)
+        ->filter(InputFilter::make(name: 'title'));
 
-        $this->assertCount(1, $rows);
-        $this->assertSame('Hello', $rows->first()->title);
-    }
+    $rows = $builder->apply(DataTableState::fromArray(['filters' => ['title' => 'Hello']]))->get();
 
-    public function test_apply_filters_applies_a_filterable_columns_filter(): void
-    {
-        Post::create(['title' => 'Hello']);
-        Post::create(['title' => 'World']);
+    expect($rows)->toHaveCount(1);
+    expect($rows->first()->title)->toBe('Hello');
+});
 
-        $builder = DataTableBuilder::make(key: 'filters-apply-column')
-            ->for(Post::class)
-            ->column(TextColumn::make('title')->filterable());
+test('apply filters applies a filterable columns filter', function () {
+    Post::create(['title' => 'Hello']);
+    Post::create(['title' => 'World']);
 
-        $rows = $builder->apply(DataTableState::fromArray(['filters' => ['title' => 'World']]))->get();
+    $builder = DataTableBuilder::make(key: 'filters-apply-column')
+        ->for(Post::class)
+        ->column(TextColumn::make('title')->filterable());
 
-        $this->assertCount(1, $rows);
-        $this->assertSame('World', $rows->first()->title);
-    }
+    $rows = $builder->apply(DataTableState::fromArray(['filters' => ['title' => 'World']]))->get();
 
-    public function test_apply_filters_ignores_columns_that_are_not_marked_filterable(): void
-    {
-        Post::create(['title' => 'Hello']);
-        Post::create(['title' => 'World']);
+    expect($rows)->toHaveCount(1);
+    expect($rows->first()->title)->toBe('World');
+});
 
-        $builder = DataTableBuilder::make(key: 'filters-apply-non-filterable')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'));
+test('apply filters ignores columns that are not marked filterable', function () {
+    Post::create(['title' => 'Hello']);
+    Post::create(['title' => 'World']);
 
-        $rows = $builder->apply(DataTableState::fromArray(['filters' => ['title' => 'World']]))->get();
+    $builder = DataTableBuilder::make(key: 'filters-apply-non-filterable')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'));
 
-        $this->assertCount(2, $rows);
-    }
+    $rows = $builder->apply(DataTableState::fromArray(['filters' => ['title' => 'World']]))->get();
 
-    public function test_apply_filters_combines_standalone_filters_and_filterable_columns(): void
-    {
-        Post::create(['title' => 'Hello', 'slug' => 'hello']);
-        Post::create(['title' => 'Hello', 'slug' => 'other']);
-        Post::create(['title' => 'World', 'slug' => 'hello']);
+    expect($rows)->toHaveCount(2);
+});
 
-        $builder = DataTableBuilder::make(key: 'filters-apply-combined')
-            ->for(Post::class)
-            ->column(TextColumn::make('title')->filterable())
-            ->filter(InputFilter::make(name: 'slug'));
+test('apply filters combines standalone filters and filterable columns', function () {
+    Post::create(['title' => 'Hello', 'slug' => 'hello']);
+    Post::create(['title' => 'Hello', 'slug' => 'other']);
+    Post::create(['title' => 'World', 'slug' => 'hello']);
 
-        $rows = $builder->apply(DataTableState::fromArray([
-            'filters' => ['title' => 'Hello', 'slug' => 'hello'],
-        ]))->get();
+    $builder = DataTableBuilder::make(key: 'filters-apply-combined')
+        ->for(Post::class)
+        ->column(TextColumn::make('title')->filterable())
+        ->filter(InputFilter::make(name: 'slug'));
 
-        $this->assertCount(1, $rows);
-        $this->assertSame('hello', $rows->first()->slug);
-    }
+    $rows = $builder->apply(DataTableState::fromArray([
+        'filters' => ['title' => 'Hello', 'slug' => 'hello'],
+    ]))->get();
 
-    public function test_column_filter_models_are_keyed_by_column_and_skip_columns_that_are_not_filterable(): void
-    {
-        $builder = DataTableBuilder::make('posts', key: 'filters-models')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug')->filterable());
+    expect($rows)->toHaveCount(1);
+    expect($rows->first()->slug)->toBe('hello');
+});
 
-        $this->assertSame(['slug' => 'dataTableStates.posts.filters.slug'], $builder->columnFilterModels());
-    }
+test('column filter models are keyed by column and skip columns that are not filterable', function () {
+    $builder = DataTableBuilder::make('posts', key: 'filters-models')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug')->filterable());
 
-    public function test_column_filter_models_use_the_name_of_the_columns_filter_not_the_columns(): void
-    {
-        $builder = DataTableBuilder::make('posts', key: 'filters-models-custom')
-            ->for(Post::class)
-            ->column(TextColumn::make('title')->filterable('headline'));
+    expect($builder->columnFilterModels())->toBe(['slug' => 'dataTableStates.posts.filters.slug']);
+});
 
-        $this->assertSame(['title' => 'dataTableStates.posts.filters.headline'], $builder->columnFilterModels());
-    }
+test('column filter models use the name of the columns filter not the columns', function () {
+    $builder = DataTableBuilder::make('posts', key: 'filters-models-custom')
+        ->for(Post::class)
+        ->column(TextColumn::make('title')->filterable('headline'));
 
-    public function test_column_filter_models_use_the_flat_state_for_a_builder_with_an_empty_name(): void
-    {
-        $builder = DataTableBuilder::make('', key: 'filters-models-flat')
-            ->for(Post::class)
-            ->column(TextColumn::make('slug')->filterable());
+    expect($builder->columnFilterModels())->toBe(['title' => 'dataTableStates.posts.filters.headline']);
+});
 
-        $this->assertSame(['slug' => 'dataTableStates.filters.slug'], $builder->columnFilterModels());
-    }
+test('column filter models use the flat state for a builder with an empty name', function () {
+    $builder = DataTableBuilder::make('', key: 'filters-models-flat')
+        ->for(Post::class)
+        ->column(TextColumn::make('slug')->filterable());
 
-    public function test_column_filter_models_are_empty_without_filterable_columns(): void
-    {
-        $builder = DataTableBuilder::make(key: 'filters-models-none')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'));
+    expect($builder->columnFilterModels())->toBe(['slug' => 'dataTableStates.filters.slug']);
+});
 
-        $this->assertSame([], $builder->columnFilterModels());
-    }
+test('column filter models are empty without filterable columns', function () {
+    $builder = DataTableBuilder::make(key: 'filters-models-none')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'));
 
-    public function test_the_filter_row_has_something_to_show_only_while_a_filter_sits_under_a_shown_column(): void
-    {
-        $builder = DataTableBuilder::make(key: 'filters-visible')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug')->filterable()->hide());
+    expect($builder->columnFilterModels())->toBe([]);
+});
 
-        $this->assertFalse($builder->hasVisibleFilters());
+test('the filter row has something to show only while a filter sits under a shown column', function () {
+    $builder = DataTableBuilder::make(key: 'filters-visible')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug')->filterable()->hidden());
 
-        $builder->column(TextColumn::make('is_admin')->filterable());
+    expect($builder->hasVisibleFilters())->toBeFalse();
 
-        $this->assertTrue($builder->hasVisibleFilters());
-    }
+    $builder->column(TextColumn::make('is_admin')->filterable());
 
-    public function test_two_filters_by_the_same_name_are_refused(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('The data table already has a filter named [status]. Give each filter its own name.');
+    expect($builder->hasVisibleFilters())->toBeTrue();
+});
 
-        DataTableBuilder::make(key: 'filters-duplicate')->filter(InputFilter::make('status'))->filter(SelectFilter::make('status'));
-    }
+test('two filters by the same name are refused', function () {
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('The data table already has a filter named [status]. Give each filter its own name.');
 
-    public function test_a_filter_is_refused_when_a_filterable_column_already_has_its_name(): void
-    {
-        $builder = DataTableBuilder::make(key: 'filters-column-clash')
-            ->for(Post::class)
-            ->column(TextColumn::make('title')->filterable());
+    DataTableBuilder::make(key: 'filters-duplicate')->filter(InputFilter::make('status'))->filter(SelectFilter::make('status'));
+});
 
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('The data table already has a filter named [title]. Give each filter its own name.');
+test('a filter is refused when a filterable column already has its name', function () {
+    $builder = DataTableBuilder::make(key: 'filters-column-clash')
+        ->for(Post::class)
+        ->column(TextColumn::make('title')->filterable());
 
-        $builder->filter(InputFilter::make('title'));
-    }
-}
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('The data table already has a filter named [title]. Give each filter its own name.');
+
+    $builder->filter(InputFilter::make('title'));
+});
+
+test('filter adds several filters in order', function () {
+    $builder = DataTableBuilder::make(name: 'posts')->for(Post::class)
+        ->filter(InputFilter::make('title'), SelectFilter::make('slug'));
+
+    expect(array_map(fn ($filter) => $filter->getName(), $builder->getFilters()))->toBe(['title', 'slug']);
+});

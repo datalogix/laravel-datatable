@@ -4,135 +4,152 @@ namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Export\Writers\CsvExportWriter;
 use Datalogix\DataTable\Support\CsvDialect;
+use Datalogix\DataTable\Tests\Support\OverrideFlags;
 use Datalogix\DataTable\Tests\TestCase;
 use League\Csv\Reader;
+use League\Csv\Writer;
+use LogicException;
 
-class CsvExportWriterTest extends TestCase
+uses(TestCase::class);
+
+beforeEach(function () {
+    $this->tempFiles = [];
+});
+
+function csvExportWriterTempFile(): string
 {
-    protected array $tempFiles = [];
+    $path = tempnam(sys_get_temp_dir(), 'csv-export-test-');
+    test()->target->tempFiles[] = $path;
 
-    protected function tempFile(): string
-    {
-        $path = tempnam(sys_get_temp_dir(), 'csv-export-test-');
-        $this->tempFiles[] = $path;
-
-        return $path;
-    }
-
-    protected function tearDown(): void
-    {
-        foreach ($this->tempFiles as $path) {
-            @unlink($path);
-        }
-
-        $this->tempFiles = [];
-
-        parent::tearDown();
-    }
-
-    public function test_writing_before_open_is_a_safe_no_op(): void
-    {
-        $writer = new CsvExportWriter($path = $this->tempFile());
-
-        // No open() call: writeHeader()/writeRow()/close() must not throw.
-        $writer->writeHeader(['Name', 'Age']);
-        $writer->writeRow(['Alice', '30']);
-        $writer->close();
-
-        $this->assertSame(0, filesize($path));
-    }
-
-    public function test_it_writes_a_header_and_rows_that_round_trip_through_a_real_file(): void
-    {
-        $path = $this->tempFile();
-        $writer = new CsvExportWriter($path);
-
-        $writer->open();
-        $writer->writeHeader(['Name', 'Age']);
-        $writer->writeRow(['Alice', '30']);
-        $writer->writeRow(['Bob', '25']);
-        $writer->close();
-
-        $reader = Reader::from($path, 'r');
-        $rows = iterator_to_array($reader, false);
-
-        $this->assertSame(['Name', 'Age'], $rows[0]);
-        $this->assertSame(['Alice', '30'], $rows[1]);
-        $this->assertSame(['Bob', '25'], $rows[2]);
-    }
-
-    public function test_it_writes_to_the_php_output_stream_destination(): void
-    {
-        $writer = new CsvExportWriter('php://output');
-
-        ob_start();
-        $writer->open();
-        $writer->writeHeader(['Name', 'Age']);
-        $writer->writeRow(['Alice', '30']);
-        $writer->close();
-        $content = ob_get_clean();
-
-        $this->assertStringContainsString('Name,Age', $content);
-        $this->assertStringContainsString('Alice,30', $content);
-        $this->assertSame(CsvDialect::BOM."Name,Age\nAlice,30\n", $content);
-    }
-
-    public function test_it_writes_with_the_delimiter_of_the_locale_so_excel_splits_the_columns(): void
-    {
-        app()->setLocale('pt_BR');
-
-        $writer = new CsvExportWriter($path = $this->tempFile());
-        $writer->open();
-        $writer->writeHeader(['Título', 'Preço']);
-        $writer->writeRow(['Olá', '10,50']);
-        $writer->close();
-
-        $this->assertSame(CsvDialect::BOM."Título;Preço\nOlá;10,50\n", file_get_contents($path));
-    }
-
-    public function test_the_bom_can_be_turned_off(): void
-    {
-        config(['datatable.export.csv.bom' => false]);
-
-        $writer = new CsvExportWriter($path = $this->tempFile());
-        $writer->open();
-        $writer->writeHeader(['Name']);
-        $writer->close();
-
-        $this->assertSame("Name\n", file_get_contents($path));
-    }
-
-    public function test_it_guards_formula_like_headings_and_cells_but_not_numbers(): void
-    {
-        $path = $this->tempFile();
-        $writer = new CsvExportWriter($path);
-
-        $writer->open();
-        $writer->writeHeader(['=Name', 'Total']);
-        $writer->writeRow(['=HYPERLINK("http://evil")', -12.5]);
-        $writer->close();
-
-        $rows = iterator_to_array(Reader::from($path, 'r'), false);
-
-        $this->assertSame(["'=Name", 'Total'], $rows[0]);
-        $this->assertSame(["'=HYPERLINK(\"http://evil\")", '-12.5'], $rows[1]);
-    }
-
-    public function test_numbers_are_written_with_a_decimal_comma_where_fields_are_split_by_a_semicolon(): void
-    {
-        $writer = new CsvExportWriter($path = $this->tempFile(), ';');
-        $writer->open();
-        $writer->writeHeader(['Price', 'Stock']);
-        $writer->writeRow([-1234.5, 7]);
-        $writer->close();
-
-        $this->assertSame(CsvDialect::BOM."Price;Stock\n-1234,5;7\n", file_get_contents($path));
-
-        $writer = new CsvExportWriter($path, ',');
-        $writer->open();
-        $writer->writeRow([1234.5]);
-        $writer->close();
-
-        $this->assertSame(CsvDialect::BOM."1234.5\n", file_get_contents($path));
-    }
+    return $path;
 }
+
+afterEach(function () {
+    foreach ($this->tempFiles as $path) {
+        @unlink($path);
+    }
+
+    $this->tempFiles = [];
+
+});
+
+test('writing before open is a safe no op', function () {
+    $writer = new CsvExportWriter($path = csvExportWriterTempFile());
+
+    // No open() call: writeHeader()/writeRow()/close() must not throw.
+    $writer->writeHeader(['Name', 'Age']);
+    $writer->writeRow(['Alice', '30']);
+    $writer->close();
+
+    expect(filesize($path))->toBe(0);
+});
+
+test('it writes a header and rows that round trip through a real file', function () {
+    $path = csvExportWriterTempFile();
+    $writer = new CsvExportWriter($path);
+
+    $writer->open();
+    $writer->writeHeader(['Name', 'Age']);
+    $writer->writeRow(['Alice', '30']);
+    $writer->writeRow(['Bob', '25']);
+    $writer->close();
+
+    $reader = Reader::from($path, 'r');
+    $rows = iterator_to_array($reader, false);
+
+    expect($rows[0])->toBe(['Name', 'Age']);
+    expect($rows[1])->toBe(['Alice', '30']);
+    expect($rows[2])->toBe(['Bob', '25']);
+});
+
+test('it writes to the php output stream destination', function () {
+    $writer = new CsvExportWriter('php://output');
+
+    ob_start();
+    $writer->open();
+    $writer->writeHeader(['Name', 'Age']);
+    $writer->writeRow(['Alice', '30']);
+    $writer->close();
+    $content = ob_get_clean();
+
+    expect($content)->toBe(CsvDialect::BOM."Name,Age\nAlice,30\n");
+});
+
+test('it writes with the delimiter of the locale so excel splits the columns', function () {
+    app()->setLocale('pt_BR');
+
+    $writer = new CsvExportWriter($path = csvExportWriterTempFile());
+    $writer->open();
+    $writer->writeHeader(['Título', 'Preço']);
+    $writer->writeRow(['Olá', '10,50']);
+    $writer->close();
+
+    expect(file_get_contents($path))->toBe(CsvDialect::BOM."Título;Preço\nOlá;10,50\n");
+});
+
+test('the bom can be turned off', function () {
+    config(['datatable.export.csv.bom' => false]);
+
+    $writer = new CsvExportWriter($path = csvExportWriterTempFile());
+    $writer->open();
+    $writer->writeHeader(['Name']);
+    $writer->close();
+
+    expect(file_get_contents($path))->toBe("Name\n");
+});
+
+test('it guards formula like headings and cells but not numbers', function () {
+    $path = csvExportWriterTempFile();
+    $writer = new CsvExportWriter($path);
+
+    $writer->open();
+    $writer->writeHeader(['=Name', 'Total']);
+    $writer->writeRow(['=HYPERLINK("http://evil")', -12.5]);
+    $writer->close();
+
+    $rows = iterator_to_array(Reader::from($path, 'r'), false);
+
+    expect($rows[0])->toBe(["'=Name", 'Total']);
+    expect($rows[1])->toBe(["'=HYPERLINK(\"http://evil\")", '-12.5']);
+});
+
+test('numbers are written with a decimal comma where fields are split by a semicolon', function () {
+    $writer = new CsvExportWriter($path = csvExportWriterTempFile(), ';');
+    $writer->open();
+    $writer->writeHeader(['Price', 'Stock']);
+    $writer->writeRow([-1234.5, 7]);
+    $writer->close();
+
+    expect(file_get_contents($path))->toBe(CsvDialect::BOM."Price;Stock\n-1234,5;7\n");
+});
+
+test('numbers keep their decimal point where fields are split by a comma', function () {
+    $writer = new CsvExportWriter($path = csvExportWriterTempFile(), ',');
+    $writer->open();
+    $writer->writeRow([1234.5]);
+    $writer->close();
+
+    expect(file_get_contents($path))->toBe(CsvDialect::BOM."1234.5\n");
+});
+
+test('text that looks like a number keeps its point where fields are split by a semicolon', function () {
+    $writer = new CsvExportWriter($path = csvExportWriterTempFile(), ';');
+    $writer->open();
+    $writer->writeRow(['1.5', 1.5]);
+    $writer->close();
+
+    expect(file_get_contents($path))->toBe(CsvDialect::BOM."1.5;1,5\n");
+});
+
+test('it fails with how to install league csv when it is missing', function () {
+    OverrideFlags::$unavailableClasses = [Writer::class];
+
+    try {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The [league/csv] package is required to export DataTable data as CSV. Install it with: composer require league/csv');
+
+        new CsvExportWriter(sys_get_temp_dir().'/x.csv');
+    } finally {
+        OverrideFlags::$unavailableClasses = [];
+    }
+});

@@ -10,7 +10,7 @@ class ImportHeader
      */
     public static function withoutTrailingBlanks(array $header): array
     {
-        while ($header !== [] && trim((string) end($header)) === '') {
+        while ($header !== [] && trim(end($header)) === '') {
             array_pop($header);
         }
 

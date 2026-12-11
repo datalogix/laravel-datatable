@@ -1,6 +1,6 @@
 @php
     $loading = $builder->getLoading();
-    $booting = $loading && ($builder->hasColumnToggle() || $builder->hasColumnDraggable() || $builder->hasColumnResizable() || $builder->hasColumnPinnable());
+    $booting = $loading && ($builder->hasToggleableColumns() || $builder->hasDraggableColumns() || $builder->hasResizableColumns() || $builder->hasPinnableColumns());
     $stateModel = $builder->name ? "dataTableStates.{$builder->name}" : 'dataTableStates';
 
     // This table's own properties: a wire:target on a path only matches its own table.
@@ -61,8 +61,13 @@
     <div
         wire:ignore
         x-show="! ready"
-        class="absolute inset-0 z-1000 flex h-full w-full items-start justify-center rounded bg-white pt-32 dark:bg-zinc-900"
+        class="absolute inset-0 z-1000 h-full w-full overflow-hidden rounded bg-white p-6 dark:bg-zinc-900"
     >
-        <tk:loading :variant="$loading" />
+        {{-- Rows in the table's shape rather than a spinner: the page doesn't jump when it shows. --}}
+        <tk:skeleton.group animate="shimmer">
+            @foreach (range(1, 6) as $line)
+                <tk:skeleton.line class="my-4 w-full" />
+            @endforeach
+        </tk:skeleton.group>
     </div>
 @endif

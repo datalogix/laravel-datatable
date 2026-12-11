@@ -2,21 +2,22 @@
     @php
         $importStep = $livewire->dataTableImportStep($builder);
         $importKey = Js::from($builder->key);
-        // The method, then the modal closes: Close and Cancel leave nothing behind to show.
-        $andClose = fn (string $method) => "\$wire.{$method}({$importKey}).then(() => \$dispatch('tallkit:modal-close', { name: "
-            .Js::from($livewire->dataTableModalName('import', $builder)).' }))';
+        // The method, then the modal closes (the table's callAndClose()): Close and Cancel leave nothing behind to show.
+        $andClose = fn (string $method) => 'callAndClose('.Js::from($method).", 'import')";
         $importStatus = $importStep === 'job' ? $livewire->dataTableImportStatus($builder) : null;
         $status = $importStep === 'job' ? $importStatus['status'] ?? 'processing' : null;
         $statusMessage = match ($status) {
             'processing' => __('The import runs in the background.'),
             'finished' => ($importStatus['rolledBack'] ?? false)
-                ? __('Nothing was imported: :errors rows have errors. Fix them and import the file again.', [
-                    'errors' => $importStatus['errorCount'] ?? 0,
-                ])
+                ? trans_choice(
+                    'Nothing was imported: :count row has errors. Fix it and import the file again.|Nothing was imported: :count rows have errors. Fix them and import the file again.',
+                    $importStatus['errorCount'] ?? 0,
+                    ['count' => TALLKit::formatNumber($importStatus['errorCount'] ?? 0)],
+                )
                 : __(':created created, :updated updated, :errors with errors.', [
-                    'created' => $importStatus['created'] ?? 0,
-                    'updated' => $importStatus['updated'] ?? 0,
-                    'errors' => $importStatus['errorCount'] ?? 0,
+                    'created' => TALLKit::formatNumber($importStatus['created'] ?? 0),
+                    'updated' => TALLKit::formatNumber($importStatus['updated'] ?? 0),
+                    'errors' => TALLKit::formatNumber($importStatus['errorCount'] ?? 0),
                 ]),
             'failed' => \Datalogix\DataTable\Support\DataTableStatusStore::failureMessage($importStatus, 'The import failed.'),
             default => '',
@@ -27,7 +28,7 @@
         name="{{ $livewire->dataTableModalName('import', $builder) }}"
         title="Import"
         :subtitle="match ($importStep) {
-            'job' => 'The import runs in the background.',
+            'job' => $status === 'processing' ? 'The import runs in the background.' : null,
             'mapping' => 'Match each file column to a table field.',
             default => 'Send a file to start the import.',
         }"
@@ -39,13 +40,14 @@
 
             @if ($importStep === 'job')
                 @if ($status === 'processing')
-                    <div wire:poll.2s.visible="refreshDataTableImportStatus({{ $importKey }})">
-                        <tk:alert
-                            type="info"
-                            role="none"
-                            aria-live="off"
-                            :message="__(':processed rows processed so far...', ['processed' => $importStatus['processed'] ?? 0])"
-                        />
+                    {{-- Polls only while the job runs, for its progress alone: the table renders again once it stops. --}}
+                    <div
+                        wire:key="datatable-import-poll-{{ $builder->key }}"
+                        x-data="{{ \Datalogix\DataTable\Support\JobPoller::xData('pollDataTableImportStatus', $builder->key, \Datalogix\DataTable\Support\JobPoller::progressMessage('import', $importStatus)) }}"
+                    >
+                        <tk:alert type="info" role="none" aria-live="off">
+                            <span x-text="jobMessage">{{ \Datalogix\DataTable\Support\JobPoller::progressMessage('import', $importStatus) }}</span>
+                        </tk:alert>
 
                         <div class="flex justify-between gap-2">
                             {{-- Stops the job itself, at its next chunk. --}}

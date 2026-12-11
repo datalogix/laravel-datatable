@@ -29,12 +29,6 @@ class ImportConfiguration
 
     protected bool $fastUpsert = false;
 
-    protected ?Closure $primaryKeyResolver = null;
-
-    protected ?Closure $modelResolver = null;
-
-    protected array|Closure $columns;
-
     /** @var array<string, ImportField> */
     protected array $columnFields = [];
 
@@ -46,19 +40,17 @@ class ImportConfiguration
      * @param  array<int, Column>|Closure(): array<int, Column>  $columns  A closure is read each time the fields are, so
      *                                                                     columns added after importable() still become fields.
      */
-    public function __construct(array|Closure $columns = [], ?Closure $primaryKeyResolver = null, ?Closure $modelResolver = null)
+    public function __construct(protected array|Closure $columns = [], protected ?Closure $primaryKeyResolver = null, protected ?Closure $modelResolver = null)
     {
         $this->chunkSize = max(1, (int) config('datatable.import.chunk_size', 200));
-        $this->primaryKeyResolver = $primaryKeyResolver;
-        $this->modelResolver = $modelResolver;
-        $this->columns = $columns;
+        $this->asyncThreshold = $this->asyncThresholdFromConfig('import');
     }
 
     public function field(string $name, ?Closure $callback = null): static
     {
         $field = $this->fields[$name] ?? ImportField::make($name);
 
-        if ($callback) {
+        if ($callback instanceof Closure) {
             $callback($field);
         }
 
@@ -109,7 +101,7 @@ class ImportConfiguration
 
     public function fill(array $row): array
     {
-        return $this->fillUsing ? ($this->fillUsing)($row) : $row;
+        return $this->fillUsing instanceof Closure ? ($this->fillUsing)($row) : $row;
     }
 
     /**
@@ -128,16 +120,16 @@ class ImportConfiguration
         return $this->atomic;
     }
 
-    public function fields(): array
+    public function getFields(): array
     {
         // The primary key is only a field when rows are matched by it: then it says which record a row updates.
-        $primaryKey = $this->upsertsByPrimaryKey() ? null : $this->primaryKey();
+        $primaryKey = $this->isUpsertByPrimaryKey() ? null : $this->getPrimaryKey();
 
         return array_filter(
             $this->allFields(),
-            fn (ImportField $field): bool => $field->name() !== $primaryKey
-                && ($this->only === [] || in_array($field->name(), $this->only, true))
-                && ! in_array($field->name(), $this->except, true),
+            fn (ImportField $field): bool => $field->getName() !== $primaryKey
+                && ($this->only === [] || in_array($field->getName(), $this->only, true))
+                && ! in_array($field->getName(), $this->except, true),
         );
     }
 
@@ -147,29 +139,29 @@ class ImportConfiguration
      *
      * @return array<string, ImportField>
      */
-    public function requiredFields(): array
+    public function getRequiredFields(): array
     {
-        $primaryKey = $this->upsertsByPrimaryKey() ? $this->primaryKey() : null;
+        $primaryKey = $this->isUpsertByPrimaryKey() ? $this->getPrimaryKey() : null;
 
         return array_filter(
-            $this->fields(),
+            $this->getFields(),
             fn (ImportField $field): bool => $field->isRequired()
-                || ($field->name() !== $primaryKey && in_array($field->name(), $this->upsertKeys, true)),
+                || ($field->getName() !== $primaryKey && in_array($field->getName(), $this->upsertKeys, true)),
         );
     }
 
-    public function primaryKey(): ?string
+    public function getPrimaryKey(): ?string
     {
-        return $this->primaryKeyResolver ? ($this->primaryKeyResolver)() : null;
+        return $this->primaryKeyResolver instanceof Closure ? ($this->primaryKeyResolver)() : null;
     }
 
     /**
      * Whether rows are matched to records by the primary key (upsert(uniqueBy: ['id'])): a file exported from
      * the table, edited and imported back updates the records it came from.
      */
-    public function upsertsByPrimaryKey(): bool
+    public function isUpsertByPrimaryKey(): bool
     {
-        $primaryKey = $this->primaryKey();
+        $primaryKey = $this->getPrimaryKey();
 
         return $this->strategy === UpsertStrategy::Upsert && $primaryKey !== null && in_array($primaryKey, $this->upsertKeys, true);
     }
@@ -194,10 +186,10 @@ class ImportConfiguration
     {
         $fields = [];
         $columns = $this->columns instanceof Closure ? ($this->columns)() : $this->columns;
-        $model = $this->modelResolver ? ($this->modelResolver)() : null;
+        $model = $this->modelResolver instanceof Closure ? ($this->modelResolver)() : null;
 
         foreach ($columns as $column) {
-            $name = $column->name();
+            $name = $column->getName();
 
             if (! isset($this->fields[$name]) && (str_contains($name, '.') || ($model !== null && RelationPath::relationPrefix($model, $name) !== null))) {
                 continue;
@@ -216,7 +208,7 @@ class ImportConfiguration
 
         $fields += $this->fields;
 
-        if ($this->upsertsByPrimaryKey() && ! isset($fields[$primaryKey = $this->primaryKey()])) {
+        if ($this->isUpsertByPrimaryKey() && ! isset($fields[$primaryKey = $this->getPrimaryKey()])) {
             $fields[$primaryKey] = $this->columnFields[$primaryKey] ??= ImportField::make($primaryKey);
         }
 
@@ -236,17 +228,17 @@ class ImportConfiguration
         };
     }
 
-    public function strategy(): UpsertStrategy
+    public function getStrategy(): UpsertStrategy
     {
         return $this->strategy;
     }
 
-    public function upsertKeys(): array
+    public function getUpsertKeys(): array
     {
         return $this->upsertKeys;
     }
 
-    public function upsertColumns(): ?array
+    public function getUpsertColumns(): ?array
     {
         return $this->upsertColumns;
     }

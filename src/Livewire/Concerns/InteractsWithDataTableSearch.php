@@ -27,7 +27,7 @@ trait InteractsWithDataTableSearch
 
     protected function syncSearchFromState(?string $name = null): void
     {
-        $value = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'search'), null);
+        $value = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'search'));
 
         if (! is_string($value) || $value === '') {
             if ($name && is_array($this->search)) {

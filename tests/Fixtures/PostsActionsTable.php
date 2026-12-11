@@ -10,6 +10,10 @@ use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Illuminate\Support\Collection;
 use Livewire\Component;
 
+/**
+ * Row actions shown per row (visible()) or never (visible(false)), a bulk action with a fixed confirm and one
+ * without, on a searchable column.
+ */
 class PostsActionsTable extends Component
 {
     use InteractsWithDataTable;
@@ -35,8 +39,8 @@ class PostsActionsTable extends Component
                     ->confirm('Are you sure you want to delete these records?')
             )
             ->bulkAction(
-                BulkAction::make('export')
-                    ->call('exportSelected')
+                BulkAction::make('count')
+                    ->call('countSelected')
             );
     }
 
@@ -59,7 +63,7 @@ class PostsActionsTable extends Component
         return $count;
     }
 
-    public function exportSelected(Collection $records): int
+    public function countSelected(Collection $records): int
     {
         return $records->count();
     }

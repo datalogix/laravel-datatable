@@ -17,6 +17,8 @@ class DateColumn extends Column
 
     protected ?string $timezone = null;
 
+    protected bool $since = false;
+
     /**
      * Whether the value is a date without a time: set by date()/dateTime(), or else worked out per row.
      */
@@ -66,7 +68,7 @@ class DateColumn extends Column
         $this->dateOnly = $dateOnly;
 
         if ($this->filter instanceof DateRangeFilter) {
-            $this->filter->dateOnly($dateOnly);
+            $dateOnly ? $this->filter->date() : $this->filter->dateTime();
         }
 
         return $this;
@@ -88,6 +90,22 @@ class DateColumn extends Column
         return $this;
     }
 
+    /**
+     * Relative time ("5 minutes ago", "in 2 days") through tallkit's tk:time, the exact date in its tooltip.
+     * Exports keep the date itself.
+     */
+    public function since(bool $since = true): static
+    {
+        $this->since = $since;
+
+        return $this;
+    }
+
+    public function isSince(): bool
+    {
+        return $this->since;
+    }
+
     public function getTimezone(): ?string
     {
         return $this->timezone ?? config('datatable.date.timezone');
@@ -98,9 +116,13 @@ class DateColumn extends Column
      */
     protected function defaultFilter(string $name): ?Filter
     {
-        return DateRangeFilter::make(name: $name)
-            ->timezone($this->timezone)
-            ->dateOnly($this->dateOnly);
+        $filter = DateRangeFilter::make(name: $name)->timezone($this->timezone);
+
+        return match ($this->dateOnly) {
+            true => $filter->date(),
+            false => $filter->dateTime(),
+            null => $filter,
+        };
     }
 
     /**
@@ -122,13 +144,13 @@ class DateColumn extends Column
         }
     }
 
-    public function build(mixed $row): string
+    public function build(mixed $row, array $data = []): string
     {
         $this->currentRow = $row;
-        $this->formatted = $this->formatter !== null;
+        $this->formatted = $this->formatter instanceof \Closure;
 
         try {
-            return parent::build($row);
+            return parent::build($row, $data);
         } finally {
             $this->currentRow = null;
             $this->formatted = false;
@@ -156,6 +178,14 @@ class DateColumn extends Column
         }
 
         [$date, $dateOnly] = $date;
+
+        if ($this->since) {
+            return view('datatable::columns.since', [
+                'date' => $date->locale(app()->getLocale()),
+                'format' => $dateOnly ? 'LL' : 'LLL',
+            ])->render();
+        }
+
         $format = $this->format ?? config($dateOnly ? 'datatable.date.format' : 'datatable.date.datetime_format');
 
         $date = $date->locale(app()->getLocale());
@@ -171,11 +201,11 @@ class DateColumn extends Column
     {
         $value = $this->value($row);
 
-        if ($this->exporter === null && static::isZeroDate($value)) {
+        if (! $this->exporter instanceof \Closure && static::isZeroDate($value)) {
             return null;
         }
 
-        if ($this->exporter !== null || blank($value) || ($date = $this->localDate($value, $row)) === null) {
+        if ($this->exporter instanceof \Closure || blank($value) || ($date = $this->localDate($value, $row)) === null) {
             return parent::exportValue($row);
         }
 
@@ -215,7 +245,7 @@ class DateColumn extends Column
 
         // The cast of the column on its own model: "author.born_on" is the author's cast.
         $model = $row;
-        $attribute = $this->name();
+        $attribute = $this->getName();
 
         while ($model instanceof Model && str_contains($attribute, '.')) {
             [$relation, $attribute] = explode('.', $attribute, 2);

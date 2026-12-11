@@ -3,11 +3,10 @@
 namespace Datalogix\DataTable\Tests\Fixtures;
 
 /**
- * InteractsWithSearch::applyScoutSearch() only checks method_exists($model, 'search')
- * before calling $model::search(...)->keys() - it never actually requires the real
- * Laravel\Scout\Searchable trait. Since laravel/scout isn't installed in this project
- * (only "suggested"), this fixture fakes just enough of that shape to exercise the
- * success path without adding a real dependency.
+ * InteractsWithSearch::applyScoutSearch() only checks method_exists($model, 'search') before calling
+ * $model->search(), and only uses the builder's $limit, take() and keys(): it never requires the real
+ * Laravel\Scout\Searchable trait. laravel/scout isn't installed here (only suggested), so this fixture
+ * fakes just that shape.
  */
 class PostWithFakeScout extends Post
 {

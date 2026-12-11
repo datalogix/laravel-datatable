@@ -8,7 +8,7 @@ class IconColumn extends Column
 {
     protected null|array|Closure $icons = null;
 
-    protected null|array|Closure $colors = null;
+    protected null|array|Closure $classes = null;
 
     protected function defaultView(): ?string
     {
@@ -23,24 +23,26 @@ class IconColumn extends Column
     }
 
     /**
-     * Unlike BadgeColumn::colors(), which feeds tallkit's `<tk:badge>` a semantic color token,
-     * this sets a literal CSS class on the icon (e.g. `text-green-500`), since `<tk:icon>` has
-     * no color prop of its own.
+     * The CSS classes of the icon for each value (e.g. `text-green-500`), literal Tailwind classes: `<tk:icon>` has
+     * no color of its own, unlike `<tk:badge>`, which BadgeColumn::colors() gives a color name.
      */
-    public function colors(null|array|Closure $colors): static
+    public function classes(null|array|Closure $classes): static
     {
-        $this->colors = $colors;
+        $this->classes = $classes;
 
         return $this;
     }
 
-    public function icon(mixed $value, mixed $row): ?string
+    public function getIcon(mixed $value, mixed $row): ?string
     {
         return $this->resolveForValue($this->icons, 'icon', $value, $row);
     }
 
-    public function color(mixed $value, mixed $row): ?string
+    /**
+     * Falls back to an enum's own iconClass() method (not color(), which a BadgeColumn reads as a color name).
+     */
+    public function getIconClass(mixed $value, mixed $row): ?string
     {
-        return $this->resolveForValue($this->colors, 'color', $value, $row);
+        return $this->resolveForValue($this->classes, 'iconClass', $value, $row);
     }
 }

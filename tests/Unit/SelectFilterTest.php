@@ -7,193 +7,229 @@ use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Filters\BooleanFilter;
 use Datalogix\DataTable\Filters\SelectFilter;
 use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
-use PHPUnit\Framework\Attributes\DataProvider;
+use Illuminate\Support\Facades\DB;
+use LogicException;
 
-/**
- * How SelectFilter (and BooleanFilter, built on it) reads its options and lets only their values through.
- * Several values applied as a whereIn are covered end-to-end by tests/Feature/FilterMultiSelectTest.php.
- */
-class SelectFilterTest extends TestCase
-{
-    public function test_options_defaults_to_an_empty_array(): void
-    {
-        $filter = SelectFilter::make('status');
+uses(TestCase::class, RendersTallKitStubs::class);
 
-        $this->assertSame([], $filter->getOptions());
-    }
+test('options defaults to an empty array', function () {
+    $filter = SelectFilter::make('status');
 
-    public function test_options_sets_and_getoptions_returns_the_configured_options(): void
-    {
-        $filter = SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed']);
+    expect($filter->getOptions())->toBe([]);
+});
 
-        $this->assertSame(['open' => 'Open', 'closed' => 'Closed'], $filter->getOptions());
-    }
+test('options sets and getoptions returns the configured options', function () {
+    $filter = SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed']);
 
-    public function test_options_can_be_reassigned(): void
-    {
-        $filter = SelectFilter::make('status')->options(['a' => 'A']);
-        $filter->options(['b' => 'B']);
+    expect($filter->getOptions())->toBe(['open' => 'Open', 'closed' => 'Closed']);
+});
 
-        $this->assertSame(['b' => 'B'], $filter->getOptions());
-    }
+test('options can be reassigned', function () {
+    $filter = SelectFilter::make('status')->options(['a' => 'A']);
+    $filter->options(['b' => 'B']);
 
-    public function test_options_take_enum_cases_or_the_enum_class_by_their_values(): void
-    {
-        $expected = ['draft' => 'Draft', 'published' => 'Published'];
+    expect($filter->getOptions())->toBe(['b' => 'B']);
+});
 
-        $this->assertSame($expected, SelectFilter::make('status')->options(SelectFilterStatus::cases())->getOptions());
-        $this->assertSame($expected, SelectFilter::make('status')->options(SelectFilterStatus::class)->getOptions());
-    }
+test('options take enum cases or the enum class by their values', function () {
+    $expected = ['draft' => 'Draft', 'published' => 'Published'];
 
-    public function test_options_take_records_and_collections_like_the_select_does(): void
-    {
-        $records = [['id' => 1, 'name' => 'Ada'], ['id' => 2, 'name' => 'Linus']];
+    expect(SelectFilter::make('status')->options(SelectFilterStatus::cases())->getOptions())->toBe($expected);
+    expect(SelectFilter::make('status')->options(SelectFilterStatus::class)->getOptions())->toBe($expected);
+});
 
-        $this->assertSame([1 => 'Ada', 2 => 'Linus'], SelectFilter::make('author_id')->options($records)->getOptions());
-        $this->assertSame([1 => 'Ada', 2 => 'Linus'], SelectFilter::make('author_id')->options(collect([1 => 'Ada', 2 => 'Linus']))->getOptions());
-    }
+test('options take records and collections like the select does', function () {
+    $records = [['id' => 1, 'name' => 'Ada'], ['id' => 2, 'name' => 'Linus']];
 
-    public function test_options_take_a_model_class_or_a_query_like_the_select_does(): void
-    {
-        $ada = Post::create(['title' => 'Ada']);
-        $linus = Post::create(['title' => 'Linus']);
+    expect(SelectFilter::make('author_id')->options($records)->getOptions())->toBe([1 => 'Ada', 2 => 'Linus']);
+    expect(SelectFilter::make('author_id')->options(collect([1 => 'Ada', 2 => 'Linus']))->getOptions())->toBe([1 => 'Ada', 2 => 'Linus']);
+});
 
-        $this->assertSame([$ada->id => 'Ada', $linus->id => 'Linus'], SelectFilter::make('post_id')->options(Post::class)->getOptions());
-        $this->assertSame([$linus->id => 'Linus'], SelectFilter::make('post_id')->options(Post::query()->where('title', 'Linus'))->getOptions());
-    }
+test('options take a model class or a query like the select does', function () {
+    $ada = Post::create(['title' => 'Ada']);
+    $linus = Post::create(['title' => 'Linus']);
 
-    public function test_a_columns_filterable_takes_an_enum_class_first(): void
-    {
-        $filter = TextColumn::make('status')->filterable(SelectFilterStatus::class)->filter();
+    expect(SelectFilter::make('post_id')->options(Post::class)->getOptions())->toBe([$ada->id => 'Ada', $linus->id => 'Linus']);
+    expect(SelectFilter::make('post_id')->options(Post::query()->where('title', 'Linus'))->getOptions())->toBe([$linus->id => 'Linus']);
+});
 
-        $this->assertInstanceOf(SelectFilter::class, $filter);
-        $this->assertSame('status', $filter->name());
-        $this->assertSame(['draft' => 'Draft', 'published' => 'Published'], $filter->getOptions());
-    }
+test('options from a query run it only when first read, and only once', function () {
+    $ada = Post::create(['title' => 'Ada']);
+    $query = Post::query();
+    $queries = 0;
+    DB::listen(function () use (&$queries) {
+        $queries++;
+    });
 
-    public function test_a_plain_list_still_sends_its_keys(): void
-    {
-        $filter = SelectFilter::make('active')->options(['No', 'Yes']);
+    $filter = SelectFilter::make('post_id')->options($query);
+    $query->where('title', 'Nobody');
 
-        $this->assertSame(['No', 'Yes'], $filter->getOptions());
-        $this->assertSame([['value' => 0, 'label' => 'No'], ['value' => 1, 'label' => 'Yes']], $filter->selectOptions());
-    }
+    expect($queries)->toBe(0);
+    expect($filter->getOptions())->toBe([$ada->id => 'Ada']);
+    $filtered = Post::query();
+    $filter->apply($filtered, DataTableState::fromArray(['filters' => ['post_id' => $ada->id]]));
+    expect($filtered->getBindings())->toBe([$ada->id]);
+    expect($queries)->toBe(1);
+});
 
-    public function test_the_value_an_enum_case_sends_gets_through_the_allowlist(): void
-    {
-        $query = Post::query();
+test('options given again replace a query not read yet', function () {
+    $queries = 0;
+    DB::listen(function () use (&$queries) {
+        $queries++;
+    });
 
-        SelectFilter::make('status')->options(SelectFilterStatus::cases())
-            ->apply($query, DataTableState::fromArray(['filters' => ['status' => 'draft']]));
+    $filter = SelectFilter::make('post_id')->options(Post::class)->options(['a' => 'A']);
 
-        $this->assertSame(['draft'], $query->getBindings());
-    }
+    expect($filter->getOptions())->toBe(['a' => 'A']);
+    expect($queries)->toBe(0);
+});
 
-    public function test_the_id_a_record_sends_gets_through_the_allowlist(): void
-    {
-        $query = Post::query();
+test('a columns filterable takes an enum class first', function () {
+    $filter = TextColumn::make('status')->filterable(SelectFilterStatus::class)->getFilter();
 
-        SelectFilter::make('author_id')->options([['id' => 1, 'name' => 'Ada']])
-            ->apply($query, DataTableState::fromArray(['filters' => ['author_id' => '1']]));
+    expect($filter)->toBeInstanceOf(SelectFilter::class);
+    expect($filter->getName())->toBe('status');
+    expect($filter->getOptions())->toBe(['draft' => 'Draft', 'published' => 'Published']);
+});
 
-        $this->assertSame(['1'], $query->getBindings());
-    }
+test('a plain list still sends its keys', function () {
+    $filter = SelectFilter::make('active')->options(['No', 'Yes']);
 
-    public function test_a_records_field_name_is_no_value_of_the_allowlist(): void
-    {
-        $query = Post::query();
+    expect($filter->getOptions())->toBe(['No', 'Yes']);
+    expect($filter->selectOptions())->toBe([['value' => 0, 'label' => 'No'], ['value' => 1, 'label' => 'Yes']]);
+});
 
-        SelectFilter::make('author_id')->options([['id' => 1, 'name' => 'Ada']])
-            ->apply($query, DataTableState::fromArray(['filters' => ['author_id' => 'name']]));
+test('the value an enum case sends gets through the allowlist', function () {
+    $query = Post::query();
 
-        $this->assertSame([], $query->getBindings());
-    }
+    SelectFilter::make('status')->options(SelectFilterStatus::cases())
+        ->apply($query, DataTableState::fromArray(['filters' => ['status' => 'draft']]));
 
-    #[DataProvider('looselyEqualValues')]
-    public function test_a_value_only_loosely_equal_to_an_option_is_refused(bool $multiple, mixed $value): void
-    {
-        $query = Post::query();
+    expect($query->getBindings())->toBe(['draft']);
+});
 
-        SelectFilter::make('status')->options(['1' => 'Yes'])->multiple($multiple)
-            ->apply($query, DataTableState::fromArray(['filters' => ['status' => $value]]));
+test('the id a record sends gets through the allowlist', function () {
+    $query = Post::query();
 
-        $this->assertSame([], $query->getBindings());
-    }
+    SelectFilter::make('author_id')->options([['id' => 1, 'name' => 'Ada']])
+        ->apply($query, DataTableState::fromArray(['filters' => ['author_id' => '1']]));
 
-    public static function looselyEqualValues(): array
-    {
-        return [
-            'one value' => [false, '1.0'],
-            'several values' => [true, ['1.0']],
-        ];
-    }
+    expect($query->getBindings())->toBe(['1']);
+});
 
-    public function test_options_take_an_enums_label_over_its_name(): void
-    {
-        $this->assertSame(['d' => 'Rascunho'], SelectFilter::make('status')->options(SelectFilterLabelledStatus::class)->getOptions());
-    }
+test('a records field name is no value of the allowlist', function () {
+    $query = Post::query();
 
-    public function test_options_take_a_pure_enum_by_its_case_names(): void
-    {
-        $this->assertSame(['Low' => 'Low', 'High' => 'High'], SelectFilter::make('priority')->options(SelectFilterPriority::class)->getOptions());
-    }
+    SelectFilter::make('author_id')->options([['id' => 1, 'name' => 'Ada']])
+        ->apply($query, DataTableState::fromArray(['filters' => ['author_id' => 'name']]));
 
-    public function test_options_read_records_by_their_value_and_label_title_or_text_fields(): void
-    {
-        $records = [['value' => 'a', 'label' => 'A'], ['value' => 'b', 'title' => 'B'], ['value' => 'c', 'text' => 'C']];
+    expect($query->getBindings())->toBe([]);
+});
 
-        $this->assertSame(['a' => 'A', 'b' => 'B', 'c' => 'C'], SelectFilter::make('slug')->options($records)->getOptions());
-    }
+test('a value only loosely equal to an option is refused', function (bool $multiple, mixed $value) {
+    $query = Post::query();
 
-    public function test_a_model_without_a_label_field_is_labelled_by_its_key(): void
-    {
-        $post = (new Post)->forceFill(['id' => 7]);
+    SelectFilter::make('status')->options(['1' => 'Yes'])->multiple($multiple)
+        ->apply($query, DataTableState::fromArray(['filters' => ['status' => $value]]));
 
-        $this->assertSame([7 => 7], SelectFilter::make('post_id')->options(collect([$post]))->getOptions());
-    }
+    expect($query->getBindings())->toBe([]);
+})->with('looselyEqualValues');
 
-    public function test_a_list_of_option_groups_goes_to_the_select_as_it_is(): void
-    {
-        $filter = SelectFilter::make('slug')->options([['a' => 'A'], ['b' => 'B']]);
+dataset('looselyEqualValues', fn () => [
+    'one value' => [false, '1.0'],
+    'several values' => [true, ['1.0']],
+]);
 
-        $this->assertSame([['a' => 'A'], ['b' => 'B']], $filter->selectOptions());
-    }
+test('options take an enums label over its name', function () {
+    expect(SelectFilter::make('status')->options(SelectFilterLabelledStatus::class)->getOptions())->toBe(['d' => 'Rascunho']);
+});
 
-    public function test_a_select_filter_with_full_text_matches_its_option_as_text(): void
-    {
-        $query = Post::query();
+test('options take a pure enum by its case names', function () {
+    expect(SelectFilter::make('priority')->options(SelectFilterPriority::class)->getOptions())->toBe(['Low' => 'Low', 'High' => 'High']);
+});
 
-        SelectFilter::make('slug')->options(['a' => 'A'])->fullText()
-            ->apply($query, DataTableState::fromArray(['filters' => ['slug' => 'a']]));
+test('options read records by their value and label title or text fields', function () {
+    $records = [['value' => 'a', 'label' => 'A'], ['value' => 'b', 'title' => 'B'], ['value' => 'c', 'text' => 'C']];
 
-        $this->assertSame('Fulltext', $query->getQuery()->wheres[0]['type']);
-    }
+    expect(SelectFilter::make('slug')->options($records)->getOptions())->toBe(['a' => 'A', 'b' => 'B', 'c' => 'C']);
+});
 
-    public function test_a_boolean_filter_translates_its_labels(): void
-    {
-        app()->setLocale('pt_BR');
+test('a model without a label field is labelled by its key', function () {
+    $post = (new Post)->forceFill(['id' => 7]);
 
-        $this->assertSame(['1' => 'Sim', '0' => 'Não'], BooleanFilter::make('is_admin')->getOptions());
-    }
+    expect(SelectFilter::make('post_id')->options(collect([$post]))->getOptions())->toBe([7 => 7]);
+});
 
-    public function test_a_boolean_filter_takes_false_as_no(): void
-    {
-        $query = Post::query();
+test('a list of option groups goes to the select as it is', function () {
+    $filter = SelectFilter::make('slug')->options([['a' => 'A'], ['b' => 'B']]);
 
-        BooleanFilter::make('is_admin')->apply($query, DataTableState::fromArray(['filters' => ['is_admin' => false]]));
+    expect($filter->selectOptions())->toBe([['a' => 'A'], ['b' => 'B']]);
+});
 
-        $this->assertSame([false], $query->getBindings());
-    }
+test('a select filter with full text matches its option as text', function () {
+    $query = Post::query();
 
-    public function test_a_string_that_is_no_enum_or_model_is_a_single_option(): void
-    {
-        $filter = SelectFilter::make('status')->options('Pending');
+    SelectFilter::make('slug')->options(['a' => 'A'])->fullText()
+        ->apply($query, DataTableState::fromArray(['filters' => ['slug' => 'a']]));
 
-        $this->assertSame(['Pending'], $filter->getOptions());
-        $this->assertSame([['value' => 0, 'label' => 'Pending']], $filter->selectOptions());
-    }
-}
+    expect($query->getQuery()->wheres[0]['type'])->toBe('Fulltext');
+});
+
+test('a boolean filter translates its labels', function () {
+    app()->setLocale('pt_BR');
+
+    expect(BooleanFilter::make('is_admin')->getOptions())->toBe(['1' => 'Sim', '0' => 'Não']);
+});
+
+test('a boolean filter takes false as no', function () {
+    $query = Post::query();
+
+    BooleanFilter::make('is_admin')->apply($query, DataTableState::fromArray(['filters' => ['is_admin' => false]]));
+
+    expect($query->getBindings())->toBe([false]);
+});
+
+test('a string that is no enum or model is a single option', function () {
+    $filter = SelectFilter::make('status')->options('Pending');
+
+    expect($filter->getOptions())->toBe(['Pending']);
+    expect($filter->selectOptions())->toBe([['value' => 0, 'label' => 'Pending']]);
+});
+
+test('a boolean filter refuses multiple', function () {
+    expect(BooleanFilter::make('is_admin')->multiple(false)->isMultiple())->toBeFalse();
+
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('A BooleanFilter picks one value: yes, no or either.');
+
+    BooleanFilter::make('is_admin')->multiple();
+});
+
+test('a select filter offers all as its empty option like a boolean one', function () {
+    $render = fn ($filter) => $filter->render(DataTableState::fromArray([]), 'posts')->render();
+
+    $this->assertStringContainsString('placeholder="All"', $render(SelectFilter::make('slug')->options(['a' => 'A'])));
+    $this->assertStringContainsString('placeholder="All"', $render(BooleanFilter::make('is_admin')));
+    $this->assertStringContainsString('placeholder="Any slug"', $render(SelectFilter::make('slug', placeholder: 'Any slug')->options(['a' => 'A'])));
+});
+
+test('emptying a filter whose default is false is a change', function () {
+    $filter = BooleanFilter::make('is_admin')->defaultValue(false);
+
+    expect($filter->differsFromDefault(DataTableState::fromArray(['filters' => ['is_admin' => '']])))->toBeTrue();
+    expect($filter->differsFromDefault(DataTableState::fromArray(['filters' => ['is_admin' => '0']])))->toBeFalse();
+    expect(BooleanFilter::make('is_admin')->defaultValue(true)->differsFromDefault(DataTableState::fromArray(['filters' => ['is_admin' => '1']])))->toBeFalse();
+});
+
+test('a single select ignores several values', function () {
+    $query = Post::query();
+
+    SelectFilter::make('slug')->options(['a' => 'A', 'b' => 'B'])->apply($query, DataTableState::fromArray(['filters' => ['slug' => ['a', 'b']]]));
+
+    expect($query->getBindings())->toBe([]);
+});
 
 enum SelectFilterStatus: string
 {
@@ -221,3 +257,18 @@ enum SelectFilterPriority
     case Low;
     case High;
 }
+
+test('searchable renders a combobox instead of a select', function () {
+    $filter = SelectFilter::make('status', 'Status')->options(['a' => 'A', 'b' => 'B'])->searchableOptions()->multiple();
+
+    expect($filter->hasSearchableOptions())->toBeTrue()
+        ->and(SelectFilter::make('status')->hasSearchableOptions())->toBeFalse()
+        ->and($filter->searchableOptions(false)->hasSearchableOptions())->toBeFalse();
+
+    $html = $filter->searchableOptions()->render(DataTableState::fromArray([]), 'posts')->render();
+
+    $this->assertStringContainsString('<tk:combobox wire:model.live="dataTableStates.posts.filters.status"', $html);
+    $this->assertStringContainsString('multiple="multiple"', $html);
+    $this->assertStringContainsString('placeholder="All"', $html);
+    $this->assertStringNotContainsString('<tk:select', $html);
+});

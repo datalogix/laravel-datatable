@@ -3,10 +3,12 @@
 namespace Datalogix\DataTable;
 
 use Datalogix\DataTable\Console\Commands\PruneDataTableFiles;
+use Datalogix\DataTable\Testing\DataTableTestingMixin;
 use Datalogix\DataTable\View\Components\DataTable;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\ServiceProvider;
+use Livewire\Features\SupportTesting\Testable;
 
 class DataTableServiceProvider extends ServiceProvider
 {
@@ -25,6 +27,11 @@ class DataTableServiceProvider extends ServiceProvider
         $this->loadJsonTranslationsFrom($this->app->langPath('vendor/datatable'));
 
         Blade::component('datatable', DataTable::class);
+
+        // Livewire::test(...)->searchDataTable(...), ->assertDataTableSees(...)...: only where an app runs its tests.
+        if ($this->app->runningUnitTests()) {
+            Testable::mixin(new DataTableTestingMixin);
+        }
 
         $this->loadRoutesFrom(__DIR__.'/../routes/web.php');
 

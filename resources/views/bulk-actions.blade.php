@@ -20,7 +20,7 @@
     >
         <tk:table.column
             :colspan="$builder->colspan()"
-            :attributes="TALLKit::attributesMerge(['x-bind:colspan' => $builder->hasColumnResizable() ? 'columnColspan()' : null])"
+            :attributes="TALLKit::attributesMerge(['x-bind:colspan' => $builder->hasResizableColumns() ? 'columnColspan()' : null])"
             align="right"
             class="p-2"
         >
@@ -48,27 +48,24 @@
                 />
             @endif
 
-            @foreach ($builder->visibleBulkActions() as $bulkAction)
+            @foreach ($builder->getVisibleBulkActions() as $bulkAction)
                 @php
-                    // The selection goes along with the call (deferred $set), which is then left with the table and action
-                    // names: what lets wire:target below match this button's call alone.
-                    $bulkArguments = Js::from($builder->key).', '.Js::from($bulkAction->name());
-                    $bulkSelection = "\$wire.\$set('dataTableBulkRecordKeys', selectedIds, false), \$wire.\$set('dataTableBulkAllMatching', allMatching, false), ";
-                    $bulkRunCall = "({$bulkSelection}\$wire.runDataTableBulkAction({$bulkArguments}))".($bulkAction->keepsSelection() ? '' : '.then(() => resetSelection())');
-                    $isDanger = Js::from($bulkAction->isDanger());
-
-                    // Only a confirm()/authorize() closure needs the server to look at the selection first: a fixed
-                    // message (or none) is known right here, so asking the server for it would be a wasted request.
-                    $bulkClick = $bulkAction->needsRecordsToConfirm()
-                        ? "({$bulkSelection}\$wire.resolveDataTableBulkConfirmMessage({$bulkArguments})).then((message) => askConfirm(message, () => {$bulkRunCall}, {$isDanger}))"
-                        : 'askConfirm('.Js::from($bulkAction->getConfirmMessage(collect())).", () => {$bulkRunCall}, {$isDanger})";
+                    // The table's runBulkAction(): a fixed confirm message (or none) is known right here, a confirm()/authorize()
+                    // closure is asked of the server with the selection.
+                    $bulkArguments = Js::from($builder->key).', '.Js::from($bulkAction->getName());
+                    $bulkOptions = collect($bulkAction->needsRecordsToConfirm()
+                        ? ['resolveConfirm' => true]
+                        : ['confirm' => $bulkAction->getConfirmMessage(collect())])
+                        ->merge(['danger' => $bulkAction->isDanger(), 'keepSelection' => $bulkAction->shouldKeepSelection()])
+                        ->map(fn ($value, $option) => $option.': '.Js::from($value))
+                        ->implode(', ');
                     $bulkTarget = "runDataTableBulkAction({$bulkArguments})".($bulkAction->needsRecordsToConfirm() ? ", resolveDataTableBulkConfirmMessage({$bulkArguments})" : '');
                 @endphp
                 <tk:button
-                    :attributes="$bulkAction->attributesBag()"
+                    :attributes="$bulkAction->getAttributesBag()"
                     :label="$bulkAction->getLabel()"
                     :icon="$bulkAction->getIcon()"
-                    x-on:click="{{ $bulkClick }}"
+                    x-on:click="runBulkAction({{ Js::from($bulkAction->getName()) }}, { selectedIds, allMatching, {{ $bulkOptions }} })"
                     loading
                     {{-- Called through Alpine, so there's no wire:click to infer a target from. --}}
                     wire:target="{{ $bulkTarget }}"
@@ -77,18 +74,9 @@
             @endforeach
 
             @if ($builder->canExport())
-                @php
-                    // Through the export modal, like any export, so the format, columns and separator are the user's
-                    // pick: the selected rows, or with "select all" everything the table lists.
-                    // The rows and layout go along with the call (deferred $set), which then has the table key as its only
-                    // argument: what lets wire:target below match this table's call alone.
-                    $exportSelected = "\$wire.\$set('dataTableExportRecordKeys', allMatching ? null : selectedIds, false); "
-                        ."\$wire.\$set('dataTableExportColumnOrder', exportLayout ?? [], false); "
-                        .'$wire.openDataTableExport('.Js::from($builder->key).')'
-                        .".then(() => \$dispatch('tallkit:modal-show', { name: ".Js::from($livewire->dataTableModalName('export', $builder)).' }))';
-                @endphp
+                {{-- Through the export modal, like any export, so the format, columns and separator are the user's pick: the selected rows, or with "select all" everything the table lists. --}}
                 <tk:button
-                    x-on:click="{{ $exportSelected }}"
+                    x-on:click="openExport(allMatching ? null : selectedIds)"
                     icon="download"
                     label="Export selected"
                     loading

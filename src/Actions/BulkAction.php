@@ -13,7 +13,7 @@ class BulkAction extends BaseAction
 
     public static function delete(): static
     {
-        return static::make(name: 'delete', label: 'Delete Selected', icon: 'trash')
+        return static::make(name: 'delete', label: 'Delete selected', icon: 'trash')
             ->variant('danger')
             ->confirm("This action can't be undone.");
     }
@@ -24,7 +24,7 @@ class BulkAction extends BaseAction
      */
     public function needsRecordsToConfirm(): bool
     {
-        return $this->confirm instanceof Closure || $this->authorizeUsing !== null;
+        return $this->confirm instanceof Closure || $this->authorizeUsing instanceof Closure;
     }
 
     /**
@@ -60,7 +60,7 @@ class BulkAction extends BaseAction
         return $this;
     }
 
-    public function keepsSelection(): bool
+    public function shouldKeepSelection(): bool
     {
         return $this->keepSelection;
     }

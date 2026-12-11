@@ -7,12 +7,14 @@ use Datalogix\DataTable\Actions\BulkAction;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
+use Illuminate\Support\Collection;
 use Livewire\Component;
 
 /**
- * A data table whose columns can be resized, with the three fixed columns
- * (expand, select-all and actions) present, used to prove the colgroup and the
- * client-side width state are rendered around them.
+ * A data table whose columns can be resized (slug starts hidden), with the three
+ * fixed columns (expand, select-all and actions) present, used to prove the
+ * colgroup (one col per column and per fixed column) and the colspan of the
+ * cells that span the table.
  */
 class PostsTableWithResizableColumns extends Component
 {
@@ -23,12 +25,14 @@ class PostsTableWithResizableColumns extends Component
         return DataTableBuilder::make()
             ->for(Post::class)
             ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug')->hide())
-            ->action(Action::show()->call('show'))
+            ->column(TextColumn::make('slug')->hidden())
+            ->action(Action::show()->url(fn (Post $post) => "/posts/{$post->id}"))
             ->bulkAction(BulkAction::delete()->call('deleteSelected'))
             ->expandable(fn ($row) => 'expanded')
-            ->columnResizable();
+            ->resizableColumns();
     }
+
+    public function deleteSelected(Collection $records): void {}
 
     public function render()
     {

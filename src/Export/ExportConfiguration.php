@@ -15,6 +15,7 @@ class ExportConfiguration
     public function __construct()
     {
         $this->chunkSize = max(1, (int) config('datatable.export.chunk_size', 500));
+        $this->asyncThreshold = $this->asyncThresholdFromConfig('export');
     }
 
     public function only(array $columns): static

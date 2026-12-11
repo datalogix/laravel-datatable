@@ -6,102 +6,66 @@ use Datalogix\DataTable\Columns\RatingColumn;
 use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\HtmlString;
-use ReflectionProperty;
 
-class RatingColumnTest extends TestCase
-{
-    use RendersTallKitStubs;
+uses(TestCase::class, RendersTallKitStubs::class);
 
-    public function test_configure_sets_the_rating_view(): void
-    {
-        $column = RatingColumn::make('score');
+test('max defaults to five', function () {
+    $column = RatingColumn::make('score');
 
-        $property = new ReflectionProperty($column, 'view');
+    expect($column->getMax())->toBe(5);
+});
 
-        $this->assertSame('datatable::columns.rating', $property->getValue($column));
-    }
+test('the rating is rounded to the nearest half star', function () {
+    $column = RatingColumn::make('score');
 
-    public function test_max_defaults_to_five(): void
-    {
-        $column = RatingColumn::make('score');
+    expect($column->getRating(3))->toBe(3.0)
+        ->and($column->getRating(3.6))->toBe(3.5)
+        ->and($column->getRating(3.8))->toBe(4.0)
+        ->and($column->getRating(3.2))->toBe(3.0);
+});
 
-        $this->assertSame(5, $column->getMax());
-    }
+test('the rating stays between zero and max', function () {
+    $column = RatingColumn::make('score')->max(3);
 
-    public function test_stars_marks_the_first_n_stars_filled(): void
-    {
-        $column = RatingColumn::make('score');
+    expect($column->getRating(-2))->toBe(0.0)
+        ->and($column->getRating(20))->toBe(3.0);
+});
 
-        $this->assertSame([true, true, true, false, false], $column->stars(3));
-    }
+test('a max below one is one star', function () {
+    expect(RatingColumn::make('rating')->max(0)->getMax())->toBe(1);
+});
 
-    public function test_stars_rounds_a_fractional_value(): void
-    {
-        $column = RatingColumn::make('score');
+test('color and size round trip', function () {
+    $column = RatingColumn::make('score');
 
-        $this->assertSame([true, true, true, true, false], $column->stars(3.6));
-        $this->assertSame([true, true, true, false, false], $column->stars(3.4));
-    }
+    expect($column->getColor())->toBeNull()
+        ->and($column->getSize())->toBe('sm')
+        ->and($column->color('red')->size('lg')->getColor())->toBe('red')
+        ->and($column->getSize())->toBe('lg');
+});
 
-    public function test_stars_clamps_below_zero_and_above_max(): void
-    {
-        $column = RatingColumn::make('score');
+test('build renders a read-only tallkit rating', function () {
+    $html = RatingColumn::make('score')->max(10)->color('red')->size('md')->build(['score' => 4.5]);
 
-        $this->assertSame([false, false, false, false, false], $column->stars(-2));
-        $this->assertSame([true, true, true, true, true], $column->stars(20));
-    }
+    $this->assertStringContainsString('<tk:rating', $html);
+    $this->assertStringContainsString('value="4.5"', $html);
+    $this->assertStringContainsString('max="10"', $html);
+    $this->assertStringContainsString('color="red"', $html);
+    $this->assertStringContainsString('size="md"', $html);
+    $this->assertStringContainsString('readonly', $html);
+});
 
-    public function test_stars_honors_a_custom_max(): void
-    {
-        $column = RatingColumn::make('score')->max(3);
+test('build renders nothing for a blank value but a rating for zero', function () {
+    $column = RatingColumn::make('score');
 
-        $this->assertSame([true, true, false], $column->stars(2));
-    }
+    expect(trim($column->build(['score' => null])))->toBe('')
+        ->and(trim($column->build(['score' => ''])))->toBe('');
+    $this->assertStringContainsString('value="0"', $column->build(['score' => 0]));
+});
 
-    public function test_build_renders_one_icon_per_star_with_filled_and_empty_names(): void
-    {
-        $column = RatingColumn::make('score');
+test('build reads the number out of markup format using gives', function () {
+    $column = RatingColumn::make('score')->formatUsing(fn ($value) => new HtmlString("<b>{$value}</b>"));
 
-        $html = $column->build(['score' => 2]);
-
-        $this->assertSame(2, substr_count($html, 'name="star"'));
-        $this->assertSame(3, substr_count($html, 'name="star-outline"'));
-    }
-
-    public function test_a_max_below_one_is_one_star(): void
-    {
-        $column = RatingColumn::make('rating')->max(0);
-
-        $this->assertSame(1, $column->getMax());
-        $this->assertSame([true], $column->stars(3));
-    }
-
-    public function test_build_renders_nothing_for_a_blank_value_but_empty_stars_for_zero(): void
-    {
-        $column = RatingColumn::make('score');
-
-        $this->assertSame('', trim($column->build(['score' => null])));
-        $this->assertSame('', trim($column->build(['score' => ''])));
-        $this->assertSame(5, substr_count($column->build(['score' => 0]), 'name="star-outline"'));
-    }
-
-    public function test_build_labels_the_stars_for_screen_readers(): void
-    {
-        $column = RatingColumn::make('score');
-
-        $this->assertStringContainsString('role="img"', $column->build(['score' => 2]));
-        $this->assertStringContainsString('aria-label="2 of 5"', $column->build(['score' => 2]));
-
-        app()->setLocale('pt_BR');
-
-        $this->assertStringContainsString('aria-label="2 de 5"', $column->build(['score' => 2]));
-    }
-
-    public function test_build_reads_the_number_out_of_markup_format_using_gives(): void
-    {
-        $column = RatingColumn::make('score')->formatUsing(fn ($value) => new HtmlString("<b>{$value}</b>"));
-
-        $this->assertSame([true, true, true, false, false], $column->stars(new HtmlString('<b>3</b>')));
-        $this->assertStringContainsString('aria-label="3 of 5"', $column->build(['score' => 3]));
-    }
-}
+    expect($column->getRating(new HtmlString('<b>3</b>')))->toBe(3.0);
+    $this->assertStringContainsString('value="3"', $column->build(['score' => 3]));
+});

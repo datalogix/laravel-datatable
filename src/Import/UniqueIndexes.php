@@ -33,7 +33,7 @@ class UniqueIndexes
     /**
      * @return array<int, array<int, string>>
      */
-    public function columns(): array
+    public function getColumns(): array
     {
         return $this->columns;
     }

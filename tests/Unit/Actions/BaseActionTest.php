@@ -3,197 +3,167 @@
 namespace Datalogix\DataTable\Tests\Unit\Actions;
 
 use Datalogix\DataTable\Actions\Action;
+use Datalogix\DataTable\Actions\BulkAction;
 use Datalogix\DataTable\Tests\TestCase;
 
-class BaseActionTest extends TestCase
-{
-    public function test_make_derives_a_default_label_from_the_name(): void
+uses(TestCase::class);
+
+test('make derives a default label from the name', function () {
+    $action = Action::make('approve_post');
+
+    expect($action->getName())->toBe('approve_post');
+    expect($action->getLabel())->toBe('Approve Post');
+    expect($action->getIcon())->toBeNull();
+});
+
+test('authorize receives the subject and the action', function () {
+    $received = null;
+    $action = Action::make('publish')->authorize(function ($row, $action) use (&$received) {
+        $received = [$row, $action];
+
+        return true;
+    });
+
+    expect($action->isAuthorized('row'))->toBeTrue();
+    expect($received)->toBe(['row', $action]);
+    expect(BulkAction::make('archive')->isAuthorized(collect()))->toBeTrue();
+});
+
+test('resolve confirm message invokes a closure with the subject and action', function () {
+    $action = Action::make('approve')->confirm(fn ($row, $action) => "Confirm for {$row} via ".$action->getName());
+
+    expect($action->getConfirmMessage('my-row'))->toBe('Confirm for my-row via approve');
+});
+
+test('invoke with calls the handler when one is set', function () {
+    $calls = [];
+
+    $action = Action::make('approve')->handleUsing(function ($subject, $action, $component) use (&$calls) {
+        $calls[] = [$subject, $action, $component];
+
+        return 'handled';
+    });
+
+    $component = new class {};
+
+    expect($action->invoke($component, 'the-row'))->toBe('handled');
+    expect($calls)->toHaveCount(1);
+    expect($calls[0][0])->toBe('the-row');
+    expect($calls[0][1])->toBe($action);
+    expect($calls[0][2])->toBe($component);
+});
+
+test('invoke with returns null when no handler or component method is configured', function () {
+    $action = Action::make('approve');
+
+    expect($action->invoke(new class {}, 'the-row'))->toBeNull();
+});
+
+test('invoke with calls the component method with the subject when no arguments are configured', function () {
+    $action = Action::make('approve')->call('doSomething');
+
+    $component = new class
     {
-        $action = Action::make('approve_post');
+        public array $received = [];
 
-        $this->assertSame('approve_post', $action->name());
-        $this->assertSame('Approve Post', $action->getLabel());
-        $this->assertNull($action->getIcon());
-    }
-
-    public function test_make_accepts_an_explicit_label_and_icon(): void
-    {
-        $action = Action::make('approve', 'Approve now', 'check');
-
-        $this->assertSame('Approve now', $action->getLabel());
-        $this->assertSame('check', $action->getIcon());
-    }
-
-    public function test_icon_overrides_the_icon_name(): void
-    {
-        $action = Action::make('approve')->icon('thumbs-up');
-
-        $this->assertSame('thumbs-up', $action->getIcon());
-    }
-
-    public function test_resolve_confirm_message_returns_null_when_no_confirm_is_configured(): void
-    {
-        $action = Action::make('approve');
-
-        $this->assertNull($action->getConfirmMessage('row'));
-    }
-
-    public function test_resolve_confirm_message_returns_the_plain_string(): void
-    {
-        $action = Action::make('approve')->confirm('Are you sure?');
-
-        $this->assertSame('Are you sure?', $action->getConfirmMessage('row'));
-    }
-
-    public function test_resolve_confirm_message_invokes_a_closure_with_the_subject_and_action(): void
-    {
-        $action = Action::make('approve')->confirm(function ($row, $action) {
-            return "Confirm for {$row} via ".$action->name();
-        });
-
-        $this->assertSame('Confirm for my-row via approve', $action->getConfirmMessage('my-row'));
-    }
-
-    public function test_invoke_with_calls_the_handler_when_one_is_set(): void
-    {
-        $calls = [];
-
-        $action = Action::make('approve')->handleUsing(function ($subject, $action, $component) use (&$calls) {
-            $calls[] = [$subject, $action, $component];
-
-            return 'handled';
-        });
-
-        $component = new class {};
-
-        $this->assertSame('handled', $action->invoke($component, 'the-row'));
-        $this->assertCount(1, $calls);
-        $this->assertSame('the-row', $calls[0][0]);
-        $this->assertSame($action, $calls[0][1]);
-        $this->assertSame($component, $calls[0][2]);
-    }
-
-    public function test_invoke_with_returns_null_when_no_handler_or_component_method_is_configured(): void
-    {
-        $action = Action::make('approve');
-
-        $this->assertNull($action->invoke(new class {}, 'the-row'));
-    }
-
-    public function test_invoke_with_calls_the_component_method_with_the_subject_when_no_arguments_are_configured(): void
-    {
-        $action = Action::make('approve')->call('doSomething');
-
-        $component = new class
+        public function doSomething(...$arguments)
         {
-            public array $received = [];
+            $this->received = $arguments;
 
-            public function doSomething(...$arguments)
-            {
-                $this->received = $arguments;
+            return 'called';
+        }
+    };
 
-                return 'called';
-            }
-        };
+    expect($action->invoke($component, 'the-row'))->toBe('called');
+    expect($component->received)->toBe(['the-row']);
+});
 
-        $this->assertSame('called', $action->invoke($component, 'the-row'));
-        $this->assertSame(['the-row'], $component->received);
-    }
+test('invoke with spreads an array of arguments onto the component method', function () {
+    $action = Action::make('approve')->call('doSomething', ['one', 'two']);
 
-    public function test_invoke_with_spreads_an_array_of_arguments_onto_the_component_method(): void
+    $component = new class
     {
-        $action = Action::make('approve')->call('doSomething', ['one', 'two']);
+        public array $received = [];
 
-        $component = new class
+        public function doSomething(...$arguments)
         {
-            public array $received = [];
+            $this->received = $arguments;
+        }
+    };
 
-            public function doSomething(...$arguments)
-            {
-                $this->received = $arguments;
-            }
-        };
+    $action->invoke($component, 'the-row');
 
-        $action->invoke($component, 'the-row');
+    expect($component->received)->toBe(['one', 'two']);
+});
 
-        $this->assertSame(['one', 'two'], $component->received);
-    }
+test('invoke with wraps a non array argument value into an array', function () {
+    $action = Action::make('approve')->call('doSomething', fn () => 'solo-argument');
 
-    public function test_invoke_with_wraps_a_non_array_argument_value_into_an_array(): void
+    $component = new class
     {
-        $action = Action::make('approve')->call('doSomething', fn () => 'solo-argument');
+        public array $received = [];
 
-        $component = new class
+        public function doSomething(...$arguments)
         {
-            public array $received = [];
+            $this->received = $arguments;
+        }
+    };
 
-            public function doSomething(...$arguments)
-            {
-                $this->received = $arguments;
-            }
-        };
+    $action->invoke($component, 'the-row');
 
-        $action->invoke($component, 'the-row');
+    expect($component->received)->toBe(['solo-argument']);
+});
 
-        $this->assertSame(['solo-argument'], $component->received);
-    }
+test('invoke with resolves a closure of arguments', function () {
+    $action = Action::make('approve')->call('doSomething', fn ($subject, $action, $component) => [$subject, $action->getName()]);
 
-    public function test_invoke_with_resolves_a_closure_of_arguments(): void
+    $component = new class
     {
-        $action = Action::make('approve')->call('doSomething', function ($subject, $action, $component) {
-            return [$subject, $action->name()];
-        });
+        public array $received = [];
 
-        $component = new class
+        public function doSomething(...$arguments)
         {
-            public array $received = [];
+            $this->received = $arguments;
+        }
+    };
 
-            public function doSomething(...$arguments)
-            {
-                $this->received = $arguments;
-            }
-        };
+    $action->invoke($component, 'the-row');
 
-        $action->invoke($component, 'the-row');
+    expect($component->received)->toBe(['the-row', 'approve']);
+});
 
-        $this->assertSame(['the-row', 'approve'], $component->received);
-    }
+test('invoke with passes the subject when the arguments closure gives an empty array', function () {
+    $action = Action::make('approve')->call('doSomething', fn () => []);
 
-    public function test_invoke_with_passes_the_subject_when_the_arguments_closure_gives_an_empty_array(): void
+    $component = new class
     {
-        $action = Action::make('approve')->call('doSomething', fn () => []);
+        public array $received = [];
 
-        $component = new class
+        public function doSomething(...$arguments)
         {
-            public array $received = [];
+            $this->received = $arguments;
+        }
+    };
 
-            public function doSomething(...$arguments)
-            {
-                $this->received = $arguments;
-            }
-        };
+    $action->invoke($component, 'the-row');
 
-        $action->invoke($component, 'the-row');
+    expect($component->received)->toBe(['the-row']);
+});
 
-        $this->assertSame(['the-row'], $component->received);
-    }
+test('invoke with passes null when the arguments closure gives null', function () {
+    $action = Action::make('approve')->call('doSomething', fn () => null);
 
-    public function test_invoke_with_passes_null_when_the_arguments_closure_gives_null(): void
+    $component = new class
     {
-        $action = Action::make('approve')->call('doSomething', fn () => null);
+        public array $received = [];
 
-        $component = new class
+        public function doSomething(...$arguments)
         {
-            public array $received = [];
+            $this->received = $arguments;
+        }
+    };
 
-            public function doSomething(...$arguments)
-            {
-                $this->received = $arguments;
-            }
-        };
+    $action->invoke($component, 'the-row');
 
-        $action->invoke($component, 'the-row');
-
-        $this->assertSame([null], $component->received);
-    }
-}
+    expect($component->received)->toBe([null]);
+});

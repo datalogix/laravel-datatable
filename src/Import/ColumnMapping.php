@@ -38,8 +38,8 @@ class ColumnMapping
     public function mappedFields(): array
     {
         return array_values(array_unique(array_filter(array_map(
-            fn (string $header): ?string => $this->fieldFor($header),
-            array_map('strval', array_keys($this->mapping)),
+            $this->fieldFor(...),
+            array_map(strval(...), array_keys($this->mapping)),
         ))));
     }
 
@@ -47,7 +47,7 @@ class ColumnMapping
     {
         $counts = [];
 
-        foreach (array_map('strval', array_keys($this->mapping)) as $header) {
+        foreach (array_map(strval(...), array_keys($this->mapping)) as $header) {
             $field = $this->fieldFor($header);
 
             if ($field === null) {

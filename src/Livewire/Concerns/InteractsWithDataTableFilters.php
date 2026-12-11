@@ -28,7 +28,7 @@ trait InteractsWithDataTableFilters
 
     protected function syncFiltersFromState(?string $name = null): void
     {
-        $state = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'filters'), null);
+        $state = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'filters'));
 
         // A cleared filter ('', [] or a range with empty ends) stays in the state, but has nothing to say in the URL...
         $value = is_array($state) ? $this->withoutBlankDataTableFilters($state) : null;

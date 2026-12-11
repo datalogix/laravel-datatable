@@ -6,88 +6,84 @@ use Datalogix\DataTable\Columns\ProgressColumn;
 use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\HtmlString;
-use ReflectionProperty;
 
-class ProgressColumnTest extends TestCase
-{
-    use RendersTallKitStubs;
+uses(TestCase::class, RendersTallKitStubs::class);
 
-    public function test_configure_sets_the_progress_view(): void
-    {
-        $column = ProgressColumn::make('completion');
+test('percent returns zero for a blank value', function () {
+    $column = ProgressColumn::make('completion');
 
-        $property = new ReflectionProperty($column, 'view');
+    expect($column->getPercent(null))->toBe(0.0);
+    expect($column->getPercent(''))->toBe(0.0);
+});
 
-        $this->assertSame('datatable::columns.progress', $property->getValue($column));
-    }
+test('percent computes the share of the default max of 100', function () {
+    $column = ProgressColumn::make('completion');
 
-    public function test_percent_returns_zero_for_a_blank_value(): void
-    {
-        $column = ProgressColumn::make('completion');
+    expect($column->getPercent(42))->toBe(42.0);
+});
 
-        $this->assertSame(0.0, $column->percent(null));
-        $this->assertSame(0.0, $column->percent(''));
-    }
+test('percent uses a custom max', function () {
+    $column = ProgressColumn::make('completion')->max(50);
 
-    public function test_percent_computes_the_share_of_the_default_max_of_100(): void
-    {
-        $column = ProgressColumn::make('completion');
+    expect($column->getPercent(20))->toBe(40.0);
+});
 
-        $this->assertSame(42.0, $column->percent(42));
-    }
+test('a max of zero or less is one', function () {
+    expect(ProgressColumn::make('completion')->max(0)->getPercent(1))->toBe(100.0);
+    expect(ProgressColumn::make('completion')->max(-5)->getPercent(0.5))->toBe(50.0);
+});
 
-    public function test_percent_uses_a_custom_max(): void
-    {
-        $column = ProgressColumn::make('completion')->max(50);
+test('percent clamps between zero and a hundred', function () {
+    $column = ProgressColumn::make('completion');
 
-        $this->assertSame(40.0, $column->percent(20));
-    }
+    expect($column->getPercent(150))->toBe(100.0);
+    expect($column->getPercent(-10))->toBe(0.0);
+});
 
-    public function test_percent_clamps_between_zero_and_a_hundred(): void
-    {
-        $column = ProgressColumn::make('completion');
+test('color and thresholds round trip', function () {
+    $column = ProgressColumn::make('completion');
 
-        $this->assertSame(100.0, $column->percent(150));
-        $this->assertSame(0.0, $column->percent(-10));
-    }
+    expect([$column->getColor(), $column->getThresholds()])->toBe([null, null]);
 
-    public function test_variant_round_trips(): void
-    {
-        $column = ProgressColumn::make('completion');
+    $column->color('blue')->thresholds([80 => 'amber', 100 => 'red']);
 
-        $this->assertNull($column->getVariant());
+    expect([$column->getColor(), $column->getThresholds()])->toBe(['blue', [80 => 'amber', 100 => 'red']]);
+});
 
-        $column->variant('accent');
+test('build renders the computed percent in its color', function () {
+    $html = ProgressColumn::make('completion')->color('green')->build(['completion' => 25]);
 
-        $this->assertSame('accent', $column->getVariant());
-    }
+    $this->assertStringContainsString('tk:progress', $html);
+    $this->assertStringContainsString('value="25"', $html);
+    $this->assertStringContainsString('color="green"', $html);
+    $this->assertStringNotContainsString('variant=', $html);
+    $this->assertStringContainsString('label="Completion"', $html);
+});
 
-    public function test_build_renders_the_computed_percent(): void
-    {
-        $column = ProgressColumn::make('completion')->variant('accent');
+test('the accent color is tallkit variant', function () {
+    $html = ProgressColumn::make('completion')->color('accent')->build(['completion' => 25]);
 
-        $html = $column->build(['completion' => 25]);
+    $this->assertStringContainsString('variant="accent"', $html);
+    $this->assertStringNotContainsString('color=', $html);
+});
 
-        $this->assertStringContainsString('tk:progress', $html);
-        $this->assertStringContainsString('value="25"', $html);
-        $this->assertStringContainsString('variant="accent"', $html);
-        $this->assertStringContainsString('label="Completion"', $html);
-    }
+test('build renders nothing for a blank value but an empty bar for zero', function () {
+    $column = ProgressColumn::make('completion');
 
-    public function test_build_renders_nothing_for_a_blank_value_but_an_empty_bar_for_zero(): void
-    {
-        $column = ProgressColumn::make('completion');
+    expect(trim($column->build(['completion' => null])))->toBe('');
+    expect(trim($column->build(['completion' => ''])))->toBe('');
+    $this->assertStringContainsString('value="0"', $column->build(['completion' => 0]));
+});
 
-        $this->assertSame('', trim($column->build(['completion' => null])));
-        $this->assertSame('', trim($column->build(['completion' => ''])));
-        $this->assertStringContainsString('value="0"', $column->build(['completion' => 0]));
-    }
+test('build reads the number out of markup format using gives', function () {
+    $column = ProgressColumn::make('completion')->formatUsing(fn ($value) => new HtmlString("<b>{$value}</b>"));
 
-    public function test_build_reads_the_number_out_of_markup_format_using_gives(): void
-    {
-        $column = ProgressColumn::make('completion')->formatUsing(fn ($value) => new HtmlString("<b>{$value}</b>"));
+    expect($column->getPercent(new HtmlString('<b>40</b>')))->toBe(40.0);
+    $this->assertStringContainsString('value="40"', $column->build(['completion' => 40]));
+});
 
-        $this->assertSame(40.0, $column->percent(new HtmlString('<b>40</b>')));
-        $this->assertStringContainsString('value="40"', $column->build(['completion' => 40]));
-    }
-}
+test('get max reads the max, one at least', function () {
+    expect(ProgressColumn::make('completion')->getMax())->toBe(100.0)
+        ->and(ProgressColumn::make('completion')->max(200)->getMax())->toBe(200.0)
+        ->and(ProgressColumn::make('completion')->max(0)->getMax())->toBe(1.0);
+});

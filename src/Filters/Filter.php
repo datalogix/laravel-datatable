@@ -66,7 +66,7 @@ abstract class Filter
         return $this;
     }
 
-    public function query(Closure $query): static
+    public function queryUsing(Closure $query): static
     {
         $this->query = $query;
 
@@ -107,7 +107,7 @@ abstract class Filter
         return $this;
     }
 
-    public function name(): string
+    public function getName(): string
     {
         return $this->name;
     }
@@ -124,7 +124,7 @@ abstract class Filter
 
     public function getColumn(): string
     {
-        return $this->column ?? $this->name();
+        return $this->column ?? $this->getName();
     }
 
     public function label(string $label): static
@@ -157,7 +157,7 @@ abstract class Filter
      */
     public function value(DataTableState $state): mixed
     {
-        return Arr::get($state->filters, $this->name()) ?? $this->defaultValue;
+        return Arr::get($state->filters, $this->getName()) ?? $this->defaultValue;
     }
 
     /**
@@ -168,7 +168,7 @@ abstract class Filter
     {
         // An array whose every item is empty (a range with neither end set) is as empty as [].
         $normalize = static fn (mixed $value): mixed => $value === '' || $value === []
-            || (is_array($value) && array_filter($value, static fn (mixed $item): bool => $item !== null && $item !== '' && $item !== []) === [])
+            || (is_array($value) && array_filter($value, static fn (mixed $item): bool => ! in_array($item, [null, '', []], true)) === [])
             ? null
             : $value;
 
@@ -184,11 +184,11 @@ abstract class Filter
     {
         $value = $this->acceptedValue($this->typedValue($this->value($state)));
 
-        if ($value === null || $value === '' || $value === []) {
+        if (in_array($value, [null, '', []], true)) {
             return;
         }
 
-        if ($this->query) {
+        if ($this->query instanceof Closure) {
             ($this->query)($query, $value, $this);
 
             return;
@@ -202,7 +202,7 @@ abstract class Filter
         // A filter on "author.name" keeps the rows whose author matches.
         $relationPath = RelationPath::resolve($query->getModel(), $this->getColumn());
 
-        if ($relationPath) {
+        if ($relationPath instanceof RelationPath) {
             $query->whereHas($relationPath->relation, fn (Builder $relationQuery) => $this->whereMatches($relationQuery, $relationPath->column, $value));
 
             return;
@@ -238,13 +238,13 @@ abstract class Filter
             return;
         }
 
-        if ($this->fullTextMode) {
+        if ($this->fullTextMode instanceof FullTextMode) {
             $query->whereFullText($column, (string) $value, $this->fullTextMode->options());
 
             return;
         }
 
-        if ($this->likeMode) {
+        if ($this->likeMode instanceof LikeMode) {
             $this->likeMode->apply($query, $column, (string) $value);
 
             return;
@@ -260,17 +260,17 @@ abstract class Filter
      */
     protected function acceptedValue(mixed $value): mixed
     {
-        return is_array($value) && $this->query === null ? null : $value;
+        return is_array($value) && ! $this->query instanceof Closure ? null : $value;
     }
 
-    public function model(?string $builderName): string
+    public function getWireModel(?string $builderName): string
     {
-        return $builderName ? "dataTableStates.{$builderName}.filters.{$this->name()}" : "dataTableStates.filters.{$this->name()}";
+        return $builderName ? "dataTableStates.{$builderName}.filters.{$this->getName()}" : "dataTableStates.filters.{$this->getName()}";
     }
 
     public function render(DataTableState $state, ?string $builderName): View
     {
-        $model = $this->model($builderName);
+        $model = $this->getWireModel($builderName);
 
         return $this->makeView([
             'filter' => $this,
@@ -280,7 +280,7 @@ abstract class Filter
             'value' => $this->value($state),
             'label' => $this->getLabel(),
             'placeholder' => $this->getPlaceholder(),
-            'attributes' => $this->attributesBag(),
+            'attributes' => $this->getAttributesBag(),
         ]);
     }
 }

@@ -9,10 +9,8 @@ use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Livewire\Component;
 
 /**
- * A table built with an explicitly empty name (as opposed to PostsTable's
- * auto-derived, but still truthy, name). This is the only way to reach the
- * "flat"/unnamed branches of the query-string syncing trait methods through
- * a real DataTableBuilder, since an auto-derived name is never itself falsy.
+ * A single table made with make(name: ''): its state sits at the root of dataTableStates and of the
+ * URL (?search=...), and its export files are named after its key.
  */
 class FlatNamePostsTable extends Component
 {
@@ -26,7 +24,8 @@ class FlatNamePostsTable extends Component
             ->column(TextColumn::make('slug')->sortable())
             ->filter(SelectFilter::make('slug')->options(['flat-slug' => 'Flat slug']))
             ->perPage(5)
-            ->perPageOptions([5, 10, 15]);
+            ->perPageOptions([5, 10, 15])
+            ->exportable();
     }
 
     public function render()

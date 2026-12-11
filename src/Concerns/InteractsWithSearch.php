@@ -9,6 +9,7 @@ use Datalogix\DataTable\Filters\LikeMode;
 use Datalogix\DataTable\Support\ExactMatch;
 use Datalogix\DataTable\Support\RelationPath;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use InvalidArgumentException;
 
 trait InteractsWithSearch
@@ -20,6 +21,13 @@ trait InteractsWithSearch
     protected ?Closure $scoutSearchCallback = null;
 
     protected bool $scoutRelevanceSort = true;
+
+    /**
+     * Scout's hits for each search this builder made, by search.
+     *
+     * @var array<string, array<int, int|string>>
+     */
+    protected array $scoutKeys = [];
 
     public function searchUsing(array $columns): static
     {
@@ -58,6 +66,7 @@ trait InteractsWithSearch
     {
         $this->scoutSearch = true;
         $this->scoutSearchCallback = $callback;
+        $this->scoutKeys = [];
         $this->scoutRelevanceSort = $orderByRelevance;
 
         return $this;
@@ -76,9 +85,9 @@ trait InteractsWithSearch
 
         $columns = [];
 
-        foreach ($this->columns() as $column) {
+        foreach ($this->getColumns() as $column) {
             if ($column->isSearchable()) {
-                $columns[$column->searchColumn()] = $column->searchMode();
+                $columns[$column->getSearchColumn()] = $column->getSearchMode();
             }
         }
 
@@ -109,7 +118,7 @@ trait InteractsWithSearch
                 // "author.name" searches the author's name: a row matches when its author does.
                 $relationPath = RelationPath::resolve($nestedQuery->getModel(), $column);
 
-                if ($relationPath) {
+                if ($relationPath instanceof RelationPath) {
                     $nestedQuery->orWhereHas($relationPath->relation, fn (Builder $q) => $this->whereSearchMatches($q, $relationPath->column, $mode, $state->search));
                 } else {
                     $nestedQuery->orWhere(fn (Builder $q) => $this->whereSearchMatches($q, $column, $mode, $state->search));
@@ -133,6 +142,21 @@ trait InteractsWithSearch
     {
         $model = $query->getModel();
 
+        // Asked once per search: the rows, their count and the summaries of one render each apply() the search,
+        // and each would otherwise call the search engine again.
+        $keys = $this->scoutKeys[$state->search] ??= $this->searchScoutKeys($model, $state->search);
+
+        // Qualified: the table's query may join another table that has an "id" column too.
+        $query->whereIn($model->getQualifiedKeyName(), $keys);
+
+        return $this->scoutRelevanceSort ? $keys : null;
+    }
+
+    /**
+     * @return array<int, int|string>
+     */
+    protected function searchScoutKeys(Model $model, string $search): array
+    {
         if (! method_exists($model, 'search')) {
             throw new InvalidArgumentException(sprintf(
                 '[%s] must use the [Laravel\Scout\Searchable] trait to use Scout search.',
@@ -140,7 +164,7 @@ trait InteractsWithSearch
             ));
         }
 
-        $scoutBuilder = $model->search($state->search);
+        $scoutBuilder = $model->search($search);
 
         if ($this->scoutSearchCallback) {
             ($this->scoutSearchCallback)($scoutBuilder);
@@ -154,12 +178,7 @@ trait InteractsWithSearch
             $scoutBuilder->take((int) $limit);
         }
 
-        $keys = $scoutBuilder->keys()->values()->all();
-
-        // Qualified: the table's query may join another table that has an "id" column too.
-        $query->whereIn($model->getQualifiedKeyName(), $keys);
-
-        return $this->scoutRelevanceSort ? $keys : null;
+        return $scoutBuilder->keys()->values()->all();
     }
 
     /**
@@ -171,7 +190,7 @@ trait InteractsWithSearch
         // The positions are ours, written as numbers: as parameters, SQL Server would run out of them (2100,
         // a whereIn of the same keys already takes as many) and Postgres may sort them as text. Integer keys
         // go in as numbers too; any other key is a parameter.
-        $integers = array_filter($scoutKeys, 'is_int') === $scoutKeys;
+        $integers = array_filter($scoutKeys, is_int(...)) === $scoutKeys;
         $cases = '';
         $bindings = [];
 

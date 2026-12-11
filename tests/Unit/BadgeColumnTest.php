@@ -4,6 +4,7 @@ namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Columns\BadgeColumn;
 use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\View\ViewException;
 use ReflectionProperty;
@@ -32,108 +33,101 @@ enum FakePureStatus
     }
 }
 
-class BadgeColumnTest extends TestCase
-{
-    public function test_configure_sets_the_badge_view(): void
-    {
-        $column = BadgeColumn::make('status');
+uses(TestCase::class, RendersTallKitStubs::class);
 
-        $property = new ReflectionProperty($column, 'view');
+test('color uses a closure when configured', function () {
+    $column = BadgeColumn::make('status')->colors(fn ($value, $row) => 'closure-color-'.$value.'-'.$row['id']);
 
-        $this->assertSame('datatable::columns.badge', $property->getValue($column));
-    }
+    expect($column->getColor('open', ['id' => 1]))->toBe('closure-color-open-1');
+});
 
-    public function test_color_uses_a_closure_when_configured(): void
-    {
-        $column = BadgeColumn::make('status')->colors(function ($value, $row) {
-            return 'closure-color-'.$value.'-'.$row['id'];
-        });
+test('color looks up a scalar key in the colors array', function () {
+    $column = BadgeColumn::make('status')->colors(['open' => 'green', 'closed' => 'red']);
 
-        $this->assertSame('closure-color-open-1', $column->color('open', ['id' => 1]));
-    }
+    expect($column->getColor('open', []))->toBe('green');
+    expect($column->getColor('closed', []))->toBe('red');
+});
 
-    public function test_color_looks_up_a_scalar_key_in_the_colors_array(): void
-    {
-        $column = BadgeColumn::make('status')->colors(['open' => 'green', 'closed' => 'red']);
+test('color returns null when the array key is missing', function () {
+    $column = BadgeColumn::make('status')->colors(['open' => 'green']);
 
-        $this->assertSame('green', $column->color('open', []));
-        $this->assertSame('red', $column->color('closed', []));
-    }
+    expect($column->getColor('unknown', []))->toBeNull();
+});
 
-    public function test_color_returns_null_when_the_array_key_is_missing(): void
-    {
-        $column = BadgeColumn::make('status')->colors(['open' => 'green']);
+test('color uses a backed enums own color method when no colors array matches', function () {
+    $column = BadgeColumn::make('status');
 
-        $this->assertNull($column->color('unknown', []));
-    }
+    expect($column->getColor(FakeStatus::Open, []))->toBe('green');
+    expect($column->getColor(FakeStatus::Closed, []))->toBe('red');
+});
 
-    public function test_color_uses_a_backed_enums_own_color_method_when_no_colors_array_matches(): void
-    {
-        $column = BadgeColumn::make('status');
+test('color prefers the colors array over a backed enums color method via enum value', function () {
+    $column = BadgeColumn::make('status')->colors(['open' => 'purple']);
 
-        $this->assertSame('green', $column->color(FakeStatus::Open, []));
-        $this->assertSame('red', $column->color(FakeStatus::Closed, []));
-    }
+    expect($column->getColor(FakeStatus::Open, []))->toBe('purple');
+});
 
-    public function test_color_prefers_the_colors_array_over_a_backed_enums_color_method_via_enum_value(): void
-    {
-        $column = BadgeColumn::make('status')->colors(['open' => 'purple']);
+test('color returns null when nothing matches', function () {
+    $column = BadgeColumn::make('status');
 
-        $this->assertSame('purple', $column->color(FakeStatus::Open, []));
-    }
+    expect($column->getColor('anything', []))->toBeNull();
+    expect($column->getColor(null, []))->toBeNull();
+});
 
-    public function test_color_returns_null_when_nothing_matches(): void
-    {
-        $column = BadgeColumn::make('status');
+test('build renders the value in a badge with its color', function () {
+    $column = BadgeColumn::make('status')->colors(['open' => 'green']);
 
-        $this->assertNull($column->color('anything', []));
-        $this->assertNull($column->color(null, []));
-    }
+    $this->assertStringContainsString('<tk:badge color="green">open</tk:badge>', $column->build(['status' => 'open']));
+});
 
-    public function test_build_renders_without_throwing(): void
-    {
-        $column = BadgeColumn::make('status')->colors(['open' => 'green']);
+test('formatUsing changes the text but not the color and icon, read from the row value', function () {
+    $column = BadgeColumn::make('status')
+        ->colors(['open' => 'green'])
+        ->icons(['open' => 'lock-open'])
+        ->formatUsing(fn ($status) => ucfirst($status));
 
-        $html = $column->build(['status' => 'open']);
+    $html = $column->build(['status' => 'open']);
 
-        $this->assertStringContainsString('tk:badge', $html);
-    }
+    $this->assertStringContainsString('color="green"', $html);
+    $this->assertStringContainsString('icon="lock-open"', $html);
+    $this->assertStringContainsString('>Open</tk:badge>', $html);
+    $this->assertStringContainsString('color="green"', $column->dot()->build(['status' => 'open']));
+});
 
-    public function test_color_uses_a_pure_enums_own_color_method(): void
-    {
-        $column = BadgeColumn::make('status');
+test('build renders nothing for a blank value', function () {
+    expect(trim(BadgeColumn::make('status')->build(['status' => null])))->toBe('');
+});
 
-        $this->assertSame('yellow', $column->color(FakePureStatus::Pending, []));
-        $this->assertStringContainsString('Pending', $column->build(['status' => FakePureStatus::Pending]));
-    }
+test('color uses a pure enums own color method', function () {
+    $column = BadgeColumn::make('status');
 
-    public function test_build_refuses_a_model_as_the_export_does(): void
-    {
-        $column = BadgeColumn::make('author');
+    expect($column->getColor(FakePureStatus::Pending, []))->toBe('yellow');
+    $this->assertStringContainsString('Pending', $column->build(['status' => FakePureStatus::Pending]));
+});
 
-        // Thrown inside the view, so wrapped in a ViewException.
-        $this->expectException(ViewException::class);
-        $this->expectExceptionMessage('The data table column [author] reads a ['.Post::class.'] model');
+test('build refuses a model as the export does', function () {
+    $column = BadgeColumn::make('author');
 
-        $column->build(['author' => new Post(['title' => 'Hello'])]);
-    }
+    // Thrown inside the view, so wrapped in a ViewException.
+    $this->expectException(ViewException::class);
+    $this->expectExceptionMessage('The data table column [author] reads a ['.Post::class.'] model');
 
-    public function test_build_shows_false_as_the_text_it_exports(): void
-    {
-        $column = BadgeColumn::make('active');
+    $column->build(['author' => new Post(['title' => 'Hello'])]);
+});
 
-        $this->assertStringContainsString('>0</tk:badge>', $column->build(['active' => false]));
-        $this->assertStringContainsString('>a, b</tk:badge>', $column->build(['active' => [['a'], 'b']]));
-    }
+test('build shows false as the text it exports', function () {
+    $column = BadgeColumn::make('active');
 
-    public function test_a_subclass_overriding_configure_keeps_the_badge_view(): void
-    {
-        $column = StatusBadgeColumn::make('status');
+    $this->assertStringContainsString('>0</tk:badge>', $column->build(['active' => false]));
+    $this->assertStringContainsString('>a, b</tk:badge>', $column->build(['active' => [['a'], 'b']]));
+});
 
-        $this->assertSame('datatable::columns.badge', (new ReflectionProperty($column, 'view'))->getValue($column));
-        $this->assertSame('green', $column->color('open', []));
-    }
-}
+test('a subclass overriding configure keeps the badge view', function () {
+    $column = StatusBadgeColumn::make('status');
+
+    expect((new ReflectionProperty($column, 'view'))->getValue($column))->toBe('datatable::columns.badge');
+    expect($column->getColor('open', []))->toBe('green');
+});
 
 class StatusBadgeColumn extends BadgeColumn
 {
@@ -142,3 +136,40 @@ class StatusBadgeColumn extends BadgeColumn
         return $this->colors(['open' => 'green']);
     }
 }
+
+test('icons resolve per value like colors', function () {
+    $column = BadgeColumn::make('status')->icons(['open' => 'lock-open']);
+
+    expect($column->getIcon('open', []))->toBe('lock-open')
+        ->and($column->getIcon('closed', []))->toBeNull()
+        ->and(BadgeColumn::make('status')->getIcon('open', []))->toBeNull();
+});
+
+test('size, solid and rounded reach the badge', function () {
+    $column = BadgeColumn::make('status')->icons(['open' => 'lock-open'])->size('sm')->solid()->rounded();
+
+    expect([$column->getSize(), $column->isSolid(), $column->isRounded()])->toBe(['sm', true, true]);
+
+    $html = $column->build(['status' => 'open']);
+
+    $this->assertStringContainsString('icon="lock-open"', $html);
+    $this->assertStringContainsString('size="sm"', $html);
+    $this->assertStringContainsString('solid="solid"', $html);
+    $this->assertStringContainsString('rounded="rounded"', $html);
+    $this->assertStringContainsString('>open</tk:badge>', $html);
+});
+
+test('dot shows only a colored dot named after the value', function () {
+    $column = BadgeColumn::make('status')->colors(['open' => 'green'])->dot(pulse: true);
+
+    expect([$column->isDot(), $column->isPulse()])->toBe([true, true])
+        ->and($column->dot(false, pulse: true)->isPulse())->toBeFalse();
+
+    $html = $column->dot(pulse: true)->build(['status' => 'open']);
+
+    $this->assertStringContainsString('dot="dot"', $html);
+    $this->assertStringContainsString('pulse="pulse"', $html);
+    $this->assertStringContainsString('color="green"', $html);
+    $this->assertStringContainsString('label="open"', $html);
+    expect(trim($column->build(['status' => null])))->toBe('');
+});

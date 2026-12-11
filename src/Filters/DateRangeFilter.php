@@ -30,14 +30,63 @@ class DateRangeFilter extends RangeFilter
     }
 
     /**
-     * Whether the column holds dates without a time (true) or date-times (false); left unset, the model's cast says,
-     * or else the column's type in the database.
+     * The column holds dates without a time, matched as they are stored. Without date()/dateTime(), the model's
+     * cast says, or else the column's type in the database.
      */
-    public function dateOnly(?bool $dateOnly = true): static
+    public function date(): static
     {
-        $this->dateOnly = $dateOnly;
+        $this->dateOnly = true;
 
         return $this;
+    }
+
+    /**
+     * The column holds date-times: each day is the whole day in the filter's timezone.
+     */
+    public function dateTime(): static
+    {
+        $this->dateOnly = false;
+
+        return $this;
+    }
+
+    /**
+     * tallkit's date picker, picking the range on a calendar, with presets (Today, Last 7 days...).
+     */
+    protected function defaultView(): ?string
+    {
+        return 'datatable::filters.date-range';
+    }
+
+    /**
+     * Also the "2026-01-01/2026-01-31" the date picker sends, besides ['from' => ..., 'to' => ...].
+     */
+    protected function acceptedValue(mixed $value): mixed
+    {
+        if (is_string($value) && ! $this->query instanceof \Closure) {
+            [$from, $to] = array_pad(explode('/', $value, 2), 2, '');
+            $value = ['from' => $from, 'to' => $to];
+        }
+
+        return parent::acceptedValue($value);
+    }
+
+    /**
+     * The range as the date picker takes it: "from/to", either end possibly empty.
+     *
+     * @internal Used by the package's views.
+     */
+    public function getPickerValue(mixed $value): ?string
+    {
+        if (is_string($value)) {
+            return $value === '' ? null : $value;
+        }
+
+        if (! is_array($value) || ($value['from'] ?? $value['to'] ?? null) === null) {
+            return null;
+        }
+
+        return ($value['from'] ?? '').'/'.($value['to'] ?? '');
     }
 
     protected function isValidBound(string $bound): bool
@@ -76,7 +125,7 @@ class DateRangeFilter extends RangeFilter
 
         // "author.birthday" is read on the author's model; "authors.birthday" of a join only has its column's type.
         if (str_contains($column, '.')) {
-            if (($path = RelationPath::resolve($model, $column)) !== null) {
+            if (($path = RelationPath::resolve($model, $column)) instanceof RelationPath) {
                 $model = $path->relations[array_key_last($path->relations)]->getRelated();
                 [$query, $name] = [$model->newQuery(), $path->column];
             } elseif (Str::beforeLast($column, '.') === $model->getTable()) {
@@ -96,7 +145,7 @@ class DateRangeFilter extends RangeFilter
         return ColumnType::of($query, $name) === 'date';
     }
 
-    public function inputType(): string
+    public function getInputType(): string
     {
         return 'date';
     }

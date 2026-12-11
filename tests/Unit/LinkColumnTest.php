@@ -8,7 +8,6 @@ use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\HtmlString;
 use Illuminate\View\ViewException;
-use ReflectionProperty;
 
 enum LinkStatus: string
 {
@@ -25,163 +24,131 @@ class LinkAuthor extends Model
     protected $guarded = [];
 }
 
-class LinkColumnTest extends TestCase
-{
-    use RendersTallKitStubs;
+uses(TestCase::class, RendersTallKitStubs::class);
 
-    public function test_configure_sets_the_link_view(): void
-    {
-        $column = LinkColumn::make('website');
+test('get url defaults to the value itself when it is a string', function () {
+    $column = LinkColumn::make('website');
 
-        $property = new ReflectionProperty($column, 'view');
+    expect($column->getUrl('https://example.com', []))->toBe('https://example.com');
+});
 
-        $this->assertSame('datatable::columns.link', $property->getValue($column));
-    }
+test('get url returns null when the value is not a string and no url is configured', function () {
+    $column = LinkColumn::make('website');
 
-    public function test_resolve_url_defaults_to_the_value_itself_when_it_is_a_string(): void
-    {
-        $column = LinkColumn::make('website');
+    expect($column->getUrl(null, []))->toBeNull();
+    expect($column->getUrl(42, []))->toBeNull();
+    expect($column->getUrl('', []))->toBeNull();
+});
 
-        $this->assertSame('https://example.com', $column->resolveUrl('https://example.com', []));
-    }
+test('url accepts a static string overriding the value', function () {
+    $column = LinkColumn::make('name')->url('/users/1');
 
-    public function test_resolve_url_returns_null_when_the_value_is_not_a_string_and_no_url_is_configured(): void
-    {
-        $column = LinkColumn::make('website');
+    expect($column->getUrl('Bob', []))->toBe('/users/1');
+});
 
-        $this->assertNull($column->resolveUrl(null, []));
-        $this->assertNull($column->resolveUrl(42, []));
-        $this->assertNull($column->resolveUrl('', []));
-    }
+test('url accepts a closure receiving the value and row', function () {
+    $column = LinkColumn::make('name')->url(fn ($value, $row) => '/users/'.$row['id']);
 
-    public function test_url_accepts_a_static_string_overriding_the_value(): void
-    {
-        $column = LinkColumn::make('name')->url('/users/1');
+    expect($column->getUrl('Bob', ['id' => 7]))->toBe('/users/7');
+});
 
-        $this->assertSame('/users/1', $column->resolveUrl('Bob', []));
-    }
+test('get url drops a javascript url coming from the value', function () {
+    $column = LinkColumn::make('website');
 
-    public function test_url_accepts_a_closure_receiving_the_value_and_row(): void
-    {
-        $column = LinkColumn::make('name')->url(fn ($value, $row) => '/users/'.$row['id']);
+    expect($column->getUrl('javascript:alert(document.cookie)', []))->toBeNull();
+});
 
-        $this->assertSame('/users/7', $column->resolveUrl('Bob', ['id' => 7]));
-    }
+test('get url drops an unsafe url built by a closure', function () {
+    $column = LinkColumn::make('name')->url(fn ($value, $row) => $row['website']);
 
-    public function test_resolve_url_drops_a_javascript_url_coming_from_the_value(): void
-    {
-        $column = LinkColumn::make('website');
+    expect($column->getUrl('Bob', ['website' => 'javascript:alert(1)']))->toBeNull();
+});
 
-        $this->assertNull($column->resolveUrl('javascript:alert(document.cookie)', []));
-    }
+test('build renders an unsafe value as plain text instead of a link', function () {
+    $column = LinkColumn::make('website');
 
-    public function test_resolve_url_drops_an_unsafe_url_built_by_a_closure(): void
-    {
-        $column = LinkColumn::make('name')->url(fn ($value, $row) => $row['website']);
+    $html = $column->build(['website' => 'javascript:alert(1)']);
 
-        $this->assertNull($column->resolveUrl('Bob', ['website' => 'javascript:alert(1)']));
-    }
+    $this->assertStringNotContainsString('href', $html);
+    $this->assertStringContainsString('javascript:alert(1)', $html);
+});
 
-    public function test_build_renders_an_unsafe_value_as_plain_text_instead_of_a_link(): void
-    {
-        $column = LinkColumn::make('website');
+test('external is off by default and can be turned on and off', function () {
+    $column = LinkColumn::make('website');
 
-        $html = $column->build(['website' => 'javascript:alert(1)']);
+    expect($column->isExternal())->toBeFalse()
+        ->and($column->external()->isExternal())->toBeTrue()
+        ->and($column->external(false)->isExternal())->toBeFalse();
+});
 
-        $this->assertStringNotContainsString('href', $html);
-        $this->assertStringContainsString('javascript:alert(1)', $html);
-    }
+test('build renders an external link with the resolved url', function () {
+    $column = LinkColumn::make('website')->external();
 
-    public function test_target_defaults_to_null(): void
-    {
-        $column = LinkColumn::make('website');
+    $html = $column->build(['website' => 'https://example.com']);
 
-        $this->assertNull($column->getTarget());
-    }
+    $this->assertStringContainsString('tk:link', $html);
+    $this->assertStringContainsString('href="https://example.com"', $html);
+    $this->assertStringContainsString('external="external"', $html);
+    $this->assertStringContainsString('>https://example.com<', $html);
+});
 
-    public function test_target_defaults_to_blank_when_called_without_arguments(): void
-    {
-        $column = LinkColumn::make('website')->target();
+test('build renders an internal link when the column is not external', function () {
+    $html = LinkColumn::make('website')->build(['website' => 'https://example.com']);
 
-        $this->assertSame('_blank', $column->getTarget());
-    }
+    $this->assertStringContainsString('href="https://example.com"', $html);
+    $this->assertStringNotContainsString('external=', $html);
+});
 
-    public function test_target_accepts_an_explicit_value_or_null(): void
-    {
-        $column = LinkColumn::make('website')->target('_self');
+test('build falls back to the plain value when no url resolves', function () {
+    $column = LinkColumn::make('rank');
 
-        $this->assertSame('_self', $column->getTarget());
+    $html = $column->build(['rank' => 3]);
 
-        $column->target(null);
+    $this->assertStringNotContainsString('tk:link', $html);
+    expect(trim($html))->toBe('3');
+});
 
-        $this->assertNull($column->getTarget());
-    }
+test('build shows an enum or a list as the text it exports', function () {
+    $column = LinkColumn::make('status');
 
-    public function test_build_renders_a_link_with_the_resolved_url_and_target(): void
-    {
-        $column = LinkColumn::make('website')->target();
+    expect(trim($column->build(['status' => LinkStatus::Open])))->toBe('open');
+    expect(trim($column->build(['status' => LinkKind::Draft])))->toBe('Draft');
+    expect(trim($column->build(['status' => ['a', 'b']])))->toBe('a, b');
+});
 
-        $html = $column->build(['website' => 'https://example.com']);
+test('build keeps the markup format using gives as the link text', function () {
+    $column = LinkColumn::make('website')->formatUsing(fn () => new HtmlString('<b>Site</b>'));
 
-        $this->assertStringContainsString('tk:link', $html);
-        $this->assertStringContainsString('href="https://example.com"', $html);
-        $this->assertStringContainsString('target="_blank"', $html);
-        $this->assertStringContainsString('>https://example.com<', $html);
-    }
+    $html = $column->build(['website' => 'https://example.com']);
 
-    public function test_build_renders_no_target_when_the_column_has_none(): void
-    {
-        $html = LinkColumn::make('website')->build(['website' => 'https://example.com']);
+    $this->assertStringContainsString('href="https://example.com"', $html);
+    $this->assertStringContainsString('><b>Site</b><', $html);
+});
 
-        $this->assertStringContainsString('href="https://example.com"', $html);
-        $this->assertStringNotContainsString('target=', $html);
-    }
+test('build refuses a model as the export does', function () {
+    $column = LinkColumn::make('author');
 
-    public function test_build_falls_back_to_the_plain_value_when_no_url_resolves(): void
-    {
-        $column = LinkColumn::make('rank');
+    // Thrown inside the view, so wrapped in a ViewException.
+    $this->expectException(ViewException::class);
+    $this->expectExceptionMessage('The data table column [author] reads a ['.LinkAuthor::class.'] model');
 
-        $html = $column->build(['rank' => 3]);
+    $column->build(['author' => new LinkAuthor(['name' => 'Ada'])]);
+});
 
-        $this->assertStringNotContainsString('tk:link', $html);
-        $this->assertSame('3', trim($html));
-    }
+test('build renders no link for a blank value', function () {
+    $column = LinkColumn::make('website')->url('https://example.com');
 
-    public function test_build_shows_an_enum_or_a_list_as_the_text_it_exports(): void
-    {
-        $column = LinkColumn::make('status');
+    expect(trim($column->build(['website' => null])))->toBe('');
+});
 
-        $this->assertSame('open', trim($column->build(['status' => LinkStatus::Open])));
-        $this->assertSame('Draft', trim($column->build(['status' => LinkKind::Draft])));
-        $this->assertSame('a, b', trim($column->build(['status' => ['a', 'b']])));
-    }
+test('build links the text to a static url', function () {
+    $column = LinkColumn::make('website')->url('https://example.com');
 
-    public function test_build_keeps_the_markup_format_using_gives_as_the_link_text(): void
-    {
-        $column = LinkColumn::make('website')->formatUsing(fn () => new HtmlString('<b>Site</b>'));
+    $this->assertStringContainsString('href="https://example.com"', $column->build(['website' => 'Example']));
+});
 
-        $html = $column->build(['website' => 'https://example.com']);
+test('build escapes an entity encoded scheme so the browser reads it as a relative url', function () {
+    $html = LinkColumn::make('website')->build(['website' => '&#106;avascript:alert(1)']);
 
-        $this->assertStringContainsString('href="https://example.com"', $html);
-        $this->assertStringContainsString('><b>Site</b><', $html);
-    }
-
-    public function test_build_refuses_a_model_as_the_export_does(): void
-    {
-        $column = LinkColumn::make('author');
-
-        // Thrown inside the view, so wrapped in a ViewException.
-        $this->expectException(ViewException::class);
-        $this->expectExceptionMessage('The data table column [author] reads a ['.LinkAuthor::class.'] model');
-
-        $column->build(['author' => new LinkAuthor(['name' => 'Ada'])]);
-    }
-
-    public function test_build_renders_no_link_for_a_blank_value(): void
-    {
-        $column = LinkColumn::make('website')->url('https://example.com');
-
-        $this->assertSame('', trim($column->build(['website' => null])));
-        $this->assertStringContainsString('href="https://example.com"', $column->build(['website' => 'Example']));
-    }
-}
+    $this->assertStringContainsString('href="&amp;#106;avascript:alert(1)"', $html);
+});

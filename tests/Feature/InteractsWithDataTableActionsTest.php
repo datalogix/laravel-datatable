@@ -2,75 +2,110 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
+use Datalogix\DataTable\Actions\Action;
+use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsActionsTable;
 use Datalogix\DataTable\Tests\TestCase;
 use Livewire\Livewire;
 use LogicException;
 
-class InteractsWithDataTableActionsTest extends TestCase
-{
-    public function test_running_an_action_invokes_the_configured_component_method(): void
-    {
-        $post = Post::create(['title' => 'First post', 'is_admin' => false]);
+uses(TestCase::class);
 
-        Livewire::test(PostsActionsTable::class)
-            ->call('runDataTableAction', 'actionsTable', 'approve', $post->id);
+test('running an action invokes the configured component method', function () {
+    $post = Post::create(['title' => 'First post', 'is_admin' => false]);
 
-        $this->assertSame('approved', $post->refresh()->slug);
-    }
+    Livewire::test(PostsActionsTable::class)
+        ->call('runDataTableAction', 'actionsTable', 'approve', $post->id);
 
-    public function test_running_an_unknown_action_throws_a_logic_exception(): void
-    {
-        $post = Post::create(['title' => 'First post']);
+    expect($post->refresh()->slug)->toBe('approved');
+});
 
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Data table [actionsTable] has no action named [missing].');
+test('running an action with a string key finds the record', function () {
+    $post = Post::create(['title' => 'First post']);
 
-        Livewire::test(PostsActionsTable::class)
-            ->call('runDataTableAction', 'actionsTable', 'missing', $post->id);
-    }
+    Livewire::test(PostsActionsTable::class)
+        ->call('runDataTableAction', 'actionsTable', 'approve', (string) $post->id);
 
-    public function test_running_an_action_with_a_key_that_is_not_a_plain_one_is_not_found(): void
-    {
-        $post = Post::create(['title' => 'First post', 'is_admin' => false]);
+    expect($post->refresh()->slug)->toBe('approved');
+});
 
-        foreach ([[$post->id], null, '', ['id' => $post->id]] as $recordKey) {
-            Livewire::test(PostsActionsTable::class)
-                ->call('runDataTableAction', 'actionsTable', 'approve', $recordKey)
-                ->assertNotFound();
+test('running an action returns what its handler returns', function () {
+    $post = Post::create(['title' => 'First post']);
+
+    Livewire::test(TitleActionPostsTable::class)
+        ->call('runDataTableAction', 'actionsTable', 'title', $post->id)
+        ->assertReturned('First post');
+});
+
+test('an action is found by its whole name only', function () {
+    $post = Post::create(['title' => 'First post']);
+    $test = Livewire::test(PostsActionsTable::class);
+
+    // Every name begins with '', and "approve" with 'appr': neither is the name of an action.
+    foreach (['', 'appr'] as $name) {
+        try {
+            $test->call('runDataTableAction', 'actionsTable', $name, $post->id);
+            $this->fail("[{$name}] ran an action.");
+        } catch (LogicException $e) {
+            expect($e->getMessage())->toBe("Data table [actionsTable] has no action named [{$name}].");
         }
 
-        $this->assertNull($post->refresh()->slug);
+        try {
+            $test->call('runDataTableBulkAction', 'actionsTable', $name, [$post->id]);
+            $this->fail("[{$name}] ran a bulk action.");
+        } catch (LogicException $e) {
+            expect($e->getMessage())->toBe("Data table [actionsTable] has no bulk action named [{$name}].");
+        }
     }
 
-    public function test_running_an_action_against_a_record_that_does_not_exist_is_not_found(): void
-    {
+    expect($post->refresh()->slug)->toBeNull();
+    expect(Post::count())->toBe(1);
+});
+
+test('running an action with a key that is not a plain one is not found', function () {
+    $post = Post::create(['title' => 'First post', 'is_admin' => false]);
+
+    foreach ([[$post->id], null, '', ['id' => $post->id]] as $recordKey) {
         Livewire::test(PostsActionsTable::class)
-            ->call('runDataTableAction', 'actionsTable', 'approve', 999)
+            ->call('runDataTableAction', 'actionsTable', 'approve', $recordKey)
             ->assertNotFound();
     }
 
-    public function test_running_an_action_that_is_not_visible_for_the_record_is_forbidden_server_side_even_if_forged(): void
+    expect($post->refresh()->slug)->toBeNull();
+});
+
+test('running an action against a record that does not exist is not found', function () {
+    Livewire::test(PostsActionsTable::class)
+        ->call('runDataTableAction', 'actionsTable', 'approve', 999)
+        ->assertNotFound();
+});
+
+test('running an action that is not visible for the record is forbidden server side even if forged', function () {
+    $post = Post::make(['title' => 'Admin post']);
+    $post->forceFill(['is_admin' => true])->save();
+
+    Livewire::test(PostsActionsTable::class)
+        ->call('runDataTableAction', 'actionsTable', 'approve', $post->id)
+        ->assertForbidden();
+
+    expect($post->refresh()->slug)->toBeNull();
+});
+
+test('an action hidden from the ui is still rejected when invoked directly', function () {
+    $post = Post::create(['title' => 'First post']);
+
+    Livewire::test(PostsActionsTable::class)
+        ->call('runDataTableAction', 'actionsTable', 'forbidden', $post->id)
+        ->assertForbidden();
+
+    expect($post->refresh()->slug)->toBeNull();
+});
+
+class TitleActionPostsTable extends PostsActionsTable
+{
+    public function actionsTable(): DataTableBuilder
     {
-        $post = Post::make(['title' => 'Admin post']);
-        $post->forceFill(['is_admin' => true])->save();
-
-        Livewire::test(PostsActionsTable::class)
-            ->call('runDataTableAction', 'actionsTable', 'approve', $post->id)
-            ->assertForbidden();
-
-        $this->assertNull($post->refresh()->slug);
-    }
-
-    public function test_an_action_hidden_from_the_ui_is_still_rejected_when_invoked_directly(): void
-    {
-        $post = Post::create(['title' => 'First post']);
-
-        Livewire::test(PostsActionsTable::class)
-            ->call('runDataTableAction', 'actionsTable', 'forbidden', $post->id)
-            ->assertForbidden();
-
-        $this->assertNull($post->refresh()->slug);
+        return parent::actionsTable()->action(Action::make('title')->handleUsing(fn (Post $post) => $post->title));
     }
 }

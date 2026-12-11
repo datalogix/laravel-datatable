@@ -6,76 +6,98 @@ use Datalogix\DataTable\Import\ImportConfiguration;
 use Datalogix\DataTable\Import\RowValidator;
 use Datalogix\DataTable\Tests\TestCase;
 
-class RowValidatorTest extends TestCase
-{
-    public function test_it_returns_no_messages_when_the_configuration_has_no_fields(): void
-    {
-        $config = new ImportConfiguration;
-        $validator = new RowValidator;
+uses(TestCase::class);
 
-        $this->assertSame([], $validator->validate($config, ['title' => '']));
-    }
+test('it returns no messages when the configuration has no fields', function () {
+    $config = new ImportConfiguration;
+    $validator = new RowValidator;
 
-    public function test_it_returns_no_messages_when_the_row_satisfies_every_rule(): void
-    {
-        $config = new ImportConfiguration;
-        $config->field('title', fn ($field) => $field->required());
+    expect($validator->validate($config, ['title' => '']))->toBe([]);
+});
 
-        $validator = new RowValidator;
+test('it returns no messages when the row satisfies every rule', function () {
+    $config = new ImportConfiguration;
+    $config->field('title', fn ($field) => $field->required());
 
-        $this->assertSame([], $validator->validate($config, ['title' => 'Hello world']));
-    }
+    $validator = new RowValidator;
 
-    public function test_it_returns_messages_when_the_row_fails_at_least_one_rule(): void
-    {
-        $config = new ImportConfiguration;
-        $config->field('title', fn ($field) => $field->required());
+    expect($validator->validate($config, ['title' => 'Hello world']))->toBe([]);
+});
 
-        $validator = new RowValidator;
+test('it returns messages when the row fails at least one rule', function () {
+    $config = new ImportConfiguration;
+    $config->field('title', fn ($field) => $field->required());
 
-        $messages = $validator->validate($config, ['title' => '']);
+    $validator = new RowValidator;
 
-        $this->assertCount(1, $messages);
-        $this->assertSame('The Title field is required.', $messages[0]);
-    }
+    $messages = $validator->validate($config, ['title' => '']);
 
-    public function test_messages_name_each_field_by_its_label(): void
-    {
-        $config = new ImportConfiguration;
-        $config->field('first_name', fn ($field) => $field->required()->label('Nome'));
+    expect($messages)->toHaveCount(1);
+    expect($messages[0])->toBe('The Title field is required.');
+});
 
-        $this->assertSame(['The Nome field is required.'], (new RowValidator)->validate($config, ['first_name' => '']));
-    }
+test('messages name each field by its label', function () {
+    $config = new ImportConfiguration;
+    $config->field('first_name', fn ($field) => $field->required()->label('Nome'));
 
-    public function test_the_rules_are_read_once_per_configuration(): void
-    {
-        $config = new ImportConfiguration;
-        $config->field('title', fn ($field) => $field->required());
+    expect((new RowValidator)->validate($config, ['first_name' => '']))->toBe(['The Nome field is required.']);
+});
 
-        $validator = new RowValidator;
-        $validator->validate($config, ['title' => '']);
+test('the rules are read once per configuration', function () {
+    $config = new ImportConfiguration;
+    $config->field('title', fn ($field) => $field->required());
 
-        // Changed after the first row: the import goes on with the rules it started with.
-        $config->field('title', fn ($field) => $field->required(false));
+    $validator = new RowValidator;
+    $validator->validate($config, ['title' => '']);
 
-        $this->assertCount(1, $validator->validate($config, ['title' => '']));
+    // Changed after the first row: the import goes on with the rules it started with.
+    $config->field('title', fn ($field) => $field->required(false));
 
-        $other = new ImportConfiguration;
-        $other->field('title');
+    expect($validator->validate($config, ['title' => '']))->toHaveCount(1);
+});
 
-        $this->assertSame([], $validator->validate($other, ['title' => '']));
-    }
+test('another configuration starts from its own rules only', function () {
+    $config = new ImportConfiguration;
+    $config->field('title', fn ($field) => $field->required());
 
-    public function test_it_can_report_multiple_failing_fields(): void
-    {
-        $config = new ImportConfiguration;
-        $config->field('title', fn ($field) => $field->required());
-        $config->field('slug', fn ($field) => $field->required()->rules(['alpha']));
+    $validator = new RowValidator;
+    expect($validator->validate($config, ['title' => '', 'slug' => '']))->toHaveCount(1);
 
-        $validator = new RowValidator;
+    $other = new ImportConfiguration;
+    $other->field('slug');
 
-        $messages = $validator->validate($config, ['title' => '', 'slug' => '123']);
+    expect($validator->validate($other, ['title' => '', 'slug' => '']))->toBe([]);
+});
 
-        $this->assertCount(2, $messages);
-    }
-}
+test('messages use the translated label', function () {
+    app('translator')->addLines(['*.Post title' => 'Título do post'], 'en');
+
+    $config = new ImportConfiguration;
+    $config->field('title', fn ($field) => $field->required()->label('Post title'));
+
+    expect((new RowValidator)->validate($config, ['title' => '']))->toBe(['The Título do post field is required.']);
+});
+
+test('it can report multiple failing fields', function () {
+    $config = new ImportConfiguration;
+    $config->field('title', fn ($field) => $field->required());
+    $config->field('slug', fn ($field) => $field->required()->rules(['alpha']));
+
+    $validator = new RowValidator;
+
+    $messages = $validator->validate($config, ['title' => '', 'slug' => '123']);
+
+    expect($messages)->toHaveCount(2);
+});
+
+test('a field an exclude rule left out of one row is still checked in the rows after it', function () {
+    $config = new ImportConfiguration;
+    $config->field('title');
+    $config->field('slug', fn ($field) => $field->rules(['exclude_if:title,skip', 'integer']));
+
+    $validator = new RowValidator;
+
+    expect($validator->validate($config, ['title' => 'x', 'slug' => 'abc']))->toHaveCount(1)
+        ->and($validator->validate($config, ['title' => 'skip', 'slug' => 'abc']))->toBe([])
+        ->and($validator->validate($config, ['title' => 'x', 'slug' => 'abc']))->toHaveCount(1);
+});

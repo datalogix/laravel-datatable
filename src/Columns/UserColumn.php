@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Columns;
 
+use Closure;
 use Datalogix\DataTable\Support\RelationPath;
 use Illuminate\Database\Eloquent\Model;
 
@@ -16,6 +17,10 @@ class UserColumn extends Column
      */
     protected bool $isRelation = false;
 
+    protected ?string $size = null;
+
+    protected null|bool|Closure $subtitle = null;
+
     protected function defaultView(): ?string
     {
         return $this->resolveView();
@@ -27,33 +32,71 @@ class UserColumn extends Column
      */
     public function usingModel(Model $model): static
     {
-        if ($this->isRelation || RelationPath::relationPrefix($model, $this->name()) !== $this->name()) {
+        if ($this->isRelation || RelationPath::relationPrefix($model, $this->getName()) !== $this->getName()) {
             return $this;
         }
 
-        $previous = $this->queryColumn();
+        $previous = $this->getQueryColumn();
         $this->isRelation = true;
         $this->moveQueriesFrom($previous);
 
         return $this;
     }
 
-    public function queryColumn(): string
+    /**
+     * xs, sm, md (the default), lg, xl, 2xl or 3xl: the avatar's and the texts'.
+     */
+    public function size(?string $size): static
     {
-        return $this->isRelation ? $this->name().'.name' : $this->name();
+        $this->size = $size;
+
+        return $this;
+    }
+
+    public function getSize(): ?string
+    {
+        return $this->size;
+    }
+
+    /**
+     * The text under the name: a closure getting the user and the row, or false for the name alone. By default,
+     * the user's description, else the email.
+     */
+    public function subtitle(bool|Closure $subtitle): static
+    {
+        $this->subtitle = $subtitle;
+
+        return $this;
+    }
+
+    /**
+     * @return array<string, mixed> The tk:avatar.profile props that set the text under the name, if any.
+     */
+    public function getSubtitleProps(mixed $user, mixed $row): array
+    {
+        return match (true) {
+            $this->subtitle instanceof Closure => ['description' => ($this->subtitle)($user, $row)],
+            $this->subtitle === false => ['description' => '', 'show-email' => false],
+            default => [],
+        };
+    }
+
+    public function getQueryColumn(): string
+    {
+        return $this->isRelation ? $this->getName().'.name' : $this->getName();
     }
 
     /**
      * The related user, or the row itself when the column names one of its attributes: a relation with no
      * user (a post without an author) is nobody, never the row.
      */
-    public function user(mixed $value, mixed $row): mixed
+    public function getUser(mixed $value, mixed $row): mixed
     {
         if ($value instanceof Model || is_array($value)) {
             return $value;
         }
 
-        $isRelation = $this->isRelation || ($row instanceof Model && RelationPath::relationPrefix($row, $this->name()) !== null);
+        $isRelation = $this->isRelation || ($row instanceof Model && RelationPath::relationPrefix($row, $this->getName()) !== null);
 
         return $isRelation ? null : $row;
     }

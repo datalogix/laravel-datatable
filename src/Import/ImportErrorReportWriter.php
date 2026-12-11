@@ -19,7 +19,7 @@ class ImportErrorReportWriter
 
     public function writeError(ImportRowError $error): void
     {
-        if ($this->writer === null) {
+        if (! $this->writer instanceof CsvExportWriter) {
             $this->writer = new CsvExportWriter($this->destination);
             $this->writer->open();
             $this->writer->writeHeader([$this->reportColumn('row'), $this->reportColumn('errors'), ...$this->header]);

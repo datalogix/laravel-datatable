@@ -9,7 +9,8 @@ use Livewire\Component;
 
 /**
  * A data table where the user can pin columns: title starts pinned (so the user can unpin it), slug can be
- * pinned, is_admin opts out. Each has a filter, so the filter row (plain HTML) shows what a cell gets.
+ * pinned, is_admin opts out. Only slug has a filter: the filter row (plain HTML) still has a cell under every
+ * column, and shows what each gets.
  */
 class PostsTableWithPinnableColumns extends Component
 {
@@ -19,10 +20,10 @@ class PostsTableWithPinnableColumns extends Component
     {
         return DataTableBuilder::make()
             ->for(Post::class)
-            ->column(TextColumn::make('title')->sticky()->filterable())
+            ->column(TextColumn::make('title')->sticky())
             ->column(TextColumn::make('slug')->filterable())
-            ->column(TextColumn::make('is_admin')->pinnable(false)->filterable())
-            ->columnPinnable();
+            ->column(TextColumn::make('is_admin')->pinnable(false))
+            ->pinnableColumns();
     }
 
     public function render()

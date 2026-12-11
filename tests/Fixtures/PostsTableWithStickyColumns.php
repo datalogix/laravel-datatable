@@ -8,8 +8,9 @@ use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Livewire\Component;
 
 /**
- * A data table with two sticky columns and a filter under every column, and no opinion about dragging or
- * resizing (the table's defaults apply), used to prove the sticky cells and their offsets are rendered.
+ * A data table with two sticky columns and a filter on the column between them (so the filter row's cells under
+ * the sticky ones have no filter), and no opinion about dragging or resizing (the table's defaults apply), used to
+ * prove the sticky cells and their offsets are rendered.
  */
 class PostsTableWithStickyColumns extends Component
 {
@@ -19,9 +20,9 @@ class PostsTableWithStickyColumns extends Component
     {
         return DataTableBuilder::make()
             ->for(Post::class)
-            ->column(TextColumn::make('title')->sticky()->filterable())
+            ->column(TextColumn::make('title')->sticky())
             ->column(TextColumn::make('slug')->filterable())
-            ->column(TextColumn::make('is_admin')->sticky()->filterable());
+            ->column(TextColumn::make('is_admin')->sticky());
     }
 
     public function render()

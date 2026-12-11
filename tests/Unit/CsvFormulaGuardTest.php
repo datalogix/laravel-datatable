@@ -3,44 +3,39 @@
 namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Support\CsvFormulaGuard;
-use PHPUnit\Framework\TestCase;
 
-class CsvFormulaGuardTest extends TestCase
-{
-    public function test_it_leaves_an_empty_string_untouched(): void
-    {
-        $this->assertSame('', CsvFormulaGuard::sanitize(''));
-    }
+test('it leaves an empty string untouched', function () {
+    expect(CsvFormulaGuard::sanitize(''))->toBe('');
+});
 
-    public function test_it_leaves_a_safe_value_untouched(): void
-    {
-        $this->assertSame('Hello world', CsvFormulaGuard::sanitize('Hello world'));
-    }
+test('it leaves a safe value untouched', function () {
+    expect(CsvFormulaGuard::sanitize('Hello world'))->toBe('Hello world');
+});
 
-    public function test_it_prefixes_values_that_start_with_a_formula_trigger_character(): void
-    {
-        $this->assertSame("'=SUM(A1:A2)", CsvFormulaGuard::sanitize('=SUM(A1:A2)'));
-        $this->assertSame("'+1+2", CsvFormulaGuard::sanitize('+1+2'));
-        $this->assertSame("'-1+2", CsvFormulaGuard::sanitize('-1+2'));
-        $this->assertSame("'-0x1", CsvFormulaGuard::sanitize('-0x1'));
-        $this->assertSame("'@example.com", CsvFormulaGuard::sanitize('@example.com'));
-        $this->assertSame("'\tTabbed", CsvFormulaGuard::sanitize("\tTabbed"));
-        $this->assertSame("'\rCarriage", CsvFormulaGuard::sanitize("\rCarriage"));
-    }
+dataset('formulaLikeValues', fn () => [
+    'equals sign' => ['=SUM(A1:A2)'],
+    'plus sign' => ['+1+2'],
+    'minus sign' => ['-1+2'],
+    'minus sign before a hex literal' => ['-0x1'],
+    'at sign' => ['@example.com'],
+    'tab' => ["\tTabbed"],
+    'carriage return' => ["\rCarriage"],
+]);
 
-    public function test_it_leaves_numeric_text_alone_since_it_is_no_formula(): void
-    {
-        // An apostrophe would come back with the value when the file is imported again.
-        $this->assertSame('+5511999999999', CsvFormulaGuard::sanitize('+5511999999999'));
-        $this->assertSame('-0012', CsvFormulaGuard::sanitize('-0012'));
-        $this->assertSame('-12.50', CsvFormulaGuard::sanitize('-12.50'));
-    }
+test('it prefixes values that start with a formula trigger character', function (string $value) {
+    expect(CsvFormulaGuard::sanitize($value))->toBe("'".$value);
+})->with('formulaLikeValues');
 
-    public function test_sanitize_row_guards_strings_and_leaves_other_values_alone(): void
-    {
-        $this->assertSame(
-            ["'=cmd", 'safe', -12.5, -3, null, true],
-            CsvFormulaGuard::sanitizeRow(['=cmd', 'safe', -12.5, -3, null, true]),
-        );
-    }
-}
+dataset('numericValues', fn () => [
+    'phone number with a plus sign' => ['+5511999999999'],
+    'negative number with leading zeros' => ['-0012'],
+    'negative decimal' => ['-12.50'],
+]);
+
+test('it leaves numeric text alone since it is no formula', function (string $value) {
+    expect(CsvFormulaGuard::sanitize($value))->toBe($value);
+})->with('numericValues');
+
+test('sanitize row guards strings and leaves other values alone', function () {
+    expect(CsvFormulaGuard::sanitizeRow(['=cmd', 'safe', -12.5, -3, null, true]))->toBe(["'=cmd", 'safe', -12.5, -3, null, true]);
+});

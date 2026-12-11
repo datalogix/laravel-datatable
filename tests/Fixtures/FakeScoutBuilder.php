@@ -4,10 +4,11 @@ namespace Datalogix\DataTable\Tests\Fixtures;
 
 use Illuminate\Support\Collection;
 
+/**
+ * The part of Laravel\Scout\Builder applyScoutSearch() uses: $limit, take() and keys().
+ */
 class FakeScoutBuilder
 {
-    public bool $callbackReceived = false;
-
     public ?int $limit = null;
 
     public function __construct(protected array $keys) {}
@@ -22,10 +23,5 @@ class FakeScoutBuilder
     public function keys(): Collection
     {
         return collect($this->keys);
-    }
-
-    public function markCallbackReceived(): void
-    {
-        $this->callbackReceived = true;
     }
 }

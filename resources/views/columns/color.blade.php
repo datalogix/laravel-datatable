@@ -1,5 +1,5 @@
 @if (! blank($value))
-    @php $color = $column->cssColor($value); @endphp
+    @php $color = $column->getCssColor($value); @endphp
     <span class="inline-flex items-center gap-2">
         @if ($color !== null)
             <span

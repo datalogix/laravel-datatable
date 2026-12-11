@@ -7,49 +7,63 @@ use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Contracts\Database\ModelIdentifier;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 
-class MountStateSnapshotModelsTest extends TestCase
-{
-    public function test_a_model_goes_to_the_job_as_its_identifier_and_comes_back_fresh(): void
+uses(TestCase::class);
+
+test('a model goes to the job as its identifier and comes back fresh', function () {
+    $post = Post::create(['title' => 'Before', 'slug' => 'before']);
+    $component = new class
     {
-        $post = Post::create(['title' => 'Before', 'slug' => 'before']);
-        $component = new class
-        {
-            public ?Post $post = null;
-        };
-        $component->post = $post;
+        public ?Post $post = null;
+    };
+    $component->post = $post;
 
-        $snapshot = MountStateSnapshot::capture($component, ['post']);
+    $snapshot = MountStateSnapshot::capture($component, ['post']);
 
-        $this->assertInstanceOf(ModelIdentifier::class, $snapshot['post']);
-        $this->assertSame($post->getKey(), $snapshot['post']->id);
-        $this->assertStringNotContainsString('Before', serialize($snapshot));
+    expect($snapshot['post'])->toBeInstanceOf(ModelIdentifier::class);
+    expect($snapshot['post']->id)->toBe($post->getKey());
+    $this->assertStringNotContainsString('Before', serialize($snapshot));
 
-        $post->update(['title' => 'After']);
-        $component->post = null;
+    $post->update(['title' => 'After']);
+    $component->post = null;
 
-        MountStateSnapshot::replay($component, $snapshot);
+    MountStateSnapshot::replay($component, $snapshot);
 
-        $this->assertInstanceOf(Post::class, $component->post);
-        $this->assertSame('After', $component->post->title);
-    }
+    expect($component->post)->toBeInstanceOf(Post::class);
+    expect($component->post->title)->toBe('After');
+});
 
-    public function test_a_collection_of_models_goes_as_their_identifiers(): void
+test('a collection of models goes as their identifiers', function () {
+    Post::create(['title' => 'One', 'slug' => 'one']);
+    Post::create(['title' => 'Two', 'slug' => 'two']);
+    $component = new class
     {
-        Post::create(['title' => 'One', 'slug' => 'one']);
-        Post::create(['title' => 'Two', 'slug' => 'two']);
-        $component = new class
-        {
-            public ?Collection $posts = null;
-        };
-        $component->posts = Post::all();
+        public ?Collection $posts = null;
+    };
+    $component->posts = Post::all();
 
-        $snapshot = MountStateSnapshot::capture($component, ['posts']);
-        $component->posts = null;
+    $snapshot = MountStateSnapshot::capture($component, ['posts']);
+    $component->posts = null;
 
-        MountStateSnapshot::replay($component, $snapshot);
+    MountStateSnapshot::replay($component, $snapshot);
 
-        $this->assertInstanceOf(ModelIdentifier::class, $snapshot['posts']);
-        $this->assertSame(['One', 'Two'], $component->posts->pluck('title')->all());
-    }
-}
+    expect($snapshot['posts'])->toBeInstanceOf(ModelIdentifier::class);
+    expect($component->posts->pluck('title')->all())->toBe(['One', 'Two']);
+});
+
+test('replaying a model deleted since the capture fails', function () {
+    $post = Post::create(['title' => 'Gone', 'slug' => 'gone']);
+    $component = new class
+    {
+        public ?Post $post = null;
+    };
+    $component->post = $post;
+
+    $snapshot = MountStateSnapshot::capture($component, ['post']);
+    $post->delete();
+
+    $this->expectException(ModelNotFoundException::class);
+
+    MountStateSnapshot::replay($component, $snapshot);
+});

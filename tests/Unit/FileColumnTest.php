@@ -6,168 +6,178 @@ use Datalogix\DataTable\Columns\FileColumn;
 use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Number;
-use ReflectionProperty;
 
-class FileColumnTest extends TestCase
-{
-    use RendersTallKitStubs;
+uses(TestCase::class, RendersTallKitStubs::class);
 
-    public function test_configure_sets_the_file_view(): void
-    {
-        $column = FileColumn::make('attachment');
+test('get url returns null for a blank value', function () {
+    $column = FileColumn::make('attachment');
 
-        $property = new ReflectionProperty($column, 'view');
+    expect($column->getUrl(null))->toBeNull();
+    expect($column->getUrl(''))->toBeNull();
+});
 
-        $this->assertSame('datatable::columns.file', $property->getValue($column));
-    }
+dataset('absoluteUrls', fn () => [
+    'http' => ['http://example.com/a.pdf'],
+    'https' => ['https://example.com/a.pdf'],
+    'protocol relative' => ['//cdn.example.com/a.pdf'],
+    'upper case scheme' => ['HTTPS://example.com/a.pdf'],
+]);
 
-    public function test_resolve_url_returns_null_for_a_blank_value(): void
-    {
-        $column = FileColumn::make('attachment');
+test('get url passes through absolute urls untouched', function (string $url) {
+    expect(FileColumn::make('attachment')->getUrl($url))->toBe($url);
+})->with('absoluteUrls');
 
-        $this->assertNull($column->resolveUrl(null));
-        $this->assertNull($column->resolveUrl(''));
-    }
+test('get url drops a data url instead of linking to it', function () {
+    $column = FileColumn::make('attachment');
 
-    public function test_resolve_url_passes_through_absolute_urls_untouched(): void
-    {
-        $column = FileColumn::make('attachment');
+    expect($column->getUrl('data:text/html,<script>alert(1)</script>'))->toBeNull();
+    expect($column->getUrl('Data:application/pdf;base64,JVBERi0='))->toBeNull();
+});
 
-        $this->assertSame('http://example.com/a.pdf', $column->resolveUrl('http://example.com/a.pdf'));
-    }
+test('get url resolves a relative path through the configured disk', function () {
+    Storage::fake('public');
 
-    public function test_resolve_url_drops_a_data_url_instead_of_linking_to_it(): void
-    {
-        $column = FileColumn::make('attachment');
+    $column = FileColumn::make('attachment');
 
-        $this->assertNull($column->resolveUrl('data:text/html,<script>alert(1)</script>'));
-        $this->assertNull($column->resolveUrl('Data:application/pdf;base64,JVBERi0='));
-    }
+    expect($column->getUrl('files/report.pdf'))->toBe(Storage::disk('public')->url('files/report.pdf'));
+});
 
-    public function test_resolve_url_resolves_a_relative_path_through_the_configured_disk(): void
-    {
-        Storage::fake('public');
+test('disk changes which disk is used to resolve the url', function () {
+    Storage::fake('other');
 
-        $column = FileColumn::make('attachment');
+    $column = FileColumn::make('attachment')->disk('other');
 
-        $this->assertSame(Storage::disk('public')->url('files/report.pdf'), $column->resolveUrl('files/report.pdf'));
-    }
+    expect($column->getUrl('files/report.pdf'))->toBe(Storage::disk('other')->url('files/report.pdf'));
+});
 
-    public function test_disk_changes_which_disk_is_used_to_resolve_the_url(): void
-    {
-        Storage::fake('other');
+dataset('filenames', fn () => [
+    'disk path' => ['files/reports/report.pdf', 'report.pdf'],
+    'url with a query' => ['http://example.com/files/report.pdf?x=1', 'report.pdf'],
+    'upper case url, decoded' => ['HTTPS://example.com/a%20b.pdf', 'a b.pdf'],
+    'protocol relative url, decoded' => ['//cdn.example.com/a%20b.pdf?x=1', 'a b.pdf'],
+    'url without a path' => ['https://example.com', 'example.com'],
+]);
 
-        $column = FileColumn::make('attachment')->disk('other');
+test('filename extracts the basename', function (string $value, string $expected) {
+    expect(FileColumn::make('attachment')->getFilename($value))->toBe($expected);
+})->with('filenames');
 
-        $this->assertSame(Storage::disk('other')->url('files/report.pdf'), $column->resolveUrl('files/report.pdf'));
-    }
+dataset('blankFilenames', fn () => [
+    'null' => [null],
+    'an empty string' => [''],
+    'only spaces' => ['   '],
+]);
 
-    public function test_filename_extracts_the_basename(): void
-    {
-        $column = FileColumn::make('attachment');
+test('filename is null for a blank value', function (mixed $value) {
+    expect(FileColumn::make('attachment')->getFilename($value))->toBeNull();
+})->with('blankFilenames');
 
-        $this->assertSame('report.pdf', $column->filename('files/reports/report.pdf'));
-        $this->assertSame('report.pdf', $column->filename('http://example.com/files/report.pdf?x=1'));
-        $this->assertNull($column->filename(null));
-    }
+test('file size returns null for a blank or remote value', function () {
+    $column = FileColumn::make('attachment');
 
-    public function test_file_size_returns_null_for_a_blank_or_remote_value(): void
-    {
-        $column = FileColumn::make('attachment');
+    expect($column->getFileSize(null))->toBeNull();
+    expect($column->getFileSize('http://example.com/a.pdf'))->toBeNull();
+});
 
-        $this->assertNull($column->fileSize(null));
-        $this->assertNull($column->fileSize('http://example.com/a.pdf'));
-    }
+test('file size returns null when the file does not exist on disk', function () {
+    Storage::fake('public');
 
-    public function test_file_size_returns_null_when_the_file_does_not_exist_on_disk(): void
-    {
-        Storage::fake('public');
+    $column = FileColumn::make('attachment');
 
-        $column = FileColumn::make('attachment');
+    expect($column->getFileSize('files/missing.pdf'))->toBeNull();
+});
 
-        $this->assertNull($column->fileSize('files/missing.pdf'));
-    }
+test('file size formats the stored files size', function () {
+    Storage::fake('public');
+    Storage::disk('public')->put('files/report.pdf', str_repeat('a', 2048));
 
-    public function test_file_size_formats_the_stored_files_size(): void
-    {
-        Storage::fake('public');
-        Storage::disk('public')->put('files/report.pdf', str_repeat('a', 2048));
+    $column = FileColumn::make('attachment');
 
-        $column = FileColumn::make('attachment');
+    expect($column->getFileSize('files/report.pdf'))->toBe('2 KB');
+});
 
-        $this->assertSame(Number::fileSize(2048), $column->fileSize('files/report.pdf'));
-    }
+dataset('iconsByExtension', fn () => [
+    'image' => ['photo.PNG', 'ph:file-image'],
+    'video' => ['clip.mp4', 'ph:file-video'],
+    'audio' => ['song.mp3', 'ph:file-audio'],
+    'pdf' => ['report.pdf', 'ph:file-pdf'],
+    'doc' => ['letter.docx', 'ph:file-doc'],
+    'xls' => ['sheet.xlsx', 'ph:file-xls'],
+    'ppt' => ['slides.pptx', 'ph:file-ppt'],
+    'archive' => ['bundle.zip', 'ph:file-archive'],
+    'csv' => ['rows.csv', 'ph:file-csv'],
+    'text' => ['notes.txt', 'ph:file-text'],
+]);
 
-    public function test_resolve_icon_maps_known_extensions_to_a_file_type_icon(): void
-    {
-        $column = FileColumn::make('attachment');
+test('get icon maps known extensions to a file type icon', function (string $file, string $icon) {
+    expect(FileColumn::make('attachment')->getIcon($file))->toBe($icon);
+})->with('iconsByExtension');
 
-        $this->assertSame('ph:file-pdf', $column->resolveIcon('report.pdf'));
-        $this->assertSame('ph:file-image', $column->resolveIcon('photo.PNG'));
-        $this->assertSame('ph:file-archive', $column->resolveIcon('bundle.zip'));
-    }
+test('get icon falls back to a generic file icon for unknown extensions', function () {
+    $column = FileColumn::make('attachment');
 
-    public function test_resolve_icon_falls_back_to_a_generic_file_icon_for_unknown_extensions(): void
-    {
-        $column = FileColumn::make('attachment');
+    expect($column->getIcon('data.xyz'))->toBe('ph:file');
+});
 
-        $this->assertSame('ph:file', $column->resolveIcon('data.xyz'));
-    }
+test('build renders a download link with filename and icon', function () {
+    Storage::fake('public');
+    Storage::disk('public')->put('files/report.pdf', 'contents');
 
-    public function test_build_renders_a_download_link_with_filename_and_icon(): void
-    {
-        Storage::fake('public');
-        Storage::disk('public')->put('files/report.pdf', 'contents');
+    $column = FileColumn::make('attachment');
 
-        $column = FileColumn::make('attachment');
+    $html = $column->build(['attachment' => 'files/report.pdf']);
 
-        $html = $column->build(['attachment' => 'files/report.pdf']);
+    $this->assertStringContainsString('report.pdf', $html);
+    $this->assertStringContainsString('ph:file-pdf', $html);
+    $this->assertStringContainsString(Storage::disk('public')->url('files/report.pdf'), $html);
+    $this->assertStringContainsString('target="_blank"', $html);
+});
 
-        $this->assertStringContainsString('report.pdf', $html);
-        $this->assertStringContainsString('ph:file-pdf', $html);
-        $this->assertStringContainsString(Storage::disk('public')->url('files/report.pdf'), $html);
-    }
+test('build renders no link for a data url', function () {
+    $this->assertStringNotContainsString('tk:link', FileColumn::make('attachment')->build(['attachment' => 'data:text/html,x']));
+});
 
-    public function test_build_renders_nothing_for_a_blank_value(): void
-    {
-        $column = FileColumn::make('attachment');
+test('build renders nothing for a blank value', function () {
+    $column = FileColumn::make('attachment');
 
-        $this->assertSame('', trim($column->build(['attachment' => null])));
-    }
+    expect(trim($column->build(['attachment' => null])))->toBe('');
+});
 
-    public function test_the_size_is_shown_only_when_asked_for(): void
-    {
-        Storage::fake('public');
-        Storage::disk('public')->put('files/report.pdf', str_repeat('x', 2048));
+test('the size is not shown by default', function () {
+    Storage::fake('public');
+    Storage::disk('public')->put('files/report.pdf', str_repeat('x', 2048));
 
-        $this->assertStringNotContainsString(Number::fileSize(2048), FileColumn::make('file')->build(['file' => 'files/report.pdf']));
-        $this->assertStringContainsString(Number::fileSize(2048), FileColumn::make('file')->showSize()->build(['file' => 'files/report.pdf']));
-        $this->assertFalse(FileColumn::make('file')->isSizeShown());
-    }
+    $column = FileColumn::make('file');
 
-    public function test_filename_of_a_url_is_decoded_and_a_disk_path_is_left_as_it_is(): void
-    {
-        $column = FileColumn::make('attachment');
+    expect($column->hasSize())->toBeFalse();
+    $this->assertStringNotContainsString('2 KB', $column->build(['file' => 'files/report.pdf']));
+});
 
-        $this->assertSame('Relatório final.pdf', $column->filename('https://cdn.example.com/files/Relat%C3%B3rio%20final.pdf?sig=abc'));
-        $this->assertSame('100%20.pdf', $column->filename('files/100%20.pdf'));
-    }
+test('the size is shown when asked for', function () {
+    Storage::fake('public');
+    Storage::disk('public')->put('files/report.pdf', str_repeat('x', 2048));
 
-    public function test_filename_of_a_disk_path_keeps_a_hash_or_a_question_mark(): void
-    {
-        $column = FileColumn::make('file');
+    $this->assertStringContainsString('(2 KB)', FileColumn::make('file')->withSize()->build(['file' => 'files/report.pdf']));
+});
 
-        $this->assertSame('report#1.pdf', $column->filename('uploads/report#1.pdf'));
-        $this->assertSame('what?.pdf', $column->filename('uploads/what?.pdf'));
-    }
+test('filename of a url is decoded and a disk path is left as it is', function () {
+    $column = FileColumn::make('attachment');
 
-    public function test_icon_comes_from_the_file_name_not_from_a_url_query(): void
-    {
-        $column = FileColumn::make('file');
+    expect($column->getFilename('https://cdn.example.com/files/Relat%C3%B3rio%20final.pdf?sig=abc'))->toBe('Relatório final.pdf');
+    expect($column->getFilename('files/100%20.pdf'))->toBe('100%20.pdf');
+});
 
-        $this->assertSame('ph:file-pdf', $column->resolveIcon('https://s3.example.com/files/report.pdf?X-Amz-Signature=abc'));
-        $this->assertSame('ph:file-pdf', $column->resolveIcon('uploads/report#1.pdf'));
-        $this->assertSame('ph:file', $column->resolveIcon(null));
-    }
-}
+test('filename of a disk path keeps a hash or a question mark', function () {
+    $column = FileColumn::make('file');
+
+    expect($column->getFilename('uploads/report#1.pdf'))->toBe('report#1.pdf');
+    expect($column->getFilename('uploads/what?.pdf'))->toBe('what?.pdf');
+});
+
+test('icon comes from the file name not from a url query', function () {
+    $column = FileColumn::make('file');
+
+    expect($column->getIcon('https://s3.example.com/files/report.pdf?X-Amz-Signature=abc'))->toBe('ph:file-pdf');
+    expect($column->getIcon('uploads/report#1.pdf'))->toBe('ph:file-pdf');
+    expect($column->getIcon(null))->toBe('ph:file');
+});

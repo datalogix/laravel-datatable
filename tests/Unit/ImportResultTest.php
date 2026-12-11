@@ -3,52 +3,52 @@
 namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Import\ImportResult;
-use PHPUnit\Framework\TestCase;
 
-class ImportResultTest extends TestCase
-{
-    public function test_it_defaults_every_counter_to_zero(): void
-    {
-        $result = new ImportResult;
+test('it defaults every counter to zero', function () {
+    $result = new ImportResult;
 
-        $this->assertSame(0, $result->processed);
-        $this->assertSame(0, $result->created);
-        $this->assertSame(0, $result->updated);
-        $this->assertSame(0, $result->errorCount);
-        $this->assertFalse($result->hasErrors());
-    }
+    expect($result->processed)->toBe(0);
+    expect($result->created)->toBe(0);
+    expect($result->updated)->toBe(0);
+    expect($result->errorCount)->toBe(0);
+    expect($result->rolledBack)->toBeFalse();
+    expect($result->hasErrors())->toBeFalse();
+});
 
-    public function test_with_chunk_returns_a_new_instance_with_accumulated_sums(): void
-    {
-        $original = new ImportResult(processed: 2, created: 1, updated: 1, errorCount: 0);
+test('with chunk returns a new instance with accumulated sums', function () {
+    $original = new ImportResult(processed: 2, created: 1, updated: 1, errorCount: 0);
 
-        $next = $original->withChunk(processed: 3, created: 1, updated: 1, errorCount: 1);
+    $next = $original->withChunk(processed: 3, created: 1, updated: 1, errorCount: 1);
 
-        $this->assertNotSame($original, $next);
+    $this->assertNotSame($original, $next);
 
-        // The original instance is untouched (immutability).
-        $this->assertSame(2, $original->processed);
-        $this->assertSame(1, $original->created);
-        $this->assertSame(1, $original->updated);
-        $this->assertSame(0, $original->errorCount);
+    // The original instance is untouched (immutability).
+    expect($original->processed)->toBe(2);
+    expect($original->created)->toBe(1);
+    expect($original->updated)->toBe(1);
+    expect($original->errorCount)->toBe(0);
 
-        $this->assertSame(5, $next->processed);
-        $this->assertSame(2, $next->created);
-        $this->assertSame(2, $next->updated);
-        $this->assertSame(1, $next->errorCount);
-    }
+    expect($next->processed)->toBe(5);
+    expect($next->created)->toBe(2);
+    expect($next->updated)->toBe(2);
+    expect($next->errorCount)->toBe(1);
+});
 
-    public function test_has_errors_is_false_at_the_zero_boundary(): void
-    {
-        $result = new ImportResult(errorCount: 0);
+test('rolled back keeps the processed and error counts and zeroes the writes', function () {
+    $result = (new ImportResult(10, 6, 3, 1))->rolledBack();
 
-        $this->assertFalse($result->hasErrors());
-    }
+    expect($result->processed)->toBe(10);
+    expect($result->created)->toBe(0);
+    expect($result->updated)->toBe(0);
+    expect($result->errorCount)->toBe(1);
+    expect($result->rolledBack)->toBeTrue();
+});
 
-    public function test_has_errors_is_true_as_soon_as_one_error_is_recorded(): void
-    {
-        $result = new ImportResult(errorCount: 1);
+dataset('hasErrorsProvider', fn () => [
+    'false at the zero boundary' => [0, false],
+    'true as soon as one error is recorded' => [1, true],
+]);
 
-        $this->assertTrue($result->hasErrors());
-    }
-}
+test('has errors counts from one error', function (int $errorCount, bool $expected) {
+    expect((new ImportResult(errorCount: $errorCount))->hasErrors())->toBe($expected);
+})->with('hasErrorsProvider');

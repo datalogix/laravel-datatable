@@ -4,122 +4,117 @@ namespace Datalogix\DataTable\Tests\Feature;
 
 use Datalogix\DataTable\Tests\Fixtures\FlatNamePostsTable;
 use Datalogix\DataTable\Tests\Fixtures\MultiplePostsTable;
-use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\TestCase;
 use Livewire\Livewire;
 
-class InteractsWithDataTableSearchTest extends TestCase
-{
-    public function test_setting_the_bare_search_key_syncs_a_flat_search_property(): void
-    {
-        Livewire::test(PostsTable::class)
-            ->set('dataTableStates.search', 'hello')
-            ->assertSet('search', 'hello');
-    }
+uses(TestCase::class);
 
-    public function test_setting_the_search_for_a_named_table_syncs_only_that_slice(): void
-    {
-        Livewire::test(MultiplePostsTable::class)
-            ->set('dataTableStates.first.search', 'hello')
-            ->assertSet('search', ['first' => 'hello']);
-    }
+test('setting the bare search key syncs a flat search property', function () {
+    Livewire::test(FlatNamePostsTable::class)
+        ->set('dataTableStates.search', 'hello')
+        ->assertSet('search', 'hello');
+});
 
-    public function test_searching_one_named_table_does_not_affect_the_other(): void
-    {
-        $test = Livewire::test(MultiplePostsTable::class)
-            ->set('dataTableStates.first.search', 'foo');
+test('setting the search for a named table syncs only that slice', function () {
+    Livewire::test(MultiplePostsTable::class)
+        ->set('dataTableStates.first.search', 'hello')
+        ->assertSet('search', ['first' => 'hello']);
+});
 
-        $test->set('dataTableStates.second.search', 'bar');
+test('searching one named table does not affect the other', function () {
+    $test = Livewire::test(MultiplePostsTable::class)
+        ->set('dataTableStates.first.search', 'foo');
 
-        $test->assertSet('search', ['first' => 'foo', 'second' => 'bar']);
-    }
+    $test->set('dataTableStates.second.search', 'bar');
 
-    public function test_clearing_the_bare_search_value_clears_the_flat_property(): void
-    {
-        $test = Livewire::test(PostsTable::class)
-            ->set('dataTableStates.search', 'hello');
+    $test->assertSet('search', ['first' => 'foo', 'second' => 'bar']);
+});
 
-        $test->set('dataTableStates.search', '');
+test('clearing the bare search value clears the flat property', function () {
+    $test = Livewire::test(FlatNamePostsTable::class)
+        ->set('dataTableStates.search', 'hello');
 
-        $test->assertSet('search', null);
-    }
+    $test->set('dataTableStates.search', '');
 
-    public function test_clearing_the_named_search_value_removes_only_that_entry(): void
-    {
-        $test = Livewire::test(MultiplePostsTable::class)
-            ->set('dataTableStates.first.search', 'foo')
-            ->set('dataTableStates.second.search', 'bar');
+    $test->assertSet('search', null);
+});
 
-        $test->set('dataTableStates.first.search', '');
+test('clearing the named search value removes only that entry', function () {
+    $test = Livewire::test(MultiplePostsTable::class)
+        ->set('dataTableStates.first.search', 'foo')
+        ->set('dataTableStates.second.search', 'bar');
 
-        $test->assertSet('search', ['second' => 'bar']);
-    }
+    $test->set('dataTableStates.first.search', '');
 
-    public function test_a_search_term_provided_through_the_url_round_trips_for_a_named_table(): void
-    {
-        $test = Livewire::withQueryParams(['search' => ['first' => 'hello']])
-            ->test(MultiplePostsTable::class);
+    $test->assertSet('search', ['second' => 'bar']);
+});
 
-        $test->assertSet('search', ['first' => 'hello']);
-    }
+test('a search term provided through the url round trips for a named table', function () {
+    $test = Livewire::withQueryParams(['search' => ['first' => 'hello']])
+        ->test(MultiplePostsTable::class);
 
-    public function test_a_search_term_provided_through_the_url_round_trips_for_the_derived_table_name(): void
-    {
-        $test = Livewire::withQueryParams(['search' => ['posts' => 'hello']])
-            ->test(PostsTable::class);
+    $test->assertSet('dataTableStates.first.search', 'hello');
+});
 
-        $test->assertSet('search', ['posts' => 'hello']);
-    }
+test('a search term provided through the url round trips for the derived table name', function () {
+    $test = Livewire::withQueryParams(['search' => ['posts' => 'hello']])
+        ->test(PostsTable::class);
 
-    public function test_a_builder_with_an_explicitly_empty_name_resolves_its_search_from_the_bare_flat_property(): void
-    {
-        // Mounting alone already exercises the bare/flat read branch with no
-        // search set yet (a builder with a truthy name never takes this path).
-        $test = Livewire::test(FlatNamePostsTable::class);
+    $test->assertSet('dataTableStates.posts.search', 'hello');
+});
 
-        $test->set('dataTableStates.search', 'hello');
+test('updating the search resets the named tables page', function () {
+    $this->createPosts(6);
 
-        $test->assertSet('search', 'hello');
-    }
+    $test = Livewire::test(MultiplePostsTable::class)
+        ->set('dataTableStates.first.page', 2);
 
-    public function test_updating_the_search_resets_the_named_tables_page(): void
-    {
-        for ($i = 1; $i <= 6; $i++) {
-            Post::create(['title' => "Post {$i}"]);
-        }
+    $test->assertSet('page', ['first' => 2]);
 
-        $test = Livewire::test(MultiplePostsTable::class)
-            ->set('dataTableStates.first.page', 2);
+    $test->set('dataTableStates.first.search', 'hello');
 
-        $test->assertSet('page', ['first' => 2]);
+    $test->assertSet('dataTableStates.first.page', 1);
+    $test->assertSet('page', []);
+});
 
-        $test->set('dataTableStates.first.search', 'hello');
+test('going back to a url without the search clears it from the table', function () {
+    Livewire::test(MultiplePostsTable::class)
+        ->set('dataTableStates.first.search', 'foo')
+        ->set('dataTableStates.second.search', 'bar')
+        // What Livewire does on Back: the URL-bound property gets the value the earlier URL had.
+        ->set('search', ['second' => 'bar'])
+        ->assertSet('dataTableStates.first.search', '')
+        ->assertSet('dataTableStates.second.search', 'bar')
+        ->set('search')
+        ->assertSet('dataTableStates.second.search', '');
+});
 
-        $test->assertSet('dataTableStates.first.page', 1);
-        $test->assertSet('page', []);
-    }
+test('going back also reaches a table whose state is kept flat', function () {
+    Livewire::test(FlatNamePostsTable::class)
+        ->set('dataTableStates.search', 'hello')
+        ->set('search')
+        ->assertSet('dataTableStates.search', '')
+        ->set('search', 'again')
+        ->assertSet('dataTableStates.search', 'again');
+});
 
-    public function test_going_back_to_a_url_without_the_search_clears_it_from_the_table(): void
-    {
-        Livewire::test(MultiplePostsTable::class)
-            ->set('dataTableStates.first.search', 'foo')
-            ->set('dataTableStates.second.search', 'bar')
-            // What Livewire does on Back: the URL-bound property gets the value the earlier URL had.
-            ->set('search', ['second' => 'bar'])
-            ->assertSet('dataTableStates.first.search', '')
-            ->assertSet('dataTableStates.second.search', 'bar')
-            ->set('search', null)
-            ->assertSet('dataTableStates.second.search', '');
-    }
+test('a search longer than the limit is cut in the state the url and the session', function () {
+    config(['datatable.max_search_length' => 5]);
 
-    public function test_going_back_also_reaches_a_table_whose_state_is_kept_flat(): void
-    {
-        Livewire::test(FlatNamePostsTable::class)
-            ->set('dataTableStates.search', 'hello')
-            ->set('search', null)
-            ->assertSet('dataTableStates.search', '')
-            ->set('search', 'again')
-            ->assertSet('dataTableStates.search', 'again');
-    }
-}
+    Livewire::test(PostsTable::class)
+        ->set('dataTableStates.posts.search', 'abcdefghij')
+        ->assertSet('dataTableStates.posts.search', 'abcde')
+        ->assertSet('search', ['posts' => 'abcde']);
+
+    expect(session($this->dataTableSessionKey(PostsTable::class).'.search'))->toBe('abcde');
+});
+
+test('a url search longer than the limit is cut in the url too', function () {
+    config(['datatable.max_search_length' => 5]);
+
+    Livewire::withQueryParams(['search' => 'abcdefghij'])
+        ->test(FlatNamePostsTable::class)
+        ->assertSet('dataTableStates.search', 'abcde')
+        ->assertSet('search', 'abcde');
+});

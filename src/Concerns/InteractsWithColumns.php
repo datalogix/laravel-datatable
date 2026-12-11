@@ -3,6 +3,7 @@
 namespace Datalogix\DataTable\Concerns;
 
 use Datalogix\DataTable\Columns\Column;
+use Datalogix\DataTable\Filters\Filter;
 use LogicException;
 use TALLKit\TALLKit;
 
@@ -15,66 +16,77 @@ trait InteractsWithColumns
 
     protected array $columns = [];
 
-    protected bool $columnToggle = false;
+    protected bool $toggleableColumns = false;
 
-    protected bool $columnDraggable = false;
+    protected bool $draggableColumns = false;
 
-    protected bool $columnResizable = false;
+    protected bool $resizableColumns = false;
 
-    protected bool $columnPinnable = false;
+    protected bool $pinnableColumns = false;
 
-    protected ?int $columnMaxMinWidth = 400;
+    protected ?int $columnMinWidthCap = 400;
 
-    public function column(Column $column): static
+    /**
+     * Adds columns, in order: ->column(TextColumn::make('title'), DateColumn::make('created_at')).
+     */
+    public function column(Column ...$columns): static
+    {
+        foreach ($columns as $column) {
+            $this->addColumn($column);
+        }
+
+        return $this;
+    }
+
+    protected function addColumn(Column $column): void
     {
         // The name keys the column everywhere: its cells, its filter, its sort, its stored width and order.
         foreach ($this->columns as $existing) {
-            if ($existing->name() === $column->name()) {
-                throw new LogicException("The data table already has a column named [{$column->name()}]. Give each column its own name.");
+            if ($existing->getName() === $column->getName()) {
+                throw new LogicException("The data table already has a column named [{$column->getName()}]. Give each column its own name.");
             }
         }
 
-        if (($filter = $column->filter()) !== null) {
-            $this->assertFilterNameIsFree($filter->name());
+        if (($filter = $column->getFilter()) instanceof Filter) {
+            $this->assertFilterNameIsFree($filter->getName());
         }
 
         if ($model = $this->baseModel()) {
             $column->usingModel($model);
         }
 
+        $column->usingTable($this);
         $this->columns[] = $column;
-
-        return $this;
     }
 
-    public function columns(): array
+    public function getColumns(): array
     {
         return $this->columns;
     }
 
     public function hasColumns(): bool
     {
-        return $this->columns() !== [];
+        return $this->getColumns() !== [];
     }
 
-    public function columnToggle(bool $enabled = true): static
+    public function toggleableColumns(bool $enabled = true): static
     {
-        $this->columnToggle = $enabled;
+        $this->toggleableColumns = $enabled;
 
         return $this;
     }
 
-    public function hasColumnToggle(): bool
+    public function hasToggleableColumns(): bool
     {
-        return $this->columnToggle && count($this->columns()) > 1;
+        return $this->toggleableColumns && count($this->getColumns()) > 1;
     }
 
     /**
      * Whether columns can be dragged unless a column says otherwise (see Column::draggable()).
      */
-    public function columnDraggable(bool $enabled = true): static
+    public function draggableColumns(bool $enabled = true): static
     {
-        $this->columnDraggable = $enabled;
+        $this->draggableColumns = $enabled;
 
         return $this;
     }
@@ -82,18 +94,20 @@ trait InteractsWithColumns
     /**
      * Dragging is on once at least two columns can be dragged: one column alone has nowhere to go.
      */
-    public function hasColumnDraggable(): bool
+    public function hasDraggableColumns(): bool
     {
         return count($this->draggableColumnNames()) > 1;
     }
 
     public function isColumnDraggable(Column $column): bool
     {
-        return $column->isDraggable($this->columnDraggable, $this->isColumnPinnable($column));
+        return $column->isDraggable($this->draggableColumns, $this->isColumnPinnable($column));
     }
 
     /**
      * @return list<string>
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
     public function draggableColumnNames(): array
     {
@@ -103,25 +117,27 @@ trait InteractsWithColumns
     /**
      * Whether columns can be resized unless a column says otherwise (see Column::resizable()).
      */
-    public function columnResizable(bool $enabled = true): static
+    public function resizableColumns(bool $enabled = true): static
     {
-        $this->columnResizable = $enabled;
+        $this->resizableColumns = $enabled;
 
         return $this;
     }
 
-    public function hasColumnResizable(): bool
+    public function hasResizableColumns(): bool
     {
         return $this->resizableColumnNames() !== [];
     }
 
     public function isColumnResizable(Column $column): bool
     {
-        return $column->isResizable($this->columnResizable);
+        return $column->isResizable($this->resizableColumns);
     }
 
     /**
      * @return list<string>
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
     public function resizableColumnNames(): array
     {
@@ -132,25 +148,32 @@ trait InteractsWithColumns
      * Whether the user can pin and unpin columns (a pin button on the header) unless a column says otherwise (see
      * Column::pinnable()). Columns that start pinned are the ones marked sticky.
      */
-    public function columnPinnable(bool $enabled = true): static
+    public function pinnableColumns(bool $enabled = true): static
     {
-        $this->columnPinnable = $enabled;
+        $this->pinnableColumns = $enabled;
 
         return $this;
     }
 
-    public function hasColumnPinnable(): bool
+    public function hasPinnableColumns(): bool
     {
         return $this->pinnableColumnNames() !== [];
     }
 
+    public function isColumnToggleable(Column $column): bool
+    {
+        return $this->hasToggleableColumns() && $column->isToggleable();
+    }
+
     public function isColumnPinnable(Column $column): bool
     {
-        return $column->isPinnable($this->columnPinnable);
+        return $column->isPinnable($this->pinnableColumns);
     }
 
     /**
      * @return list<string>
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
     public function pinnableColumnNames(): array
     {
@@ -161,12 +184,14 @@ trait InteractsWithColumns
      * The attributes that tie a cell written by hand (the filter row) to its column, the way the column and cell
      * components of the table do it for theirs: the key of the column, whether it starts hidden, whether it follows
      * the show/hide menu and whether it is pinned to the left edge (from the start, and when the user pins it).
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
     public function columnCellAttributes(Column $column): array
     {
         return app(TALLKit::class)->tableColumnAttributes(
-            $column->name(),
-            toggleable: $this->hasColumnToggle(),
+            $column->getName(),
+            toggleable: $this->isColumnToggleable($column),
             hidden: $column->isHidden(),
             sticky: $column->isSticky() ? 'left' : null,
             pinnable: $this->isColumnPinnable($column),
@@ -180,8 +205,8 @@ trait InteractsWithColumns
     protected function columnNamesWhere(callable $filter): array
     {
         return array_values(array_map(
-            fn (Column $column) => $column->name(),
-            array_filter($this->columns(), $filter),
+            fn (Column $column) => $column->getName(),
+            array_filter($this->getColumns(), $filter),
         ));
     }
 
@@ -190,22 +215,24 @@ trait InteractsWithColumns
      * least width it can be narrowed to stops at this many pixels (the rest is cut off). Null, zero or a
      * negative number remove the ceiling; it never goes under the narrowest a column can be.
      */
-    public function columnMaxMinWidth(?int $width): static
+    public function columnMinWidthCap(?int $width): static
     {
-        $this->columnMaxMinWidth = $width === null || $width <= 0
+        $this->columnMinWidthCap = $width === null || $width <= 0
             ? null
             : max(static::COLUMN_MIN_WIDTH, $width);
 
         return $this;
     }
 
-    public function getColumnMaxMinWidth(): ?int
+    public function getColumnMinWidthCap(): ?int
     {
-        return $this->columnMaxMinWidth;
+        return $this->columnMinWidthCap;
     }
 
     /**
      * The columns that are not data columns: expand, select-all and actions.
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
     public function fixedColumnsCount(): int
     {
@@ -214,8 +241,11 @@ trait InteractsWithColumns
             + ($this->isExpandable() ? 1 : 0);
     }
 
+    /**
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
+     */
     public function colspan(): int
     {
-        return count($this->columns()) + $this->fixedColumnsCount();
+        return count($this->getColumns()) + $this->fixedColumnsCount();
     }
 }

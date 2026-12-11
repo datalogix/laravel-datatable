@@ -8,129 +8,104 @@ use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 use LogicException;
 
-class InteractsWithBulkActionsTest extends TestCase
-{
-    public function test_has_bulk_actions_is_false_by_default_and_true_once_one_is_registered(): void
-    {
-        $builder = DataTableBuilder::make(key: 'bulk-actions-none')->for(Post::class);
+uses(TestCase::class);
 
-        $this->assertFalse($builder->hasBulkActions());
+test('bulk actions all hidden from the user leave nothing to select rows for', function () {
+    $builder = DataTableBuilder::make(key: 'bulk-actions-hidden')
+        ->for(Post::class)
+        ->bulkAction(BulkAction::delete()->call('deleteSelected')->hidden());
 
-        $builder->bulkAction(BulkAction::delete()->call('deleteSelected'));
+    expect($builder->hasBulkActions())->toBeFalse();
 
-        $this->assertTrue($builder->hasBulkActions());
-    }
+    $builder->bulkAction(BulkAction::make('archive')->call('archive')->visible(fn () => true));
 
-    public function test_bulk_actions_all_hidden_from_the_user_leave_nothing_to_select_rows_for(): void
-    {
-        $builder = DataTableBuilder::make(key: 'bulk-actions-hidden')
-            ->for(Post::class)
-            ->bulkAction(BulkAction::delete()->call('deleteSelected')->hidden());
+    expect($builder->hasBulkActions())->toBeTrue();
+});
 
-        $this->assertFalse($builder->hasBulkActions());
+test('a bulk action with nothing to do leaves nothing to select rows for', function () {
+    config(['app.debug' => false]);
 
-        $builder->bulkAction(BulkAction::make('archive')->call('archive')->visible(fn () => true));
+    $builder = DataTableBuilder::make(key: 'bulk-actions-noop')
+        ->for(Post::class)
+        ->bulkAction(BulkAction::make('noop'));
 
-        $this->assertTrue($builder->hasBulkActions());
-    }
+    expect($builder->getVisibleBulkActions())->toBe([]);
+    expect($builder->hasBulkActions())->toBeFalse();
+});
 
-    public function test_a_bulk_action_with_nothing_to_do_leaves_nothing_to_select_rows_for(): void
-    {
-        config(['app.debug' => false]);
+test('visible bulk actions lists the ones the user can run in their order', function () {
+    $builder = DataTableBuilder::make(key: 'bulk-actions-visible')
+        ->for(Post::class)
+        ->bulkAction($archive = BulkAction::make('archive')->call('archive'))
+        ->bulkAction(BulkAction::make('hidden')->call('hidden')->hidden())
+        ->bulkAction($publish = BulkAction::make('publish')->call('publish'));
 
-        $builder = DataTableBuilder::make(key: 'bulk-actions-noop')
-            ->for(Post::class)
-            ->bulkAction(BulkAction::make('noop'));
+    expect($builder->getVisibleBulkActions())->toBe([$archive, $publish]);
+});
 
-        $this->assertSame([], $builder->visibleBulkActions());
-        $this->assertFalse($builder->hasBulkActions());
-    }
+test('find bulk action returns the matching action', function () {
+    $delete = BulkAction::delete();
 
-    public function test_visible_bulk_actions_lists_the_ones_the_user_can_run_in_their_order(): void
-    {
-        $builder = DataTableBuilder::make(key: 'bulk-actions-visible')
-            ->for(Post::class)
-            ->bulkAction($archive = BulkAction::make('archive')->call('archive'))
-            ->bulkAction(BulkAction::make('hidden')->call('hidden')->hidden())
-            ->bulkAction($publish = BulkAction::make('publish')->call('publish'));
+    $builder = DataTableBuilder::make(key: 'bulk-actions-find')
+        ->for(Post::class)
+        ->bulkAction($delete);
 
-        $this->assertSame([$archive, $publish], $builder->visibleBulkActions());
-    }
+    expect($builder->findBulkAction('delete'))->toBe($delete);
+});
 
-    public function test_find_bulk_action_returns_the_matching_action(): void
-    {
-        $delete = BulkAction::delete();
+test('find bulk action returns null when not found', function () {
+    $builder = DataTableBuilder::make(key: 'bulk-actions-find-missing')
+        ->for(Post::class)
+        ->bulkAction(BulkAction::delete());
 
-        $builder = DataTableBuilder::make(key: 'bulk-actions-find')
-            ->for(Post::class)
-            ->bulkAction($delete);
+    expect($builder->findBulkAction('missing'))->toBeNull();
+});
 
-        $this->assertSame($delete, $builder->findBulkAction('delete'));
-    }
+test('two bulk actions by the same name are refused', function () {
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('The data table already has a bulk action named [delete]. Give each bulk action its own name.');
 
-    public function test_find_bulk_action_returns_null_when_not_found(): void
-    {
-        $builder = DataTableBuilder::make(key: 'bulk-actions-find-missing')
-            ->for(Post::class)
-            ->bulkAction(BulkAction::delete());
+    DataTableBuilder::make(key: 'bulk-duplicate')->bulkAction(BulkAction::delete())->bulkAction(BulkAction::make('delete'));
+});
 
-        $this->assertNull($builder->findBulkAction('missing'));
-    }
+test('a bulk action can be hidden with a boolean or a closure', function () {
+    expect(BulkAction::make('archive')->isVisible())->toBeTrue();
+    expect(BulkAction::make('archive')->hidden()->isVisible())->toBeFalse();
+    expect(BulkAction::make('archive')->hidden()->visible()->isVisible())->toBeTrue();
+    expect(BulkAction::make('archive')->visible(fn (BulkAction $action) => $action->getName() !== 'archive')->isVisible())->toBeFalse();
+    expect(BulkAction::make('archive')->hidden(fn (BulkAction $action) => true)->isVisible())->toBeFalse();
+});
 
-    public function test_bulk_actions_returns_all_registered_actions(): void
-    {
-        $delete = BulkAction::delete();
+test('a bulk action clears the selection unless told to keep it', function () {
+    expect(BulkAction::make('archive')->shouldKeepSelection())->toBeFalse();
+    expect(BulkAction::make('archive')->keepSelection()->shouldKeepSelection())->toBeTrue();
+});
 
-        $builder = DataTableBuilder::make(key: 'bulk-actions-list')
-            ->for(Post::class)
-            ->bulkAction($delete);
+test('has bulk actions works out the visible closures once until an action is added', function () {
+    $calls = 0;
 
-        $this->assertSame([$delete], $builder->bulkActions());
-    }
+    $builder = DataTableBuilder::make(key: 'bulk-actions-memo')
+        ->for(Post::class)
+        ->bulkAction(BulkAction::make('archive')->call('archive')->visible(function () use (&$calls) {
+            $calls++;
 
-    public function test_two_bulk_actions_by_the_same_name_are_refused(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('The data table already has a bulk action named [delete]. Give each bulk action its own name.');
+            return false;
+        }));
 
-        DataTableBuilder::make(key: 'bulk-duplicate')->bulkAction(BulkAction::delete())->bulkAction(BulkAction::make('delete'));
-    }
+    expect($builder->hasBulkActions())->toBeFalse();
+    expect($builder->hasBulkActions())->toBeFalse();
+    expect($builder->hasBulkActions())->toBeFalse();
+    expect($calls)->toBe(1);
 
-    public function test_a_bulk_action_can_be_hidden_with_a_boolean_or_a_closure(): void
-    {
-        $this->assertTrue(BulkAction::make('archive')->isVisible());
-        $this->assertFalse(BulkAction::make('archive')->hidden()->isVisible());
-        $this->assertTrue(BulkAction::make('archive')->hidden()->visible()->isVisible());
-        $this->assertFalse(BulkAction::make('archive')->visible(fn (BulkAction $action) => $action->name() !== 'archive')->isVisible());
-        $this->assertFalse(BulkAction::make('archive')->hidden(fn (BulkAction $action) => true)->isVisible());
-    }
+    $builder->bulkAction(BulkAction::make('publish')->call('publish'));
 
-    public function test_a_bulk_action_clears_the_selection_unless_told_to_keep_it(): void
-    {
-        $this->assertFalse(BulkAction::make('archive')->keepsSelection());
-        $this->assertTrue(BulkAction::make('archive')->keepSelection()->keepsSelection());
-    }
+    expect($builder->hasBulkActions())->toBeTrue();
+    expect($calls)->toBe(2);
+});
 
-    public function test_has_bulk_actions_works_out_the_visible_closures_once_until_an_action_is_added(): void
-    {
-        $calls = 0;
+test('bulk action adds several bulk actions in order', function () {
+    $builder = DataTableBuilder::make(name: 'posts')->for(Post::class)
+        ->bulkAction(BulkAction::make('archive'), BulkAction::delete());
 
-        $builder = DataTableBuilder::make(key: 'bulk-actions-memo')
-            ->for(Post::class)
-            ->bulkAction(BulkAction::make('archive')->call('archive')->visible(function () use (&$calls) {
-                $calls++;
-
-                return false;
-            }));
-
-        $this->assertFalse($builder->hasBulkActions());
-        $this->assertFalse($builder->hasBulkActions());
-        $this->assertFalse($builder->hasBulkActions());
-        $this->assertSame(1, $calls);
-
-        $builder->bulkAction(BulkAction::make('publish')->call('publish'));
-
-        $this->assertTrue($builder->hasBulkActions());
-        $this->assertSame(2, $calls);
-    }
-}
+    expect(array_map(fn ($action) => $action->getName(), $builder->getBulkActions()))->toBe(['archive', 'delete']);
+});

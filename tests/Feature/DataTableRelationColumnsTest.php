@@ -2,6 +2,8 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
+use Closure;
+use Datalogix\DataTable\Columns\Column;
 use Datalogix\DataTable\Columns\RelationColumn;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\Columns\UserColumn;
@@ -15,426 +17,533 @@ use Datalogix\DataTable\Support\RelationPath;
 use Datalogix\DataTable\Tests\Fixtures\ArrayImportReader;
 use Datalogix\DataTable\Tests\Fixtures\Author;
 use Datalogix\DataTable\Tests\Fixtures\Company;
+use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostWithRelations;
 use Datalogix\DataTable\Tests\Fixtures\Tag;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\HasOneThrough;
+use Illuminate\Database\Eloquent\Relations\MorphOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use LogicException;
 
-class DataTableRelationColumnsTest extends TestCase
+uses(TestCase::class);
+
+beforeEach(function () {
+    PostWithRelations::createSchema();
+
+    $acme = Company::create(['name' => 'Acme']);
+    $globex = Company::create(['name' => 'Globex']);
+
+    $ada = Author::create(['name' => 'Ada', 'company_id' => $globex->id]);
+    $bob = Author::create(['name' => 'Bob', 'company_id' => $acme->id]);
+    $cid = Author::create(['name' => 'Cid', 'company_id' => $acme->id]);
+
+    $php = Tag::create(['name' => 'php']);
+    $js = Tag::create(['name' => 'js']);
+
+    PostWithRelations::create(['title' => 'By Bob', 'author_id' => $bob->id])->tags()->attach([$php->id]);
+    PostWithRelations::create(['title' => 'By Ada', 'author_id' => $ada->id])->tags()->attach([$php->id, $js->id]);
+    PostWithRelations::create(['title' => 'By Cid', 'author_id' => $cid->id]);
+});
+
+function relationColumnsBuilder(): DataTableBuilder
 {
-    protected function setUp(): void
-    {
-        parent::setUp();
+    return DataTableBuilder::make(key: 'relations')
+        ->for(PostWithRelations::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('author.name')->sortable()->searchable())
+        ->column(TextColumn::make('author.company.name')->sortable()->searchable())
+        ->column(RelationColumn::make('tags')->attribute('name'));
+}
 
-        PostWithRelations::createSchema();
+function titles(array $state): array
+{
+    return relationColumnsBuilder()->apply(DataTableState::fromArray($state))->pluck('title')->all();
+}
 
-        $acme = Company::create(['name' => 'Acme']);
-        $globex = Company::create(['name' => 'Globex']);
+test('a relation path is split into its relations and the column read at the end', function () {
+    $model = new PostWithRelations;
 
-        $ada = Author::create(['name' => 'Ada', 'company_id' => $globex->id]);
-        $bob = Author::create(['name' => 'Bob', 'company_id' => $acme->id]);
-        $cid = Author::create(['name' => 'Cid', 'company_id' => $acme->id]);
+    $path = RelationPath::resolve($model, 'author.company.name');
+    expect([$path->relation, $path->column, $path->isSingle()])->toBe(['author.company', 'name', true]);
 
-        $php = Tag::create(['name' => 'php']);
-        $js = Tag::create(['name' => 'js']);
+    $path = RelationPath::resolve($model, 'tags.*.name');
+    expect([$path->relation, $path->column, $path->isSingle()])->toBe(['tags', 'name', false]);
 
-        PostWithRelations::create(['title' => 'By Bob', 'author_id' => $bob->id])->tags()->attach([$php->id]);
-        PostWithRelations::create(['title' => 'By Ada', 'author_id' => $ada->id])->tags()->attach([$php->id, $js->id]);
-        PostWithRelations::create(['title' => 'By Cid', 'author_id' => $cid->id]);
+    expect(RelationPath::resolve($model, 'owner.name')->isSingle())->toBeFalse();
+});
+
+test('what is not a relation path is left alone', function () {
+    $model = new PostWithRelations;
+
+    foreach (['title', 'posts.title', 'meta.color', 'tags', 'save.name', 'titled.x', 'summary.x'] as $path) {
+        expect(RelationPath::resolve($model, $path))->toBeNull($path);
     }
 
-    protected function builder(): DataTableBuilder
+    expect(RelationPath::relationPrefix($model, 'tags'))->toBe('tags');
+    expect(RelationPath::relationPrefix($model, 'author.company.name'))->toBe('author.company');
+    expect(RelationPath::relationPrefix($model, 'title'))->toBeNull();
+});
+
+test('soft delete methods are never called to find a relation', function () {
+    $model = new class extends Model
     {
-        return DataTableBuilder::make(key: 'relations')
-            ->for(PostWithRelations::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('author.name')->sortable()->searchable())
-            ->column(TextColumn::make('author.company.name')->sortable()->searchable())
-            ->column(RelationColumn::make('tags')->attribute('name'));
-    }
+        use Notifiable, SoftDeletes;
 
-    protected function titles(array $state): array
-    {
-        return $this->builder()->apply(DataTableState::fromArray($state))->pluck('title')->all();
-    }
+        protected $table = 'posts';
+    };
+    $restoring = 0;
+    $model::restoring(function () use (&$restoring): void {
+        $restoring++;
+    });
 
-    public function test_a_relation_path_is_split_into_its_relations_and_the_column_read_at_the_end(): void
-    {
-        $model = new PostWithRelations;
+    expect(RelationPath::relationPrefix($model, 'restore'))->toBeNull();
+    expect(RelationPath::relationPrefix($model, 'restoreQuietly.name'))->toBeNull();
+    expect($restoring)->toBe(0);
+    expect(RelationPath::relationPrefix($model, 'notifications.data'))->toBe('notifications');
+});
 
-        $path = RelationPath::resolve($model, 'author.company.name');
-        $this->assertSame(['author.company', 'name', true], [$path->relation, $path->column, $path->isSingle()]);
+test('a relation registered with resolve relation using is followed too', function () {
+    PostWithRelations::resolveRelationUsing('writer', fn (Model $post) => $post->belongsTo(Author::class, 'author_id'));
 
-        $path = RelationPath::resolve($model, 'tags.*.name');
-        $this->assertSame(['tags', 'name', false], [$path->relation, $path->column, $path->isSingle()]);
-
-        $this->assertFalse(RelationPath::resolve($model, 'owner.name')->isSingle());
-    }
-
-    public function test_what_is_not_a_relation_path_is_left_alone(): void
-    {
-        $model = new PostWithRelations;
-
-        foreach (['title', 'posts.title', 'meta.color', 'tags', 'save.name', 'titled.x', 'summary.x'] as $path) {
-            $this->assertNull(RelationPath::resolve($model, $path), $path);
-        }
-
-        $this->assertSame('tags', RelationPath::relationPrefix($model, 'tags'));
-        $this->assertSame('author.company', RelationPath::relationPrefix($model, 'author.company.name'));
-        $this->assertNull(RelationPath::relationPrefix($model, 'title'));
-    }
-
-    public function test_soft_delete_methods_are_never_called_to_find_a_relation(): void
-    {
-        $model = new class extends Model
-        {
-            use Notifiable, SoftDeletes;
-
-            protected $table = 'posts';
-        };
-        $restoring = 0;
-        $model::restoring(function () use (&$restoring): void {
-            $restoring++;
-        });
-
-        $this->assertNull(RelationPath::relationPrefix($model, 'restore'));
-        $this->assertNull(RelationPath::relationPrefix($model, 'restoreQuietly.name'));
-        $this->assertSame(0, $restoring);
-        $this->assertSame('notifications', RelationPath::relationPrefix($model, 'notifications.data'));
-    }
-
-    public function test_a_relation_registered_with_resolve_relation_using_is_followed_too(): void
-    {
-        PostWithRelations::resolveRelationUsing('writer', fn (Model $post) => $post->belongsTo(Author::class, 'author_id'));
-
+    try {
         $path = RelationPath::resolve(new PostWithRelations, 'writer.name');
 
-        $this->assertSame(['writer', 'name'], [$path->relation, $path->column]);
+        expect([$path->relation, $path->column])->toBe(['writer', 'name']);
+    } finally {
+        // resolveRelationUsing() keeps the resolver in a static of Model, which outlives the test's application.
+        $resolvers = new \ReflectionProperty(Model::class, 'relationResolvers');
+        $resolvers->setValue(null, Arr::except($resolvers->getValue(), PostWithRelations::class));
+    }
+});
+
+test('methods that can not be relations are never followed', function () {
+    AuthorWithPosts::$calls = 0;
+    $author = new AuthorWithPosts;
+
+    foreach (['withPrefix.x', 'recentTitles.x', 'eitherTotal.x', 'untypedTotal.x'] as $path) {
+        expect(RelationPath::relationPrefix($author, $path))->toBeNull($path);
     }
 
-    public function test_the_relations_the_columns_read_are_loaded_with_the_rows(): void
-    {
-        DB::enableQueryLog();
+    // untypedTotal() has no return type: calling it is the only way to know, and its result is no relation.
+    expect(AuthorWithPosts::$calls)->toBe(1);
+});
 
-        $rows = $this->builder()->apply(DataTableState::fromArray([]))->get();
-        $rows->each(fn ($row) => [data_get($row, 'author.company.name'), data_get($row, 'tags')]);
+test('the same path is worked out for each model of its own', function () {
+    expect(RelationPath::relationPrefix(new PostWithRelations, 'tags'))->toBe('tags');
+    expect(RelationPath::relationPrefix(new Post, 'tags'))->toBeNull();
+});
 
-        // posts, authors, companies, tags: never one query per row.
-        $this->assertCount(4, DB::getQueryLog());
-        $this->assertTrue($rows->first()->relationLoaded('author'));
-        $this->assertTrue($rows->first()->author->relationLoaded('company'));
-        $this->assertTrue($rows->first()->relationLoaded('tags'));
+test('a has one a morph one and a has one through hold a single record', function () {
+    $author = new AuthorWithPosts;
+
+    foreach (['latestPost.title', 'pinnedPost.title', 'company.firstPost.title'] as $path) {
+        expect(RelationPath::resolve($author, $path)->isSingle())->toBeTrue($path);
     }
 
-    public function test_exporting_selected_rows_loads_the_relations_too(): void
-    {
-        $ids = PostWithRelations::pluck('id')->all();
-        $rows = $this->builder()->selectedRecordsQuery($ids, DataTableState::fromArray([]))->get();
-        $loaded = $rows->map(fn ($row) => $row->relationLoaded('author') && $row->relationLoaded('tags'))->unique()->values()->all();
+    expect(RelationPath::resolve(new CompanyWithPosts, 'firstPost.title')->isSingle())->toBeTrue();
+});
 
-        $this->assertSame([true], $loaded);
+test('the relations the columns read are loaded with the rows', function () {
+    DB::enableQueryLog();
+
+    $rows = relationColumnsBuilder()->apply(DataTableState::fromArray([]))->get();
+    $rows->each(fn ($row) => [data_get($row, 'author.company.name'), data_get($row, 'tags')]);
+
+    // posts, authors, companies, tags: never one query per row.
+    expect(DB::getQueryLog())->toHaveCount(4);
+    expect($rows->first()->relationLoaded('author'))->toBeTrue();
+    expect($rows->first()->author->relationLoaded('company'))->toBeTrue();
+    expect($rows->first()->relationLoaded('tags'))->toBeTrue();
+});
+
+test('exporting selected rows loads the relations too', function () {
+    $ids = PostWithRelations::pluck('id')->all();
+    $rows = relationColumnsBuilder()->selectedRecordsQuery($ids, DataTableState::fromArray([]))->get();
+    $loaded = $rows->map(fn ($row) => $row->relationLoaded('author') && $row->relationLoaded('tags'))->unique()->values()->all();
+
+    expect($loaded)->toBe([true]);
+});
+
+test('the records an action runs on come with the relations the columns read', function () {
+    $post = PostWithRelations::where('title', 'By Ada')->sole();
+
+    expect(relationColumnsBuilder()->resolveRecord($post->id)->relationLoaded('author'))->toBeTrue();
+    expect(relationColumnsBuilder()->resolveSelectedRecords([$post->id])->sole()->relationLoaded('author'))->toBeTrue();
+});
+
+test('a constrained eager load of the query is kept', function () {
+    $builder = DataTableBuilder::make(key: 'relations')
+        ->for(PostWithRelations::query()->with(['tags' => fn ($query) => $query->where('name', 'php')]))
+        ->column(TextColumn::make('title'))
+        ->column(RelationColumn::make('tags')->attribute('name'));
+
+    $row = $builder->apply(DataTableState::fromArray([]))->where('title', 'By Ada')->first();
+
+    expect($row->tags->pluck('name')->all())->toBe(['php']);
+});
+
+test('a constrained parent of a nested path is kept', function () {
+    $builder = DataTableBuilder::make(key: 'relations')
+        ->for(PostWithRelations::query()->with(['author' => fn ($query) => $query->where('name', 'Nobody')]))
+        ->column(TextColumn::make('author.company.name'));
+
+    $rows = $builder->apply(DataTableState::fromArray([]))->get();
+
+    expect($rows->map(fn ($row) => $row->author)->unique()->values()->all())->toBe([null]);
+});
+
+test('a table with no relation columns loads nothing extra', function () {
+    $builder = DataTableBuilder::make(key: 'plain')->for(PostWithRelations::class)->column(TextColumn::make('title'));
+
+    expect($builder->apply(DataTableState::fromArray([]))->getEagerLoads())->toBe([]);
+});
+
+test('sorting by a relation column orders by the related value', function () {
+    expect(titles(['sorts' => ['author.name' => 'asc']]))->toBe(['By Ada', 'By Bob', 'By Cid']);
+    expect(titles(['sorts' => ['author.name' => 'desc']]))->toBe(['By Cid', 'By Bob', 'By Ada']);
+});
+
+test('sorting by a nested relation column goes through each relation', function () {
+    // Acme (Bob, Cid) before Globex (Ada); the key keeps Bob and Cid in a stable order.
+    expect(titles(['sorts' => ['author.company.name' => 'asc']]))->toBe(['By Bob', 'By Cid', 'By Ada']);
+});
+
+test('the primary key still breaks ties after a relation sort', function () {
+    $sql = relationColumnsBuilder()->apply(DataTableState::fromArray(['sorts' => ['author.name' => 'asc']]))->toSql();
+
+    expect($sql)->toEndWith('"posts"."id" asc');
+});
+
+test('a relation sort reads one related value per row', function () {
+    $sql = relationColumnsBuilder()->apply(DataTableState::fromArray(['sorts' => ['author.name' => 'asc']]))->toSql();
+
+    $this->assertStringContainsString('limit 1) asc', $sql);
+});
+
+test('sorting through a relation to the same table compares each level with its own parent', function () {
+    Schema::table('authors', fn ($table) => $table->foreignId('mentor_id')->nullable());
+
+    $alpha = AuthorWithPosts::create(['name' => 'Alpha']);
+    $omega = AuthorWithPosts::create(['name' => 'Omega']);
+    $ann = AuthorWithPosts::create(['name' => 'Ann', 'mentor_id' => $omega->id]);
+    $ben = AuthorWithPosts::create(['name' => 'Ben', 'mentor_id' => $alpha->id]);
+    PostWithMentor::create(['title' => 'By Ann', 'author_id' => $ann->id]);
+    PostWithMentor::create(['title' => 'By Ben', 'author_id' => $ben->id]);
+
+    // authors.mentor_id = authors.id: the mentor's level has to read the author's row, not its own.
+    $builder = DataTableBuilder::make(key: 'mentors')
+        ->for(PostWithMentor::query()->whereIn('title', ['By Ann', 'By Ben']))
+        ->column(TextColumn::make('author.mentor.name')->sortable());
+
+    expect($builder->apply(DataTableState::fromArray(['sorts' => ['author.mentor.name' => 'asc']]))->pluck('title')->all())->toBe(['By Ben', 'By Ann']);
+});
+
+test('sorting through a relation holding many records is refused', function (Closure $column, array $state, string $message) {
+    $builder = DataTableBuilder::make(key: 'to-many')
+        ->for(PostWithRelations::class)
+        ->column($column());
+
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage($message);
+
+    $builder->apply(DataTableState::fromArray($state));
+})->with('columnsSortableThroughARelationHoldingManyRecords');
+
+dataset('columnsSortableThroughARelationHoldingManyRecords', fn () => [
+    'sorted by' => [
+        fn () => TextColumn::make('tags.*.name')->sortable(),
+        ['sorts' => ['tags.*.name' => 'asc']],
+        "The data table can't sort by [tags.*.name]: [tags] doesn't hold a single record per row.",
+    ],
+    // Refused before any click: no sort is asked for.
+    'only declared sortable' => [
+        fn () => RelationColumn::make('tags')->attribute('name')->sortable(),
+        [],
+        "The data table can't sort by [tags.name]: [tags] doesn't hold a single record per row. Remove ->sortable() from the [tags] column.",
+    ],
+]);
+
+test('a relation column can not be summarized', function () {
+    $builder = DataTableBuilder::make(key: 'to-many-summary')
+        ->for(PostWithRelations::class)
+        ->column(RelationColumn::make('tags')->summarize('count'));
+
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage("The data table can't summarize [tags]");
+
+    $builder->getSummaryValues(DataTableState::fromArray([]));
+});
+
+test('searching matches a relation column', function () {
+    expect(titles(['search' => 'ada']))->toBe(['By Ada']);
+    expect(titles(['search' => 'glob']))->toBe(['By Ada']);
+});
+
+test('searching matches a to many relation column', function () {
+    $builder = DataTableBuilder::make(key: 'search-tags')
+        ->for(PostWithRelations::class)
+        ->column(TextColumn::make('tags.*.name')->searchable());
+
+    expect($builder->apply(DataTableState::fromArray(['search' => 'js']))->pluck('title')->all())->toBe(['By Ada']);
+});
+
+test('a filter on a relation column keeps the rows whose relation matches', function () {
+    $builder = DataTableBuilder::make(key: 'filter-relation')
+        ->for(PostWithRelations::class)
+        ->column(TextColumn::make('author.name')->filterable());
+
+    // Livewire nests the dotted model path, so this is how the value arrives from the browser.
+    $titles = $builder->apply(DataTableState::fromArray(['filters' => ['author' => ['name' => 'bo']]]))->pluck('title')->all();
+
+    expect($titles)->toBe(['By Bob']);
+});
+
+test('a multi value filter on a relation column', function () {
+    $builder = DataTableBuilder::make(key: 'filter-relation-many')
+        ->for(PostWithRelations::class)
+        ->filter(SelectFilter::make('author.company.name')->options(['Acme' => 'Acme', 'Globex' => 'Globex'])->multiple());
+
+    $titles = $builder->apply(DataTableState::fromArray(['filters' => ['author.company.name' => ['Acme']]]))->pluck('title')->all();
+
+    expect($titles)->toBe(['By Bob', 'By Cid']);
+});
+
+test('a relation column lists the chosen attribute of each record', function () {
+    $post = PostWithRelations::where('title', 'By Ada')->first();
+    $column = RelationColumn::make('tags')->attribute('name');
+
+    expect($column->value($post))->toBe(['php', 'js']);
+    expect($column->exportValue($post))->toBe('php, js');
+    expect($column->value(PostWithRelations::where('title', 'By Cid')->first()))->toBe([]);
+});
+
+test('a relation column of a single record lists it alone', function () {
+    $post = PostWithRelations::where('title', 'By Ada')->first();
+
+    expect(RelationColumn::make('author')->attribute('name')->value($post))->toBe(['Ada']);
+});
+
+test('a relation column of models without an attribute says what to do', function () {
+    $post = PostWithRelations::where('title', 'By Ada')->first();
+
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage("The [tags] RelationColumn lists models: pick what to show of each with ->attribute(), like ->attribute('name').");
+
+    RelationColumn::make('tags')->value($post);
+});
+
+test('each resolve gets relations of its own so no request reuses another ones', function () {
+    $first = RelationPath::resolve(new PostWithRelations, 'author.company.name');
+    $second = RelationPath::resolve(new PostWithRelations, 'author.company.name');
+
+    expect([$second->relation, $second->column])->toBe([$first->relation, $first->column]);
+    $this->assertNotSame($first->relations[0], $second->relations[0]);
+});
+
+test('resolved relations carry no constraint of a parent record', function () {
+    $relation = RelationPath::resolve(new PostWithRelations, 'author.name')->relations[0];
+
+    expect($relation->getQuery()->getQuery()->wheres)->toBe([]);
+});
+
+test('sorting through a relation keeps the relations own constraints', function () {
+    $builder = DataTableBuilder::make(key: 'relations')
+        ->for(PostWithRelations::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('notBob.name')->sortable());
+
+    // Bob is left out of notBob(), so his post has no name to sort by and comes first (nulls first).
+    expect($builder->apply(DataTableState::fromArray(['sorts' => ['notBob.name' => 'asc']]))->pluck('title')->all())->toBe(['By Bob', 'By Ada', 'By Cid']);
+});
+
+test('columns read through a relation or any other dotted name are not offered for import', function () {
+    $config = relationColumnsBuilder()
+        ->column(TextColumn::make('meta.color'))
+        ->importable()
+        ->getImportConfiguration();
+
+    // "meta" is no relation (a JSON column, say), but a row is saved by plain attribute names: "meta.color"
+    // would fail the save, so it is left out like the relation columns are.
+    expect(array_keys($config->getFields()))->toBe(['title']);
+});
+
+test('a dotted field declared with field is validated as one flat key', function () {
+    $config = relationColumnsBuilder()
+        ->importable(fn ($config) => $config->field('author.name', fn ($field) => $field->required()))
+        ->getImportConfiguration();
+
+    expect((new RowValidator)->validate($config, ['title' => 'By Dee', 'author.name' => 'Dee']))->toBe([]);
+    expect((new RowValidator)->validate($config, ['title' => 'By Dee', 'author.name' => null]))->toHaveCount(1);
+});
+
+test('it holds when importable is declared before the columns', function () {
+    $config = DataTableBuilder::make(key: 'import-first')
+        ->for(PostWithRelations::class)
+        ->importable()
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('author.name'))
+        ->getImportConfiguration();
+
+    expect(array_keys($config->getFields()))->toBe(['title']);
+});
+
+test('a relation column declared with field is offered and handled in fill using', function () {
+    $builder = DataTableBuilder::make(key: 'import-author')
+        ->for(PostWithRelations::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('author.name', 'Author'))
+        ->importable(fn ($config) => $config
+            ->field('author.name')
+            ->fillUsing(fn (array $row) => [
+                ...Arr::except($row, 'author.name'),
+                'author_id' => Author::firstOrCreate(['name' => $row['author.name']])->id,
+            ]));
+
+    $config = $builder->getImportConfiguration();
+
+    expect(array_keys($config->getFields()))->toBe(['title', 'author.name']);
+    expect($config->findField('author.name')->getLabel())->toBe('Author');
+
+    $result = (new DataTableImporter)->run(
+        $builder,
+        $config,
+        new ArrayImportReader(['Title', 'Author'], [['Title' => 'By Dee', 'Author' => 'Dee'], ['Title' => 'More by Ada', 'Author' => 'Ada']]),
+        new ColumnMapping(['Title' => 'title', 'Author' => 'author.name'], array_keys($config->getFields())),
+    );
+
+    expect($result->created)->toBe(2);
+    expect(PostWithRelations::where('title', 'By Dee')->first()->author->name)->toBe('Dee');
+    expect(PostWithRelations::where('title', 'More by Ada')->first()->author->name)->toBe('Ada');
+    expect(Author::where('name', 'Ada')->count())->toBe(1);
+});
+
+test('a method declaring another return type is never called to find out if it is a relation', function () {
+    PostWithRelations::$summaryCalls = 0;
+
+    expect(RelationPath::resolve(new PostWithRelations, 'summary.x'))->toBeNull();
+    expect(PostWithRelations::$summaryCalls)->toBe(0);
+});
+
+test('a user column on a relation sorts searches and filters by the users name', function () {
+    // Declared before for(), and after it: the column learns it names a relation either way.
+    $before = DataTableBuilder::make(key: 'user-before')
+        ->column(UserColumn::make('author')->sortable()->searchable()->filterable())
+        ->for(PostWithRelations::class);
+    $after = DataTableBuilder::make(key: 'user-after')
+        ->for(PostWithRelations::class)
+        ->column(UserColumn::make('author')->sortable()->searchable()->filterable());
+
+    foreach ([$before, $after] as $builder) {
+        $column = $builder->getColumns()[0];
+
+        expect([$column->getSortColumn(), $column->getSearchColumn(), $column->getFilter()->getColumn()])->toBe(['author.name', 'author.name', 'author.name']);
+        expect($builder->apply(DataTableState::fromArray(['sorts' => ['author.name' => 'desc']]))->pluck('title')->all())->toBe(['By Cid', 'By Bob', 'By Ada']);
+        expect($builder->apply(DataTableState::fromArray(['search' => 'bo']))->pluck('title')->all())->toBe(['By Bob']);
+        expect($builder->apply(DataTableState::fromArray(['filters' => ['author' => 'ad']]))->pluck('title')->all())->toBe(['By Ada']);
+    }
+});
+
+test('a user column on an attribute of a table of users queries that attribute', function () {
+    $builder = DataTableBuilder::make(key: 'users')
+        ->for(Author::class)
+        ->column(UserColumn::make('name')->sortable()->searchable());
+
+    $column = $builder->getColumns()[0];
+    $author = Author::where('name', 'Ada')->first();
+
+    expect([$column->getSortColumn(), $column->getSearchColumn()])->toBe(['name', 'name']);
+    expect($builder->apply(DataTableState::fromArray(['search' => 'ad']))->pluck('name')->all())->toBe(['Ada']);
+    expect($column->getUser('Ada', $author))->toBe($author);
+});
+
+test('a user column on a relation without a user shows nobody', function () {
+    $post = PostWithRelations::create(['title' => 'Anonymous']);
+    $column = UserColumn::make('author');
+
+    $ada = PostWithRelations::where('title', 'By Ada')->first();
+
+    expect($column->getUser($ada->author, $ada)->name)->toBe('Ada');
+    expect($column->getUser($post->author, $post))->toBeNull();
+});
+
+class AuthorWithPosts extends Author
+{
+    protected $table = 'authors';
+
+    public static int $calls = 0;
+
+    public function latestPost(): HasOne
+    {
+        return $this->hasOne(PostWithRelations::class, 'author_id')->latestOfMany();
     }
 
-    public function test_a_constrained_eager_load_of_the_query_is_kept(): void
+    public function pinnedPost(): MorphOne
     {
-        $builder = DataTableBuilder::make(key: 'relations')
-            ->for(PostWithRelations::query()->with(['tags' => fn ($query) => $query->where('name', 'php')]))
-            ->column(TextColumn::make('title'))
-            ->column(RelationColumn::make('tags')->attribute('name'));
-
-        $row = $builder->apply(DataTableState::fromArray([]))->where('title', 'By Ada')->first();
-
-        $this->assertSame(['php'], $row->tags->pluck('name')->all());
+        return $this->morphOne(PostWithRelations::class, 'owner');
     }
 
-    public function test_a_constrained_parent_of_a_nested_path_is_kept(): void
+    public function company(): BelongsTo
     {
-        $builder = DataTableBuilder::make(key: 'relations')
-            ->for(PostWithRelations::query()->with(['author' => fn ($query) => $query->where('name', 'Nobody')]))
-            ->column(TextColumn::make('author.company.name'));
-
-        $rows = $builder->apply(DataTableState::fromArray([]))->get();
-
-        $this->assertSame([null], $rows->map(fn ($row) => $row->author)->unique()->values()->all());
+        return $this->belongsTo(CompanyWithPosts::class, 'company_id');
     }
 
-    public function test_a_table_with_no_relation_columns_loads_nothing_extra(): void
+    public function mentor(): BelongsTo
     {
-        $builder = DataTableBuilder::make(key: 'plain')->for(PostWithRelations::class)->column(TextColumn::make('title'));
-
-        $this->assertSame([], $builder->apply(DataTableState::fromArray([]))->getEagerLoads());
+        return $this->belongsTo(AuthorWithPosts::class, 'mentor_id');
     }
 
-    public function test_sorting_by_a_relation_column_orders_by_the_related_value(): void
+    public function withPrefix($prefix)
     {
-        $this->assertSame(['By Ada', 'By Bob', 'By Cid'], $this->titles(['sorts' => ['author.name' => 'asc']]));
-        $this->assertSame(['By Cid', 'By Bob', 'By Ada'], $this->titles(['sorts' => ['author.name' => 'desc']]));
+        self::$calls++;
+
+        return $prefix;
     }
 
-    public function test_sorting_by_a_nested_relation_column_goes_through_each_relation(): void
+    public function recentTitles(): Collection
     {
-        // Acme (Bob, Cid) before Globex (Ada); the key keeps Bob and Cid in a stable order.
-        $this->assertSame(['By Bob', 'By Cid', 'By Ada'], $this->titles(['sorts' => ['author.company.name' => 'asc']]));
+        self::$calls++;
+
+        return collect();
     }
 
-    public function test_the_primary_key_still_breaks_ties_after_a_relation_sort(): void
+    public function eitherTotal(): int|string
     {
-        $sql = $this->builder()->apply(DataTableState::fromArray(['sorts' => ['author.name' => 'asc']]))->toSql();
+        self::$calls++;
 
-        $this->assertStringEndsWith('"posts"."id" asc', $sql);
+        return 0;
     }
 
-    public function test_sorting_by_a_relation_holding_many_records_is_refused(): void
+    public function untypedTotal()
     {
-        $builder = DataTableBuilder::make(key: 'to-many')
-            ->for(PostWithRelations::class)
-            ->column(TextColumn::make('tags.*.name')->sortable());
+        self::$calls++;
 
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage("The data table can't sort by [tags.*.name]: [tags] doesn't hold a single record per row.");
-
-        $builder->apply(DataTableState::fromArray(['sorts' => ['tags.*.name' => 'asc']]));
+        return 5;
     }
+}
 
-    public function test_a_column_sortable_through_a_relation_holding_many_records_is_refused_before_any_click(): void
+class CompanyWithPosts extends Model
+{
+    protected $table = 'companies';
+
+    public function firstPost(): HasOneThrough
     {
-        $builder = DataTableBuilder::make(key: 'to-many-unsorted')
-            ->for(PostWithRelations::class)
-            ->column(RelationColumn::make('tags')->attribute('name')->sortable());
-
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage("The data table can't sort by [tags.name]: [tags] doesn't hold a single record per row. Remove ->sortable() from the [tags] column.");
-
-        $builder->apply(DataTableState::fromArray([]));
+        return $this->hasOneThrough(PostWithRelations::class, Author::class, 'company_id', 'author_id');
     }
+}
 
-    public function test_a_relation_column_can_not_be_summarized(): void
+class PostWithMentor extends PostWithRelations
+{
+    public function author(): BelongsTo
     {
-        $builder = DataTableBuilder::make(key: 'to-many-summary')
-            ->for(PostWithRelations::class)
-            ->column(RelationColumn::make('tags')->summarize('count'));
-
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage("The data table can't summarize [tags]");
-
-        $builder->summaries(DataTableState::fromArray([]));
-    }
-
-    public function test_searching_matches_a_relation_column(): void
-    {
-        $this->assertSame(['By Ada'], $this->titles(['search' => 'ada']));
-        $this->assertSame(['By Ada'], $this->titles(['search' => 'glob']));
-    }
-
-    public function test_searching_matches_a_to_many_relation_column(): void
-    {
-        $builder = DataTableBuilder::make(key: 'search-tags')
-            ->for(PostWithRelations::class)
-            ->column(TextColumn::make('tags.*.name')->searchable());
-
-        $this->assertSame(['By Ada'], $builder->apply(DataTableState::fromArray(['search' => 'js']))->pluck('title')->all());
-    }
-
-    public function test_a_filter_on_a_relation_column_keeps_the_rows_whose_relation_matches(): void
-    {
-        $builder = DataTableBuilder::make(key: 'filter-relation')
-            ->for(PostWithRelations::class)
-            ->column(TextColumn::make('author.name')->filterable());
-
-        // Livewire nests the dotted model path, so this is how the value arrives from the browser.
-        $titles = $builder->apply(DataTableState::fromArray(['filters' => ['author' => ['name' => 'bo']]]))->pluck('title')->all();
-
-        $this->assertSame(['By Bob'], $titles);
-    }
-
-    public function test_a_multi_value_filter_on_a_relation_column(): void
-    {
-        $builder = DataTableBuilder::make(key: 'filter-relation-many')
-            ->for(PostWithRelations::class)
-            ->filter(SelectFilter::make('author.company.name')->options(['Acme' => 'Acme', 'Globex' => 'Globex'])->multiple());
-
-        $titles = $builder->apply(DataTableState::fromArray(['filters' => ['author.company.name' => ['Acme']]]))->pluck('title')->all();
-
-        $this->assertSame(['By Bob', 'By Cid'], $titles);
-    }
-
-    public function test_a_relation_column_lists_the_chosen_attribute_of_each_record(): void
-    {
-        $post = PostWithRelations::where('title', 'By Ada')->first();
-        $column = RelationColumn::make('tags')->attribute('name');
-
-        $this->assertSame(['php', 'js'], $column->value($post));
-        $this->assertSame('php, js', $column->exportValue($post));
-        $this->assertSame([], $column->value(PostWithRelations::where('title', 'By Cid')->first()));
-    }
-
-    public function test_a_relation_column_of_a_single_record_lists_it_alone(): void
-    {
-        $post = PostWithRelations::where('title', 'By Ada')->first();
-
-        $this->assertSame(['Ada'], RelationColumn::make('author')->attribute('name')->value($post));
-    }
-
-    public function test_a_relation_column_of_models_without_an_attribute_says_what_to_do(): void
-    {
-        $post = PostWithRelations::where('title', 'By Ada')->first();
-
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage("The [tags] RelationColumn lists models: pick what to show of each with ->attribute(), like ->attribute('name').");
-
-        RelationColumn::make('tags')->value($post);
-    }
-
-    public function test_each_resolve_gets_relations_of_its_own_so_no_request_reuses_another_ones(): void
-    {
-        $first = RelationPath::resolve(new PostWithRelations, 'author.company.name');
-        $second = RelationPath::resolve(new PostWithRelations, 'author.company.name');
-
-        $this->assertSame([$first->relation, $first->column], [$second->relation, $second->column]);
-        $this->assertNotSame($first->relations[0], $second->relations[0]);
-    }
-
-    public function test_resolved_relations_carry_no_constraint_of_a_parent_record(): void
-    {
-        $relation = RelationPath::resolve(new PostWithRelations, 'author.name')->relations[0];
-
-        $this->assertSame([], $relation->getQuery()->getQuery()->wheres);
-    }
-
-    public function test_sorting_through_a_relation_keeps_the_relations_own_constraints(): void
-    {
-        $builder = DataTableBuilder::make(key: 'relations')
-            ->for(PostWithRelations::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('notBob.name')->sortable());
-
-        // Bob is left out of notBob(), so his post has no name to sort by and comes first (nulls first).
-        $this->assertSame(
-            ['By Bob', 'By Ada', 'By Cid'],
-            $builder->apply(DataTableState::fromArray(['sorts' => ['notBob.name' => 'asc']]))->pluck('title')->all(),
-        );
-    }
-
-    public function test_columns_read_through_a_relation_or_any_other_dotted_name_are_not_offered_for_import(): void
-    {
-        $config = $this->builder()
-            ->column(TextColumn::make('meta.color'))
-            ->importable()
-            ->importConfiguration();
-
-        // "meta" is no relation (a JSON column, say), but a row is saved by plain attribute names: "meta.color"
-        // would fail the save, so it is left out like the relation columns are.
-        $this->assertSame(['title'], array_keys($config->fields()));
-    }
-
-    public function test_a_dotted_field_declared_with_field_is_validated_as_one_flat_key(): void
-    {
-        $config = $this->builder()
-            ->importable(fn ($config) => $config->field('author.name', fn ($field) => $field->required()))
-            ->importConfiguration();
-
-        $this->assertSame([], (new RowValidator)->validate($config, ['title' => 'By Dee', 'author.name' => 'Dee']));
-        $this->assertCount(1, (new RowValidator)->validate($config, ['title' => 'By Dee', 'author.name' => null]));
-    }
-
-    public function test_it_holds_when_importable_is_declared_before_the_columns(): void
-    {
-        $config = DataTableBuilder::make(key: 'import-first')
-            ->for(PostWithRelations::class)
-            ->importable()
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('author.name'))
-            ->importConfiguration();
-
-        $this->assertSame(['title'], array_keys($config->fields()));
-    }
-
-    public function test_a_relation_column_declared_with_field_is_offered_and_handled_in_fill_using(): void
-    {
-        $builder = DataTableBuilder::make(key: 'import-author')
-            ->for(PostWithRelations::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('author.name', 'Author'))
-            ->importable(fn ($config) => $config
-                ->field('author.name')
-                ->fillUsing(fn (array $row) => [
-                    ...Arr::except($row, 'author.name'),
-                    'author_id' => Author::firstOrCreate(['name' => $row['author.name']])->id,
-                ]));
-
-        $config = $builder->importConfiguration();
-
-        $this->assertSame(['title', 'author.name'], array_keys($config->fields()));
-        $this->assertSame('Author', $config->findField('author.name')->getLabel());
-
-        $result = (new DataTableImporter)->run(
-            $builder,
-            $config,
-            new ArrayImportReader(['Title', 'Author'], [['Title' => 'By Dee', 'Author' => 'Dee'], ['Title' => 'More by Ada', 'Author' => 'Ada']]),
-            new ColumnMapping(['Title' => 'title', 'Author' => 'author.name'], array_keys($config->fields())),
-        );
-
-        $this->assertSame(2, $result->created);
-        $this->assertSame('Dee', PostWithRelations::where('title', 'By Dee')->first()->author->name);
-        $this->assertSame('Ada', PostWithRelations::where('title', 'More by Ada')->first()->author->name);
-        $this->assertSame(1, Author::where('name', 'Ada')->count());
-    }
-
-    public function test_a_method_declaring_another_return_type_is_never_called_to_find_out_if_it_is_a_relation(): void
-    {
-        PostWithRelations::$summaryCalls = 0;
-
-        $this->assertNull(RelationPath::resolve(new PostWithRelations, 'summary.x'));
-        $this->assertSame(0, PostWithRelations::$summaryCalls);
-    }
-
-    public function test_a_user_column_on_a_relation_sorts_searches_and_filters_by_the_users_name(): void
-    {
-        // Declared before for(), and after it: the column learns it names a relation either way.
-        $before = DataTableBuilder::make(key: 'user-before')
-            ->column(UserColumn::make('author')->sortable()->searchable()->filterable())
-            ->for(PostWithRelations::class);
-        $after = DataTableBuilder::make(key: 'user-after')
-            ->for(PostWithRelations::class)
-            ->column(UserColumn::make('author')->sortable()->searchable()->filterable());
-
-        foreach ([$before, $after] as $builder) {
-            $column = $builder->columns()[0];
-
-            $this->assertSame(['author.name', 'author.name', 'author.name'], [$column->sortColumn(), $column->searchColumn(), $column->filter()->getColumn()]);
-            $this->assertSame(['By Cid', 'By Bob', 'By Ada'], $builder->apply(DataTableState::fromArray(['sorts' => ['author.name' => 'desc']]))->pluck('title')->all());
-            $this->assertSame(['By Bob'], $builder->apply(DataTableState::fromArray(['search' => 'bo']))->pluck('title')->all());
-            $this->assertSame(['By Ada'], $builder->apply(DataTableState::fromArray(['filters' => ['author' => 'ad']]))->pluck('title')->all());
-        }
-    }
-
-    public function test_a_user_column_on_an_attribute_of_a_table_of_users_queries_that_attribute(): void
-    {
-        $builder = DataTableBuilder::make(key: 'users')
-            ->for(Author::class)
-            ->column(UserColumn::make('name')->sortable()->searchable());
-
-        $column = $builder->columns()[0];
-        $author = Author::where('name', 'Ada')->first();
-
-        $this->assertSame(['name', 'name'], [$column->sortColumn(), $column->searchColumn()]);
-        $this->assertSame(['Ada'], $builder->apply(DataTableState::fromArray(['search' => 'ad']))->pluck('name')->all());
-        $this->assertSame($author, $column->user('Ada', $author));
-    }
-
-    public function test_a_user_column_on_a_relation_without_a_user_shows_nobody(): void
-    {
-        $post = PostWithRelations::create(['title' => 'Anonymous']);
-        $column = UserColumn::make('author');
-
-        $ada = PostWithRelations::where('title', 'By Ada')->first();
-
-        $this->assertSame('Ada', $column->user($ada->author, $ada)->name);
-        $this->assertNull($column->user($post->author, $post));
+        return $this->belongsTo(AuthorWithPosts::class, 'author_id');
     }
 }

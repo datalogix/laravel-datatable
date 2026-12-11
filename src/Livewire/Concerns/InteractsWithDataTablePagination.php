@@ -78,7 +78,7 @@ trait InteractsWithDataTablePagination
 
     protected function syncPageFromState(?string $name = null): void
     {
-        $value = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'page'), null);
+        $value = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'page'));
 
         // The first page is what no page in the URL means already.
         if (! is_numeric($value) || (int) $value <= 1) {
@@ -108,7 +108,7 @@ trait InteractsWithDataTablePagination
 
     protected function syncPerPageFromState(?string $name = null): void
     {
-        $value = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'perPage'), null);
+        $value = data_get($this->dataTableStates, $this->dataTableStatePath($name, 'perPage'));
 
         if (! is_numeric($value) || (int) $value < 1) {
             if ($name && is_array($this->perPage)) {

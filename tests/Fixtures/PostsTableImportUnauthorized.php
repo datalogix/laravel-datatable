@@ -8,9 +8,8 @@ use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Livewire\Component;
 
 /**
- * A data table whose import is always denied by its own ->authorize()
- * callback, used to exercise ImportDataTableJob::handle()'s "no longer
- * authorized" RuntimeException branch.
+ * A posts table whose import authorize() always denies: no import offered, every import call answers 403
+ * and the job refuses to run.
  */
 class PostsTableImportUnauthorized extends Component
 {

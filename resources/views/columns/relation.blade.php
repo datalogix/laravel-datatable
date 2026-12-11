@@ -1,19 +1,9 @@
-@php
-    $items = $column->visibleItems($value);
-    $remaining = $column->remainingCount($value);
-@endphp
-@if ($items->isNotEmpty() || $remaining > 0)
-    <span class="inline-flex flex-wrap items-center gap-1">
-        @foreach ($items as $item)
-            {{-- Slot text, like the badge column: the data isn't translated. --}}
-            <tk:badge>{{ $item }}</tk:badge>
-        @endforeach
-
-        @if ($remaining > 0)
-            <tk:badge>
-                <span aria-hidden="true">+{{ $remaining }}</span>
-                <span class="sr-only">{{ __(':count more', ['count' => $remaining]) }}</span>
-            </tk:badge>
-        @endif
-    </span>
+@if ($column->hasAvatars())
+    {{-- The names as tallkit avatars: their initials, the name as accessible name, a "+N" past the limit. --}}
+    @if (filled($value))
+        <tk:avatar.group :items="array_values((array) $value)" :max="$column->getLimit()" size="sm" />
+    @endif
+@elseif (($items = $column->getItems($value))->isNotEmpty())
+    {{-- tallkit's badges: limit() of them and a "+N" for the rest. --}}
+    <tk:badge.group :items="$items" :max="$column->getLimit()" :color="$column->getColor()" />
 @endif

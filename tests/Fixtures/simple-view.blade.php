@@ -1,1 +1,1 @@
-<p>Expanded {{ $row->title ?? 'none' }}</p>
+<p>Expanded {{ $row->title }}</p>

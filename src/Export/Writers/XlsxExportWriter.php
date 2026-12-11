@@ -9,6 +9,7 @@ use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Cell\StringCell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Writer\XLSX\Options;
+use OpenSpout\Writer\XLSX\Writer;
 use OpenSpout\Writer\XLSX\Writer as XlsxWriter;
 
 class XlsxExportWriter implements ExportWriter
@@ -65,7 +66,7 @@ class XlsxExportWriter implements ExportWriter
 
     public function writeRow(array $row): void
     {
-        if ($this->writer !== null && $this->sheetRows >= static::MAX_SHEET_ROWS) {
+        if ($this->writer instanceof Writer && $this->sheetRows >= static::MAX_SHEET_ROWS) {
             $this->writer->addNewSheetAndMakeItCurrent();
             $this->sheetRows = 0;
 
@@ -79,7 +80,7 @@ class XlsxExportWriter implements ExportWriter
 
     protected function addRow(array $values): void
     {
-        if ($this->writer === null) {
+        if (! $this->writer instanceof Writer) {
             return;
         }
 

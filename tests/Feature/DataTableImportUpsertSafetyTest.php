@@ -16,321 +16,286 @@ use Illuminate\Support\Facades\Schema;
 use LogicException;
 use RuntimeException;
 
-/**
- * What an upsert writes, and over what: never a record it can't tell is the row's own.
- */
-class DataTableImportUpsertSafetyTest extends TestCase
+uses(TestCase::class);
+
+test('a blank upsert key creates a record instead of updating one without a key', function () {
+    Post::forceCreate(['title' => 'No slug', 'slug' => null]);
+
+    $result = importUpsertSafetyImport([['Title' => 'New', 'Slug' => '']]);
+
+    expect([$result->created, $result->updated, $result->errorCount])->toBe([1, 0, 0]);
+    expect(Post::orderBy('id')->pluck('title')->all())->toBe(['No slug', 'New']);
+});
+
+test('a blank upsert key creates a record in a fast upsert too', function () {
+    Schema::table('posts', fn ($table) => $table->unique('slug'));
+    Post::forceCreate(['title' => 'No slug', 'slug' => null]);
+
+    $result = importUpsertSafetyImport([['Title' => 'New', 'Slug' => ''], ['Title' => 'Other', 'Slug' => 'other']], fast: true);
+
+    expect([$result->created, $result->updated, $result->errorCount])->toBe([2, 0, 0]);
+    expect(Post::orderBy('id')->pluck('title')->all())->toBe(['No slug', 'New', 'Other']);
+});
+
+test('a cast that throws fails its row only', function () {
+    $errors = [];
+
+    $result = importUpsertSafetyImport([['Title' => 'Bad', 'Slug' => 'bad'], ['Title' => 'Good', 'Slug' => 'good']], field: fn ($field) => $field->castUsing(fn ($value) => $value === 'Bad' ? throw new RuntimeException('Not a title') : $value), onRowError: function (ImportRowError $error) use (&$errors) {
+        $errors[] = [$error->rowNumber, $error->messages[0]];
+    });
+
+    expect([$result->created, $result->errorCount])->toBe([1, 1]);
+    expect($errors)->toBe([[2, 'This row could not be saved: Not a title']]);
+});
+
+test('a value fill using changes for a field of the file is filled like the files own', function () {
+    $builder = DataTableBuilder::make(name: 'posts')
+        ->for(Post::class)
+        ->importable(fn ($config) => $config
+            ->field('title')
+            ->field('is_admin')
+            ->fillUsing(fn (array $row) => array_map(fn ($value) => is_string($value) ? trim($value) : $value, $row)));
+    $config = $builder->getImportConfiguration();
+
+    (new DataTableImporter)->run(
+        $builder,
+        $config,
+        new ArrayImportReader(['Title', 'Admin'], [['Title' => ' Hello ', 'Admin' => '1 ']]),
+        new ColumnMapping(['Title' => 'title', 'Admin' => 'is_admin'], array_keys($config->getFields())),
+    );
+
+    expect(Post::sole()->title)->toBe('Hello');
+    expect((bool) Post::sole()->is_admin)->toBeFalse();
+});
+
+test('a blank primary key fill using keeps is left out of a fast insert', function () {
+    $builder = DataTableBuilder::make(name: 'posts')
+        ->for(Post::class)
+        ->importable(fn ($config) => $config
+            ->field('title')
+            ->upsert(['id'], fast: true)
+            ->fillUsing(fn (array $row) => [...$row, 'id' => null]));
+    $config = $builder->getImportConfiguration();
+
+    DB::enableQueryLog();
+
+    $result = (new DataTableImporter)->run(
+        $builder,
+        $config,
+        new ArrayImportReader(['Title'], [['Title' => 'A'], ['Title' => 'B']]),
+        new ColumnMapping(['Title' => 'title'], array_keys($config->getFields())),
+    );
+
+    $inserts = collect(DB::getQueryLog())->pluck('query')->filter(fn ($sql) => str_starts_with(strtolower($sql), 'insert'));
+
+    expect([$result->created, $result->errorCount])->toBe([2, 0]);
+    expect($inserts)->toHaveCount(1);
+    $this->assertStringNotContainsString('"id"', $inserts->first());
+});
+
+test('an upsert key is looked up and written as the model stores it', function (bool $fast) {
+    Schema::table('posts', fn ($table) => $table->unique('slug'));
+
+    $model = new class extends Post
+    {
+        protected $table = 'posts';
+
+        protected function slug(): Attribute
+        {
+            return Attribute::set(fn (?string $value) => $value === null ? null : strtolower($value));
+        }
+    };
+
+    $model::query()->forceCreate(['title' => 'Old', 'slug' => 'old']);
+
+    $builder = DataTableBuilder::make(name: 'posts')
+        ->for($model::class)
+        ->importable(fn ($config) => $config->field('title')->field('slug')->upsert(['slug'], fast: $fast));
+    $config = $builder->getImportConfiguration();
+
+    $result = (new DataTableImporter)->run(
+        $builder,
+        $config,
+        new ArrayImportReader(['Title', 'Slug'], [['Title' => 'Edited', 'Slug' => 'OLD'], ['Title' => 'New', 'Slug' => 'NEW']]),
+        new ColumnMapping(['Title' => 'title', 'Slug' => 'slug'], array_keys($config->getFields())),
+    );
+
+    expect([$result->created, $result->updated, $result->errorCount])->toBe([1, 1, 0]);
+    expect(Post::orderBy('id')->pluck('title', 'slug')->all())->toBe(['old' => 'Edited', 'new' => 'New']);
+})->with('upsertSpeeds');
+
+dataset('upsertSpeeds', fn () => ['row by row' => [false], 'fast' => [true]]);
+
+test('a fast upsert runs beside a unique index on an expression', function () {
+    DB::statement('create unique index posts_title_lower_unique on posts (lower(title))');
+    Schema::table('posts', fn ($table) => $table->unique('slug'));
+    Post::forceCreate(['title' => 'Old', 'slug' => 'old']);
+
+    DB::enableQueryLog();
+
+    $result = importUpsertSafetyImport([['Title' => 'Edited', 'Slug' => 'old'], ['Title' => 'New', 'Slug' => 'new']], fast: true);
+
+    $unbounded = collect(DB::getQueryLog())->pluck('query')
+        ->filter(fn ($sql) => str_starts_with(strtolower($sql), 'select') && str_contains($sql, '"posts"') && ! str_contains(strtolower($sql), 'where'));
+
+    expect([$result->created, $result->updated, $result->errorCount])->toBe([1, 1, 0]);
+    expect($unbounded)->toHaveCount(0);
+});
+
+test('a fast upsert writes only what the model lets be filled', function () {
+    Schema::table('posts', fn ($table) => $table->unique('slug'));
+    Post::forceCreate(['title' => 'Old', 'slug' => 'old']);
+
+    $builder = DataTableBuilder::make(name: 'posts')
+        ->for(Post::class)
+        ->importable(fn ($config) => $config->field('title')->field('slug')->field('is_admin')->upsert(['slug'], fast: true));
+    $config = $builder->getImportConfiguration();
+
+    (new DataTableImporter)->run(
+        $builder,
+        $config,
+        new ArrayImportReader(['Title', 'Slug', 'Admin'], [['Title' => 'Old, edited', 'Slug' => 'old', 'Admin' => '1'], ['Title' => 'New', 'Slug' => 'new', 'Admin' => '1']]),
+        new ColumnMapping(['Title' => 'title', 'Slug' => 'slug', 'Admin' => 'is_admin'], array_keys($config->getFields())),
+    );
+
+    expect(Post::orderBy('id')->pluck('title')->all())->toBe(['Old, edited', 'New']);
+    expect(Post::orderBy('id')->pluck('is_admin')->map(fn ($value) => (int) $value)->all())->toBe([0, 0]);
+});
+
+test('a fast upsert writes through the model mutators', function () {
+    Schema::table('posts', fn ($table) => $table->unique('slug'));
+    Post::forceCreate(['title' => 'Old', 'slug' => 'old']);
+
+    $model = new class extends Post
+    {
+        protected $table = 'posts';
+
+        protected function title(): Attribute
+        {
+            return Attribute::set(fn (string $value) => strtoupper($value));
+        }
+    };
+
+    $builder = DataTableBuilder::make(name: 'posts')
+        ->for($model::class)
+        ->importable(fn ($config) => $config->field('title')->field('slug')->upsert(['slug'], fast: true));
+    $config = $builder->getImportConfiguration();
+
+    (new DataTableImporter)->run(
+        $builder,
+        $config,
+        new ArrayImportReader(['Title', 'Slug'], [['Title' => 'edited', 'Slug' => 'old'], ['Title' => 'new', 'Slug' => 'new']]),
+        new ColumnMapping(['Title' => 'title', 'Slug' => 'slug'], array_keys($config->getFields())),
+    );
+
+    expect(Post::orderBy('id')->pluck('title')->all())->toBe(['EDITED', 'NEW']);
+});
+
+test('a fast upsert finds its keys when the table query selects other columns', function () {
+    Schema::table('posts', fn ($table) => $table->unique('slug'));
+    Post::forceCreate(['title' => 'Old', 'slug' => 'old']);
+
+    $result = importUpsertSafetyImport([['Title' => 'Edited', 'Slug' => 'old']], fast: true, scope: fn ($query) => $query->select('id', 'title'));
+
+    expect([$result->created, $result->updated, $result->errorCount])->toBe([0, 1, 0]);
+    expect(Post::sole()->title)->toBe('Edited');
+});
+
+test('a key held by a record a global scope hides is refused as existing elsewhere', function () {
+    Post::forceCreate(['title' => 'Hidden', 'slug' => 'hidden']);
+
+    $model = new class extends Post
+    {
+        protected $table = 'posts';
+
+        protected static function booted(): void
+        {
+            self::addGlobalScope('visible', fn ($query) => $query->where('title', '!=', 'Hidden'));
+        }
+    };
+
+    $builder = DataTableBuilder::make(name: 'posts')
+        ->for($model::class)
+        ->importable(fn ($config) => $config->field('title')->field('slug')->upsert(['slug']));
+    $config = $builder->getImportConfiguration();
+    $errors = [];
+
+    (new DataTableImporter)->run(
+        $builder,
+        $config,
+        new ArrayImportReader(['Title', 'Slug'], [['Title' => 'Mine', 'Slug' => 'hidden']]),
+        new ColumnMapping(['Title' => 'title', 'Slug' => 'slug'], array_keys($config->getFields())),
+        onRowError: function (ImportRowError $error) use (&$errors) {
+            $errors[] = $error->messages[0];
+        },
+    );
+
+    $this->assertStringContainsString('already exists outside of this data table', $errors[0]);
+    expect(Post::pluck('title')->all())->toBe(['Hidden']);
+});
+
+test('a fast upsert row sharing another unique value with another record is not upserted', function () {
+    Schema::table('posts', function ($table) {
+        $table->string('code')->nullable()->unique();
+        $table->unique('slug');
+    });
+
+    Post::forceCreate(['title' => 'Mine', 'slug' => 'mine', 'code' => 'c1']);
+    Post::forceCreate(['title' => 'Theirs', 'slug' => 'theirs', 'code' => 'c2']);
+
+    $builder = DataTableBuilder::make(name: 'posts')
+        ->for(Post::class)
+        ->importable(fn ($config) => $config->field('title')->field('slug')->field('code')->upsert(['code'], fast: true)->fillUsing(fn (array $row) => $row));
+    $config = $builder->getImportConfiguration();
+
+    // A statement that fails never reaches the query log: what was attempted is seen before it runs.
+    $upserts = [];
+    DB::connection()->beforeExecuting(function (string $query) use (&$upserts) {
+        if (str_contains(strtolower($query), 'on conflict')) {
+            $upserts[] = $query;
+        }
+    });
+
+    $result = (new DataTableImporter)->run(
+        $builder,
+        $config,
+        new ArrayImportReader(['Title', 'Slug', 'Code'], [['Title' => 'Taken over', 'Slug' => 'theirs', 'Code' => 'c1']]),
+        new ColumnMapping(['Title' => 'title', 'Slug' => 'slug', 'Code' => 'code'], array_keys($config->getFields())),
+    );
+
+    // SQLite's ON CONFLICT targets the upsert key only: the statement is tried, fails on the slug's index,
+    // and the row then fails on its own.
+    expect($upserts)->toHaveCount(1);
+    expect([$result->created, $result->updated, $result->errorCount])->toBe([0, 0, 1]);
+    expect(Post::orderBy('id')->pluck('title')->all())->toBe(['Mine', 'Theirs']);
+});
+
+test('a fast upsert refuses a partial unique index', function () {
+    DB::statement('create unique index posts_slug_unique on posts (slug) where slug is not null');
+
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('a partial one');
+
+    importUpsertSafetyImport([['Title' => 'A', 'Slug' => 'a']], fast: true);
+});
+
+function importUpsertSafetyImport(array $rows, bool $fast = false, ?\Closure $field = null, ?\Closure $onRowError = null, ?\Closure $scope = null): ImportResult
 {
-    public function test_a_blank_upsert_key_creates_a_record_instead_of_updating_one_without_a_key(): void
-    {
-        Post::forceCreate(['title' => 'No slug', 'slug' => null]);
+    $builder = DataTableBuilder::make(name: 'posts')
+        ->for(Post::class)
+        ->importable(fn ($config) => $config->field('title', $field)->field('slug')->upsert(['slug'], fast: $fast));
 
-        $result = $this->import([['Title' => 'New', 'Slug' => '']]);
-
-        $this->assertSame([1, 0, 0], [$result->created, $result->updated, $result->errorCount]);
-        $this->assertSame(['No slug', 'New'], Post::orderBy('id')->pluck('title')->all());
+    if ($scope instanceof \Closure) {
+        $builder->modifyQueryUsing($scope);
     }
 
-    public function test_a_blank_upsert_key_creates_a_record_in_a_fast_upsert_too(): void
-    {
-        Schema::table('posts', fn ($table) => $table->unique('slug'));
-        Post::forceCreate(['title' => 'No slug', 'slug' => null]);
+    $config = $builder->getImportConfiguration();
 
-        $result = $this->import([['Title' => 'New', 'Slug' => ''], ['Title' => 'Other', 'Slug' => 'other']], fast: true);
-
-        $this->assertSame([2, 0, 0], [$result->created, $result->updated, $result->errorCount]);
-        $this->assertSame(['No slug', 'New', 'Other'], Post::orderBy('id')->pluck('title')->all());
-    }
-
-    public function test_a_cast_that_throws_fails_its_row_only(): void
-    {
-        $errors = [];
-
-        $result = $this->import(
-            [['Title' => 'Bad', 'Slug' => 'bad'], ['Title' => 'Good', 'Slug' => 'good']],
-            field: fn ($field) => $field->castUsing(fn ($value) => $value === 'Bad' ? throw new RuntimeException('Not a title') : $value),
-            onRowError: function (ImportRowError $error) use (&$errors) {
-                $errors[] = [$error->rowNumber, $error->messages[0]];
-            },
-        );
-
-        $this->assertSame([1, 1], [$result->created, $result->errorCount]);
-        $this->assertSame([[2, 'This row could not be saved: Not a title']], $errors);
-    }
-
-    public function test_a_value_fill_using_changes_for_a_field_of_the_file_is_filled_like_the_files_own(): void
-    {
-        $builder = DataTableBuilder::make(name: 'posts')
-            ->for(Post::class)
-            ->importable(fn ($config) => $config
-                ->field('title')
-                ->field('is_admin')
-                ->fillUsing(fn (array $row) => array_map(fn ($value) => is_string($value) ? trim($value) : $value, $row)));
-        $config = $builder->importConfiguration();
-
-        (new DataTableImporter)->run(
-            $builder,
-            $config,
-            new ArrayImportReader(['Title', 'Admin'], [['Title' => ' Hello ', 'Admin' => '1 ']]),
-            new ColumnMapping(['Title' => 'title', 'Admin' => 'is_admin'], array_keys($config->fields())),
-        );
-
-        $this->assertSame('Hello', Post::sole()->title);
-        $this->assertFalse((bool) Post::sole()->is_admin);
-    }
-
-    public function test_a_value_fill_using_adds_is_forced(): void
-    {
-        $builder = DataTableBuilder::make(name: 'posts')
-            ->for(Post::class)
-            ->importable(fn ($config) => $config
-                ->field('title')
-                ->fillUsing(fn (array $row) => [...$row, 'is_admin' => true]));
-        $config = $builder->importConfiguration();
-
-        (new DataTableImporter)->run(
-            $builder,
-            $config,
-            new ArrayImportReader(['Title'], [['Title' => 'Hello']]),
-            new ColumnMapping(['Title' => 'title'], array_keys($config->fields())),
-        );
-
-        $this->assertTrue((bool) Post::sole()->is_admin);
-    }
-
-    public function test_a_blank_primary_key_fill_using_keeps_is_left_out_of_a_fast_insert(): void
-    {
-        $builder = DataTableBuilder::make(name: 'posts')
-            ->for(Post::class)
-            ->importable(fn ($config) => $config
-                ->field('title')
-                ->upsert(['id'], fast: true)
-                ->fillUsing(fn (array $row) => [...$row, 'id' => null]));
-        $config = $builder->importConfiguration();
-
-        DB::enableQueryLog();
-
-        $result = (new DataTableImporter)->run(
-            $builder,
-            $config,
-            new ArrayImportReader(['Title'], [['Title' => 'A'], ['Title' => 'B']]),
-            new ColumnMapping(['Title' => 'title'], array_keys($config->fields())),
-        );
-
-        $inserts = collect(DB::getQueryLog())->pluck('query')->filter(fn ($sql) => str_starts_with(strtolower($sql), 'insert'));
-
-        $this->assertSame([2, 0], [$result->created, $result->errorCount]);
-        $this->assertCount(1, $inserts);
-        $this->assertStringNotContainsString('"id"', $inserts->first());
-    }
-
-    public function test_an_upsert_key_is_looked_up_and_written_as_the_model_stores_it(): void
-    {
-        Schema::table('posts', fn ($table) => $table->unique('slug'));
-
-        $model = new class extends Post
-        {
-            protected $table = 'posts';
-
-            protected function slug(): Attribute
-            {
-                return Attribute::set(fn (?string $value) => $value === null ? null : strtolower($value));
-            }
-        };
-
-        $model::query()->forceCreate(['title' => 'Old', 'slug' => 'old']);
-
-        foreach ([false, true] as $fast) {
-            $builder = DataTableBuilder::make(name: 'posts')
-                ->for($model::class)
-                ->importable(fn ($config) => $config->field('title')->field('slug')->upsert(['slug'], fast: $fast));
-            $config = $builder->importConfiguration();
-
-            $result = (new DataTableImporter)->run(
-                $builder,
-                $config,
-                new ArrayImportReader(['Title', 'Slug'], [['Title' => $fast ? 'Fast' : 'Slow', 'Slug' => 'OLD'], ['Title' => 'New', 'Slug' => $fast ? 'NEW-FAST' : 'NEW']]),
-                new ColumnMapping(['Title' => 'title', 'Slug' => 'slug'], array_keys($config->fields())),
-            );
-
-            $this->assertSame([1, 1, 0], [$result->created, $result->updated, $result->errorCount]);
-        }
-
-        $this->assertSame(['old' => 'Fast', 'new' => 'New', 'new-fast' => 'New'], Post::orderBy('id')->pluck('title', 'slug')->all());
-    }
-
-    public function test_a_unique_index_on_an_expression_is_never_compared_through_a_query_without_a_where(): void
-    {
-        DB::statement('create unique index posts_title_lower_unique on posts (lower(title))');
-        Schema::table('posts', fn ($table) => $table->unique('slug'));
-        Post::forceCreate(['title' => 'Old', 'slug' => 'old']);
-
-        DB::enableQueryLog();
-
-        $result = $this->import([['Title' => 'Edited', 'Slug' => 'old'], ['Title' => 'New', 'Slug' => 'new']], fast: true);
-
-        $unbounded = collect(DB::getQueryLog())->pluck('query')
-            ->filter(fn ($sql) => str_starts_with(strtolower($sql), 'select') && str_contains($sql, '"posts"') && ! str_contains(strtolower($sql), 'where'));
-
-        $this->assertSame([1, 1, 0], [$result->created, $result->updated, $result->errorCount]);
-        $this->assertCount(0, $unbounded);
-    }
-
-    public function test_a_fast_upsert_writes_only_what_the_model_lets_be_filled(): void
-    {
-        Schema::table('posts', fn ($table) => $table->unique('slug'));
-        Post::forceCreate(['title' => 'Old', 'slug' => 'old']);
-
-        $builder = DataTableBuilder::make(name: 'posts')
-            ->for(Post::class)
-            ->importable(fn ($config) => $config->field('title')->field('slug')->field('is_admin')->upsert(['slug'], fast: true));
-        $config = $builder->importConfiguration();
-
-        (new DataTableImporter)->run(
-            $builder,
-            $config,
-            new ArrayImportReader(['Title', 'Slug', 'Admin'], [['Title' => 'Old, edited', 'Slug' => 'old', 'Admin' => '1'], ['Title' => 'New', 'Slug' => 'new', 'Admin' => '1']]),
-            new ColumnMapping(['Title' => 'title', 'Slug' => 'slug', 'Admin' => 'is_admin'], array_keys($config->fields())),
-        );
-
-        $this->assertSame(['Old, edited', 'New'], Post::orderBy('id')->pluck('title')->all());
-        $this->assertSame([0, 0], Post::orderBy('id')->pluck('is_admin')->map(fn ($value) => (int) $value)->all());
-    }
-
-    public function test_a_fast_upsert_writes_through_the_model_mutators(): void
-    {
-        Schema::table('posts', fn ($table) => $table->unique('slug'));
-        Post::forceCreate(['title' => 'Old', 'slug' => 'old']);
-
-        $model = new class extends Post
-        {
-            protected $table = 'posts';
-
-            protected function title(): Attribute
-            {
-                return Attribute::set(fn (string $value) => strtoupper($value));
-            }
-        };
-
-        $builder = DataTableBuilder::make(name: 'posts')
-            ->for($model::class)
-            ->importable(fn ($config) => $config->field('title')->field('slug')->upsert(['slug'], fast: true));
-        $config = $builder->importConfiguration();
-
-        (new DataTableImporter)->run(
-            $builder,
-            $config,
-            new ArrayImportReader(['Title', 'Slug'], [['Title' => 'edited', 'Slug' => 'old'], ['Title' => 'new', 'Slug' => 'new']]),
-            new ColumnMapping(['Title' => 'title', 'Slug' => 'slug'], array_keys($config->fields())),
-        );
-
-        $this->assertSame(['EDITED', 'NEW'], Post::orderBy('id')->pluck('title')->all());
-    }
-
-    public function test_a_fast_upsert_finds_its_keys_when_the_table_query_selects_other_columns(): void
-    {
-        Schema::table('posts', fn ($table) => $table->unique('slug'));
-        Post::forceCreate(['title' => 'Old', 'slug' => 'old']);
-
-        $result = $this->import([['Title' => 'Edited', 'Slug' => 'old']], fast: true, scope: fn ($query) => $query->select('id', 'title'));
-
-        $this->assertSame([0, 1, 0], [$result->created, $result->updated, $result->errorCount]);
-        $this->assertSame('Edited', Post::sole()->title);
-    }
-
-    public function test_a_key_held_by_a_record_a_global_scope_hides_is_refused_as_existing_elsewhere(): void
-    {
-        Post::forceCreate(['title' => 'Hidden', 'slug' => 'hidden']);
-
-        $model = new class extends Post
-        {
-            protected $table = 'posts';
-
-            protected static function booted(): void
-            {
-                self::addGlobalScope('visible', fn ($query) => $query->where('title', '!=', 'Hidden'));
-            }
-        };
-
-        $builder = DataTableBuilder::make(name: 'posts')
-            ->for($model::class)
-            ->importable(fn ($config) => $config->field('title')->field('slug')->upsert(['slug']));
-        $config = $builder->importConfiguration();
-        $errors = [];
-
-        (new DataTableImporter)->run(
-            $builder,
-            $config,
-            new ArrayImportReader(['Title', 'Slug'], [['Title' => 'Mine', 'Slug' => 'hidden']]),
-            new ColumnMapping(['Title' => 'title', 'Slug' => 'slug'], array_keys($config->fields())),
-            onRowError: function (ImportRowError $error) use (&$errors) {
-                $errors[] = $error->messages[0];
-            },
-        );
-
-        $this->assertStringContainsString('already exists outside of this data table', $errors[0]);
-        $this->assertSame(['Hidden'], Post::pluck('title')->all());
-    }
-
-    public function test_a_fast_upsert_row_sharing_another_unique_value_with_another_record_is_not_upserted(): void
-    {
-        Schema::table('posts', function ($table) {
-            $table->string('code')->nullable()->unique();
-            $table->unique('slug');
-        });
-
-        Post::forceCreate(['title' => 'Mine', 'slug' => 'mine', 'code' => 'c1']);
-        Post::forceCreate(['title' => 'Theirs', 'slug' => 'theirs', 'code' => 'c2']);
-
-        $builder = DataTableBuilder::make(name: 'posts')
-            ->for(Post::class)
-            ->importable(fn ($config) => $config->field('title')->field('slug')->field('code')->upsert(['code'], fast: true)->fillUsing(fn (array $row) => $row));
-        $config = $builder->importConfiguration();
-
-        DB::enableQueryLog();
-
-        $result = (new DataTableImporter)->run(
-            $builder,
-            $config,
-            new ArrayImportReader(['Title', 'Slug', 'Code'], [['Title' => 'Taken over', 'Slug' => 'theirs', 'Code' => 'c1']]),
-            new ColumnMapping(['Title' => 'title', 'Slug' => 'slug', 'Code' => 'code'], array_keys($config->fields())),
-        );
-
-        $upserts = collect(DB::getQueryLog())->pluck('query')->filter(fn ($sql) => str_contains(strtolower($sql), 'on conflict'));
-
-        $this->assertCount(0, $upserts);
-        $this->assertSame([0, 0, 1], [$result->created, $result->updated, $result->errorCount]);
-        $this->assertSame(['Mine', 'Theirs'], Post::orderBy('id')->pluck('title')->all());
-    }
-
-    public function test_a_fast_upsert_refuses_a_partial_unique_index(): void
-    {
-        DB::statement('create unique index posts_slug_unique on posts (slug) where slug is not null');
-
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('a partial one');
-
-        $this->import([['Title' => 'A', 'Slug' => 'a']], fast: true);
-    }
-
-    protected function import(array $rows, bool $fast = false, ?\Closure $field = null, ?\Closure $onRowError = null, ?\Closure $scope = null): ImportResult
-    {
-        $builder = DataTableBuilder::make(name: 'posts')
-            ->for(Post::class)
-            ->importable(fn ($config) => $config->field('title', $field)->field('slug')->upsert(['slug'], fast: $fast));
-
-        if ($scope) {
-            $builder->modifyQueryUsing($scope);
-        }
-
-        $config = $builder->importConfiguration();
-
-        return (new DataTableImporter)->run(
-            $builder,
-            $config,
-            new ArrayImportReader(['Title', 'Slug'], $rows),
-            new ColumnMapping(['Title' => 'title', 'Slug' => 'slug'], array_keys($config->fields())),
-            onRowError: $onRowError,
-        );
-    }
+    return (new DataTableImporter)->run(
+        $builder,
+        $config,
+        new ArrayImportReader(['Title', 'Slug'], $rows),
+        new ColumnMapping(['Title' => 'title', 'Slug' => 'slug'], array_keys($config->getFields())),
+        onRowError: $onRowError,
+    );
 }

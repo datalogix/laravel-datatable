@@ -5,226 +5,243 @@ namespace Datalogix\DataTable\Tests\Unit;
 use Datalogix\DataTable\Import\Readers\CsvImportReader;
 use Datalogix\DataTable\Support\CsvDialect;
 use League\Csv\SyntaxError;
-use PHPUnit\Framework\TestCase;
 
-class CsvImportReaderTest extends TestCase
+beforeEach(function () {
+    $this->files = [];
+});
+
+afterEach(function () {
+    foreach ($this->files as $file) {
+        if (file_exists($file)) {
+            unlink($file);
+        }
+    }
+
+    $this->files = [];
+
+});
+
+/**
+ * The chunks as plain lists: the reader keys each row by its line in the file.
+ */
+function csvImportReaderChunks(CsvImportReader $reader, int $size): array
 {
-    protected array $files = [];
-
-    protected function tearDown(): void
-    {
-        foreach ($this->files as $file) {
-            if (file_exists($file)) {
-                unlink($file);
-            }
-        }
-
-        $this->files = [];
-
-        parent::tearDown();
-    }
-
-    /**
-     * The chunks as plain lists: the reader keys each row by its line in the file.
-     */
-    protected function chunks(CsvImportReader $reader, int $size): array
-    {
-        return array_map('array_values', iterator_to_array($reader->chunks($size), false));
-    }
-
-    protected function makeCsv(string $contents): string
-    {
-        $path = tempnam(sys_get_temp_dir(), 'csv-import-');
-        file_put_contents($path, $contents);
-        $this->files[] = $path;
-
-        return $path;
-    }
-
-    public function test_header_returns_the_column_names(): void
-    {
-        $path = $this->makeCsv("Name,Slug\nHello,hello\n");
-
-        $reader = new CsvImportReader($path);
-
-        $this->assertSame(['Name', 'Slug'], $reader->header());
-    }
-
-    public function test_chunks_yields_no_trailing_partial_chunk_on_an_exact_multiple(): void
-    {
-        $path = $this->makeCsv("Name\nA\nB\nC\nD\n");
-
-        $reader = new CsvImportReader($path);
-
-        $chunks = $this->chunks($reader, 2);
-
-        $this->assertCount(2, $chunks);
-        $this->assertCount(2, $chunks[0]);
-        $this->assertCount(2, $chunks[1]);
-    }
-
-    public function test_chunks_yields_a_trailing_partial_chunk_when_there_is_a_remainder(): void
-    {
-        $path = $this->makeCsv("Name\nA\nB\nC\n");
-
-        $reader = new CsvImportReader($path);
-
-        $chunks = $this->chunks($reader, 2);
-
-        $this->assertCount(2, $chunks);
-        $this->assertCount(2, $chunks[0]);
-        $this->assertCount(1, $chunks[1]);
-    }
-
-    public function test_a_header_only_file_yields_zero_chunks(): void
-    {
-        $path = $this->makeCsv("Name\n");
-
-        $reader = new CsvImportReader($path);
-
-        $chunks = $this->chunks($reader, 10);
-
-        $this->assertCount(0, $chunks);
-    }
-
-    public function test_header_alone_does_not_throw_for_duplicate_column_names(): void
-    {
-        // Empirically, league/csv's Reader::getHeader() does not validate
-        // uniqueness by itself - it only surfaces the raw header row. The
-        // SyntaxError is only raised once getRecords() tries to combine that
-        // header with each row (see the chunks() test below).
-        $path = $this->makeCsv("Name,Name\nA,B\n");
-
-        $reader = new CsvImportReader($path);
-
-        $this->assertSame(['Name', 'Name'], $reader->header());
-    }
-
-    public function test_duplicate_header_names_throw_a_syntax_error_when_reading_chunks(): void
-    {
-        $path = $this->makeCsv("Name,Name\nA,B\n");
-
-        $reader = new CsvImportReader($path);
-
-        $this->expectException(SyntaxError::class);
-
-        $this->chunks($reader, 10);
-    }
-
-    public function test_a_semicolon_separated_file_saved_by_excel_is_split_into_its_columns(): void
-    {
-        $reader = new CsvImportReader($this->makeCsv(CsvDialect::BOM."Título;Slug\nOlá;ola\n"));
-
-        $this->assertSame(['Título', 'Slug'], $reader->header());
-        $this->assertSame([['Título' => 'Olá', 'Slug' => 'ola']], $this->chunks($reader, 10)[0]);
-    }
-
-    public function test_a_windows_1252_file_is_converted_to_utf8(): void
-    {
-        $reader = new CsvImportReader($this->makeCsv("T\xEDtulo,Pre\xE7o\nOl\xE1,\x80 10\n"));
-
-        $this->assertSame(['Título', 'Preço'], $reader->header());
-        $this->assertSame(['Título' => 'Olá', 'Preço' => '€ 10'], $this->chunks($reader, 10)[0][0]);
-    }
-
-    public function test_a_utf8_file_is_read_as_is(): void
-    {
-        $reader = new CsvImportReader($this->makeCsv("Título,Preço\nOlá,€ 10\n"));
-
-        $this->assertSame(['Título' => 'Olá', 'Preço' => '€ 10'], $this->chunks($reader, 10)[0][0]);
-    }
-
-    public function test_a_character_split_between_two_read_blocks_is_still_read_as_utf8(): void
-    {
-        // The header line is 6 bytes ("Title\n"); the value line puts the 64 KiB mark after each of the
-        // character's bytes but its last, so every way of cutting it is tried.
-        foreach (['é', '€', '😀'] as $character) {
-            foreach (range(1, strlen($character) - 1) as $bytesBefore) {
-                $padding = str_repeat('a', 65536 - 6 - $bytesBefore);
-                $reader = new CsvImportReader($this->makeCsv("Title\n{$padding}{$character}\n"));
-
-                $this->assertSame($padding.$character, $this->chunks($reader, 10)[0][0]['Title'], "{$character} / {$bytesBefore}");
-            }
-        }
-    }
-
-    public function test_a_windows_1252_byte_far_into_a_big_file_is_still_noticed(): void
-    {
-        $padding = str_repeat('a', 200000);
-        $reader = new CsvImportReader($this->makeCsv("Title\n{$padding}\nOl\xE1\n"));
-
-        $this->assertSame('Olá', $this->chunks($reader, 10)[0][1]['Title']);
-    }
-
-    public function test_a_file_ending_in_the_middle_of_a_character_is_not_utf8(): void
-    {
-        $reader = new CsvImportReader($this->makeCsv("Title\nab\xC3"));
-
-        $this->assertSame('abÃ', $this->chunks($reader, 10)[0][0]['Title']);
-    }
-
-    public function test_the_empty_cells_excel_leaves_at_the_end_of_the_header_are_dropped(): void
-    {
-        $reader = new CsvImportReader($this->makeCsv("name;email;;\nAda;ada@example.com;;\n"));
-
-        $this->assertSame(['name', 'email'], $reader->header());
-        $this->assertSame([['name' => 'Ada', 'email' => 'ada@example.com']], $this->chunks($reader, 10)[0]);
-    }
-
-    public function test_the_apostrophe_an_export_put_before_a_formula_is_taken_off_again(): void
-    {
-        $reader = new CsvImportReader($this->makeCsv("note,other\n'=SUM(A1),'plain\n"));
-
-        $this->assertSame([['note' => '=SUM(A1)', 'other' => "'plain"]], $this->chunks($reader, 10)[0]);
-
-        // Only the apostrophe an export would have put there: one before a number or plain text is the value's own.
-        $reader = new CsvImportReader($this->makeCsv("a,b,c\n'-5,'+5511999999999,'@x\n"));
-
-        $this->assertSame([['a' => "'-5", 'b' => "'+5511999999999", 'c' => '@x']], $this->chunks($reader, 10)[0]);
-    }
-
-    public function test_an_empty_file_has_no_header(): void
-    {
-        $this->expectException(SyntaxError::class);
-
-        (new CsvImportReader($this->makeCsv('')))->header();
-    }
-
-    public function test_blank_lines_before_the_header_are_skipped_and_rows_are_keyed_by_their_line(): void
-    {
-        $reader = new CsvImportReader($this->makeCsv("\n\nname;email\nAda;ada@example.com\n\nBob;bob@example.com\n"));
-
-        $this->assertSame(['name', 'email'], $reader->header());
-        $this->assertSame([4 => ['name' => 'Ada', 'email' => 'ada@example.com'], 6 => ['name' => 'Bob', 'email' => 'bob@example.com']], iterator_to_array($reader->chunks(10), false)[0]);
-    }
-
-    public function test_an_exported_header_that_looks_like_a_formula_comes_back_as_it_was(): void
-    {
-        $reader = new CsvImportReader($this->makeCsv("'-Discount,'=Total,'abc\n5,10,x\n"));
-
-        $this->assertSame(['-Discount', '=Total', "'abc"], $reader->header());
-        $this->assertSame([['-Discount' => '5', '=Total' => '10', "'abc" => 'x']], $this->chunks($reader, 10)[0]);
-    }
-
-    public function test_separator_only_lines_are_skipped(): void
-    {
-        // As Excel leaves them where cells were cleared, before the header and between or after the rows.
-        $reader = new CsvImportReader($this->makeCsv("  \n;;\nname;email\nAda;ada@example.com\n;\n   \nBob;bob@example.com\n;;\n"));
-
-        $this->assertSame(['name', 'email'], $reader->header());
-        $this->assertSame(
-            [4 => ['name' => 'Ada', 'email' => 'ada@example.com'], 7 => ['name' => 'Bob', 'email' => 'bob@example.com']],
-            iterator_to_array($reader->chunks(10), false)[0],
-        );
-    }
-
-    public function test_a_quoted_value_spanning_lines_keeps_the_next_row_number(): void
-    {
-        $reader = new CsvImportReader($this->makeCsv("name,note\nAda,\"first\nsecond\"\nBob,x\n"));
-
-        $this->assertSame(
-            [2 => ['name' => 'Ada', 'note' => "first\nsecond"], 3 => ['name' => 'Bob', 'note' => 'x']],
-            iterator_to_array($reader->chunks(10), false)[0],
-        );
-    }
+    return array_map(array_values(...), iterator_to_array($reader->chunks($size), false));
 }
+
+function csvImportReaderMakeCsv(string $contents): string
+{
+    $path = tempnam(sys_get_temp_dir(), 'csv-import-');
+    file_put_contents($path, $contents);
+    test()->target->files[] = $path;
+
+    return $path;
+}
+
+test('header returns the column names', function () {
+    $path = csvImportReaderMakeCsv("Name,Slug\nHello,hello\n");
+
+    $reader = new CsvImportReader($path);
+
+    expect($reader->header())->toBe(['Name', 'Slug']);
+});
+
+test('chunks yields no trailing partial chunk on an exact multiple', function () {
+    $path = csvImportReaderMakeCsv("Name\nA\nB\nC\nD\n");
+
+    $reader = new CsvImportReader($path);
+
+    $chunks = csvImportReaderChunks($reader, 2);
+
+    expect($chunks)->toHaveCount(2);
+    expect($chunks[0])->toHaveCount(2);
+    expect($chunks[1])->toHaveCount(2);
+});
+
+test('chunks yields a trailing partial chunk when there is a remainder', function () {
+    $path = csvImportReaderMakeCsv("Name\nA\nB\nC\n");
+
+    $reader = new CsvImportReader($path);
+
+    $chunks = csvImportReaderChunks($reader, 2);
+
+    expect($chunks)->toHaveCount(2);
+    expect($chunks[0])->toHaveCount(2);
+    expect($chunks[1])->toHaveCount(1);
+});
+
+test('a header only file yields zero chunks', function () {
+    $path = csvImportReaderMakeCsv("Name\n");
+
+    $reader = new CsvImportReader($path);
+
+    $chunks = csvImportReaderChunks($reader, 10);
+
+    expect($chunks)->toHaveCount(0);
+});
+
+test('header alone does not throw for duplicate column names', function () {
+    // header() only returns the first non-blank row: duplicates are refused once chunks() combines it with
+    // each row (see the test below).
+    $path = csvImportReaderMakeCsv("Name,Name\nA,B\n");
+
+    $reader = new CsvImportReader($path);
+
+    expect($reader->header())->toBe(['Name', 'Name']);
+});
+
+test('duplicate header names throw a syntax error when reading chunks', function () {
+    $path = csvImportReaderMakeCsv("Name,Name\nA,B\n");
+
+    $reader = new CsvImportReader($path);
+
+    $this->expectException(SyntaxError::class);
+
+    csvImportReaderChunks($reader, 10);
+});
+
+test('a semicolon separated file saved by excel is split into its columns', function () {
+    $reader = new CsvImportReader(csvImportReaderMakeCsv(CsvDialect::BOM."Título;Slug\nOlá;ola\n"));
+
+    expect($reader->header())->toBe(['Título', 'Slug']);
+    expect(csvImportReaderChunks($reader, 10)[0])->toBe([['Título' => 'Olá', 'Slug' => 'ola']]);
+});
+
+test('a windows 1252 file is converted to utf8', function () {
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("T\xEDtulo,Pre\xE7o\nOl\xE1,\x80 10\n"));
+
+    expect($reader->header())->toBe(['Título', 'Preço']);
+    expect(csvImportReaderChunks($reader, 10)[0][0])->toBe(['Título' => 'Olá', 'Preço' => '€ 10']);
+});
+
+test('a utf8 file is read as is', function () {
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("Título,Preço\nOlá,€ 10\n"));
+
+    expect(csvImportReaderChunks($reader, 10)[0][0])->toBe(['Título' => 'Olá', 'Preço' => '€ 10']);
+});
+
+/**
+ * Each multi-byte character with the 64 KiB mark after each of its bytes but its last.
+ */
+dataset('splitCharacters', fn () => [
+    'é cut after 1 byte' => ['é', 1],
+    '€ cut after 1 byte' => ['€', 1],
+    '€ cut after 2 bytes' => ['€', 2],
+    '😀 cut after 1 byte' => ['😀', 1],
+    '😀 cut after 2 bytes' => ['😀', 2],
+    '😀 cut after 3 bytes' => ['😀', 3],
+]);
+
+test('a character split between two read blocks is still read as utf8', function (string $character, int $bytesBefore) {
+    // The header line is 6 bytes ("Title\n"): the value line puts the 64 KiB mark $bytesBefore bytes into the character.
+    $padding = str_repeat('a', 65536 - 6 - $bytesBefore);
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("Title\n{$padding}{$character}\n"));
+
+    expect(csvImportReaderChunks($reader, 10)[0][0]['Title'])->toBe($padding.$character);
+})->with('splitCharacters');
+
+test('a windows 1252 byte far into a big file is still noticed', function () {
+    $padding = str_repeat('a', 200000);
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("Title\n{$padding}\nOl\xE1\n"));
+
+    expect(csvImportReaderChunks($reader, 10)[0][1]['Title'])->toBe('Olá');
+});
+
+test('a file ending in the middle of a character is not utf8', function () {
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("Title\nab\xC3"));
+
+    expect(csvImportReaderChunks($reader, 10)[0][0]['Title'])->toBe('abÃ');
+});
+
+test('the empty cells excel leaves at the end of the header are dropped', function () {
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("name;email;;\nAda;ada@example.com;;\n"));
+
+    expect($reader->header())->toBe(['name', 'email']);
+    expect(csvImportReaderChunks($reader, 10)[0])->toBe([['name' => 'Ada', 'email' => 'ada@example.com']]);
+});
+
+test('the apostrophe an export put before a formula is taken off again', function () {
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("note,other,at\n'=SUM(A1),'plain,'@x\n"));
+
+    expect(csvImportReaderChunks($reader, 10)[0])->toBe([['note' => '=SUM(A1)', 'other' => "'plain", 'at' => '@x']]);
+});
+
+test('the apostrophe before a number is the values own', function () {
+    // Only the apostrophe an export would have put there: a number is no formula, so it never gets one.
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("a,b\n'-5,'+5511999999999\n"));
+
+    expect(csvImportReaderChunks($reader, 10)[0])->toBe([['a' => "'-5", 'b' => "'+5511999999999"]]);
+});
+
+test('an empty file has no header', function () {
+    $this->expectException(SyntaxError::class);
+
+    (new CsvImportReader(csvImportReaderMakeCsv('')))->header();
+});
+
+test('blank lines before the header are skipped and rows are keyed by their line', function () {
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("\n\nname;email\nAda;ada@example.com\n\nBob;bob@example.com\n"));
+
+    expect($reader->header())->toBe(['name', 'email']);
+    expect(iterator_to_array($reader->chunks(10), false)[0])->toBe([4 => ['name' => 'Ada', 'email' => 'ada@example.com'], 6 => ['name' => 'Bob', 'email' => 'bob@example.com']]);
+});
+
+test('an exported header that looks like a formula comes back as it was', function () {
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("'-Discount,'=Total,'abc\n5,10,x\n"));
+
+    expect($reader->header())->toBe(['-Discount', '=Total', "'abc"]);
+    expect(csvImportReaderChunks($reader, 10)[0])->toBe([['-Discount' => '5', '=Total' => '10', "'abc" => 'x']]);
+});
+
+test('separator only lines are skipped', function () {
+    // As Excel leaves them where cells were cleared, before the header and between or after the rows.
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("  \n;;\nname;email\nAda;ada@example.com\n;\n   \nBob;bob@example.com\n;;\n"));
+
+    expect($reader->header())->toBe(['name', 'email']);
+    expect(iterator_to_array($reader->chunks(10), false)[0])->toBe([4 => ['name' => 'Ada', 'email' => 'ada@example.com'], 7 => ['name' => 'Bob', 'email' => 'bob@example.com']]);
+});
+
+test('a quoted value spanning lines keeps the next row number', function () {
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("name,note\nAda,\"first\nsecond\"\nBob,x\n"));
+
+    expect(iterator_to_array($reader->chunks(10), false)[0])->toBe([2 => ['name' => 'Ada', 'note' => "first\nsecond"], 3 => ['name' => 'Bob', 'note' => 'x']]);
+});
+
+/**
+ * A blank line before a ";" header, of each kind the delimiter must not be told from.
+ */
+dataset('blankLinesBeforeTheHeader', fn () => [
+    'a BOM alone' => [CsvDialect::BOM."\nname;email\nAda;a\n"],
+    'a CRLF line' => ["\r\nname;email\r\nAda;a\r\n"],
+    'a tab' => ["\t\nname;email\nAda;a\n"],
+]);
+
+test('the delimiter is told from the header past a blank line', function (string $contents) {
+    $reader = new CsvImportReader(csvImportReaderMakeCsv($contents));
+
+    expect($reader->header())->toBe(['name', 'email']);
+    expect(iterator_to_array($reader->chunks(10), false)[0])->toBe([3 => ['name' => 'Ada', 'email' => 'a']]);
+})->with('blankLinesBeforeTheHeader');
+
+dataset('blankRecords', fn () => [
+    'tabs' => ["\t;\t\n"],
+    'a quoted carriage return' => ["\"\r\";\n"],
+]);
+
+test('a record of whitespace only cells is skipped', function (string $blankLine) {
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("name;email\nAda;a\n{$blankLine}Bob;b\n"));
+
+    expect(iterator_to_array($reader->chunks(10), false)[0])->toBe([2 => ['name' => 'Ada', 'email' => 'a'], 4 => ['name' => 'Bob', 'email' => 'b']]);
+})->with('blankRecords');
+
+test('a blank but not empty cell ending the header is dropped', function () {
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("name;email; \nAda;a; \n"));
+
+    expect($reader->header())->toBe(['name', 'email']);
+});
+
+test('a row shorter than the header is padded and a longer one cut down', function () {
+    $reader = new CsvImportReader(csvImportReaderMakeCsv("name,email,code\nAda\nBob,b,1,extra\n"));
+
+    expect(iterator_to_array($reader->chunks(10), false)[0])->toBe([2 => ['name' => 'Ada', 'email' => null, 'code' => null], 3 => ['name' => 'Bob', 'email' => 'b', 'code' => '1']]);
+});

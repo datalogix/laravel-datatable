@@ -4,10 +4,10 @@
     $hasSearch = $builder->hasSearch();
     $hasFilters = $builder->hasFilters();
     $hasActionsSlot = $actionsSlot && $actionsSlot->isNotEmpty();
-    $hasSettings = $builder->hasColumnToggle()
-        || $builder->hasColumnDraggable()
-        || $builder->hasColumnResizable()
-        || $builder->hasColumnPinnable()
+    $hasSettings = $builder->hasToggleableColumns()
+        || $builder->hasDraggableColumns()
+        || $builder->hasResizableColumns()
+        || $builder->hasPinnableColumns()
         || $builder->canImport()
         || $builder->canExport();
     $hasNonDefaultState = $builder->hasNonDefaultState($state);
@@ -33,7 +33,7 @@
                 @endif
 
                 @if ($hasFilters)
-                    @foreach ($builder->filters() as $filter)
+                    @foreach ($builder->getFilters() as $filter)
                         {!! $filter->render($state, $builder->name) !!}
                     @endforeach
                 @endif

@@ -4,6 +4,7 @@ namespace Datalogix\DataTable\Columns;
 
 use BackedEnum;
 use Closure;
+use Datalogix\DataTable\Concerns\Configurable;
 use Datalogix\DataTable\Concerns\InteractsWithAttributes;
 use Datalogix\DataTable\Concerns\InteractsWithView;
 use Datalogix\DataTable\DataTableBuilder;
@@ -13,7 +14,6 @@ use Datalogix\DataTable\Filters\InputFilter;
 use Datalogix\DataTable\Filters\LikeMode;
 use Datalogix\DataTable\Filters\SelectFilter;
 use Datalogix\DataTable\Support\Label;
-use Datalogix\DataTable\Support\NumberFormat;
 use DateTimeInterface;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
@@ -25,6 +25,7 @@ use Illuminate\View\ComponentAttributeBag;
 use InvalidArgumentException;
 use LogicException;
 use Stringable;
+use TALLKit\TALLKit;
 use UnitEnum;
 
 use function Illuminate\Support\enum_value;
@@ -34,6 +35,7 @@ use function Illuminate\Support\enum_value;
  */
 abstract class Column
 {
+    use Configurable;
     use InteractsWithAttributes;
     use InteractsWithView;
 
@@ -57,10 +59,13 @@ abstract class Column
         protected ?bool $pinnable = null,
         protected bool $sticky = false,
         protected bool $copyable = false,
-        protected ?string $description = null,
+        protected ?string $headerTooltip = null,
         protected ?int $truncate = null,
         protected ?bool $wrap = null,
         protected array $summaries = [],
+        protected ?string $align = null,
+        protected string|Closure|null $tooltip = null,
+        protected bool $toggleable = true,
     ) {}
 
     public static function make(string $name, ?string $label = null): static
@@ -74,7 +79,7 @@ abstract class Column
             $column->view($view);
         }
 
-        return $column->configure();
+        return $column->configure()->applyConfigurations();
     }
 
     /**
@@ -96,7 +101,7 @@ abstract class Column
         $this->sortColumn = match (true) {
             $sortable === false => null,
             is_string($sortable) => $sortable,
-            default => $this->queryColumn(),
+            default => $this->getQueryColumn(),
         };
 
         return $this;
@@ -107,7 +112,7 @@ abstract class Column
         $this->searchColumn = match (true) {
             $searchable === false => null,
             is_string($searchable) => $searchable,
-            default => $this->queryColumn(),
+            default => $this->getQueryColumn(),
         };
 
         $this->searchMode = $searchable === false
@@ -133,7 +138,7 @@ abstract class Column
             [$options, $filterable] = [$options ?? $filterable, true];
         }
 
-        $name = is_string($filterable) ? $filterable : $this->name();
+        $name = is_string($filterable) ? $filterable : $this->getName();
         $options ??= is_array($filterable) || $filterable instanceof Collection ? $filterable : null;
 
         $searchMode = $this->resolveSearchMode($mode, default: $options === null ? LikeMode::Any : null);
@@ -141,7 +146,7 @@ abstract class Column
         // Without options or a mode, the filter that suits the column (yes/no, a range of dates...).
         $filter = $options === null && $mode === null ? $this->defaultFilter($name) : null;
 
-        if ($filter === null) {
+        if (! $filter instanceof Filter) {
             $filter = $options !== null
                 ? SelectFilter::make(name: $name)->options(options: $options)
                 : InputFilter::make(name: $name);
@@ -155,7 +160,7 @@ abstract class Column
 
         // Named after the column, it matches what the column reads ("tags.name" for a RelationColumn on tags).
         if (! is_string($filterable)) {
-            $filter->column($this->queryColumn());
+            $filter->column($this->getQueryColumn());
         }
 
         $this->filter = $filter;
@@ -199,7 +204,7 @@ abstract class Column
         return $this;
     }
 
-    public function name(): string
+    public function getName(): string
     {
         return $this->name;
     }
@@ -214,11 +219,21 @@ abstract class Column
     }
 
     /**
+     * Called with the table the column is added to, for a column whose cells call back into it (EditableColumn).
+     *
+     * @internal Used by DataTableBuilder.
+     */
+    public function usingTable(DataTableBuilder $table): static
+    {
+        return $this;
+    }
+
+    /**
      * The column sortable(), searchable() and filterable() use when told none.
      */
-    public function queryColumn(): string
+    public function getQueryColumn(): string
     {
-        return $this->name();
+        return $this->getName();
     }
 
     /**
@@ -227,7 +242,7 @@ abstract class Column
      */
     protected function moveQueriesFrom(string $previous): void
     {
-        $current = $this->queryColumn();
+        $current = $this->getQueryColumn();
 
         if ($this->sortColumn === $previous) {
             $this->sortColumn = $current;
@@ -300,7 +315,7 @@ abstract class Column
         }
 
         return match (true) {
-            $function === 'count' => e(NumberFormat::count((int) $value)),
+            $function === 'count' => e(app(TALLKit::class)->formatNumber((int) $value)),
             in_array($function, ['sum', 'avg'], true) => $this->renderSummary($value),
             default => $this->render($value),
         };
@@ -312,7 +327,7 @@ abstract class Column
      */
     protected function renderSummary(mixed $value): string
     {
-        return is_numeric($value) ? e(NumberFormat::decimal((float) $value, 2)) : $this->render($value);
+        return is_numeric($value) ? e(app(TALLKit::class)->formatNumber((float) $value, 2)) : $this->render($value);
     }
 
     /**
@@ -327,16 +342,16 @@ abstract class Column
     /**
      * A word on what the column holds, shown as a tooltip on its header.
      */
-    public function description(?string $description): static
+    public function headerTooltip(?string $tooltip): static
     {
-        $this->description = $description;
+        $this->headerTooltip = $tooltip;
 
         return $this;
     }
 
-    public function getDescription(): ?string
+    public function getHeaderTooltip(): ?string
     {
-        return $this->description;
+        return $this->headerTooltip;
     }
 
     /**
@@ -367,9 +382,9 @@ abstract class Column
     /**
      * The cell's attributes: the HTML ones set on the column, with the wrapping asked by wrap()/nowrap().
      */
-    public function attributesBag(): ComponentAttributeBag
+    public function getAttributesBag(): ComponentAttributeBag
     {
-        $bag = new ComponentAttributeBag($this->attributes());
+        $bag = new ComponentAttributeBag($this->getAttributes());
 
         return match ($this->wrap) {
             true => $bag->class('whitespace-normal break-words'),
@@ -378,66 +393,70 @@ abstract class Column
         };
     }
 
-    public function sortColumn(): ?string
+    /**
+     * One row's cell attributes: getAttributesBag() with the tooltip() of that row on the cell's content.
+     *
+     * @internal Used by the package's views.
+     */
+    public function getCellAttributesBag(mixed $row): ComponentAttributeBag
+    {
+        $bag = $this->getAttributesBag();
+        $tooltip = $this->getTooltip($this->value($row), $row);
+
+        if ($tooltip === null) {
+            return $bag;
+        }
+
+        // tallkit's tooltip script shows the text of this data attribute, on the box inside the cell.
+        return $bag->merge(['container:'.app(TALLKit::class)->dataKey('tooltip') => $tooltip]);
+    }
+
+    public function getSortColumn(): ?string
     {
         return $this->sortColumn;
     }
 
-    public function sortAction(DataTableBuilder $builder): ?string
+    public function getSortAction(DataTableBuilder $builder): ?string
     {
         return $this->isSortable()
             // Shift-click adds the column to the sorts instead of sorting by it alone.
-            ? 'sortDataTableBy('.Js::from($builder->key).', '.Js::from($this->sortColumn()).', $event.shiftKey)'
+            ? 'sortDataTableBy('.Js::from($builder->key).', '.Js::from($this->getSortColumn()).', $event.shiftKey)'
             : null;
     }
 
-    public function searchColumn(): ?string
+    public function getSearchColumn(): ?string
     {
         return $this->searchColumn;
     }
 
-    public function searchMode(): LikeMode|FullTextMode|null
+    public function getSearchMode(): LikeMode|FullTextMode|null
     {
         return $this->searchMode;
     }
 
-    public function filter(): ?Filter
+    public function getFilter(): ?Filter
     {
         return $this->filter;
     }
 
     public function isSortable(): bool
     {
-        return $this->sortColumn() !== null;
+        return $this->getSortColumn() !== null;
     }
 
     public function isSearchable(): bool
     {
-        return $this->searchColumn() !== null;
+        return $this->getSearchColumn() !== null;
     }
 
     public function isFilterable(): bool
     {
-        return $this->filter() !== null;
+        return $this->getFilter() instanceof Filter;
     }
 
     public function value(mixed $row): mixed
     {
-        return data_get($row, $this->name());
-    }
-
-    public function hide(): static
-    {
-        $this->hidden = true;
-
-        return $this;
-    }
-
-    public function show(): static
-    {
-        $this->hidden = false;
-
-        return $this;
+        return data_get($row, $this->getName());
     }
 
     /**
@@ -500,6 +519,62 @@ abstract class Column
      * the actions column stays pinned to the right one). A pinned column is anchored: it can't be dragged, unless
      * the user can unpin it (see pinnable()).
      */
+    /**
+     * Lines the header, cells and summary up: 'left', 'center' or 'right'. Null is the column type's default.
+     */
+    public function align(?string $align): static
+    {
+        if ($align !== null && ! in_array($align, ['left', 'center', 'right'], true)) {
+            throw new InvalidArgumentException("Column alignment [{$align}] must be left, center or right.");
+        }
+
+        $this->align = $align;
+
+        return $this;
+    }
+
+    public function getAlign(): ?string
+    {
+        return $this->align ?? $this->defaultAlign();
+    }
+
+    protected function defaultAlign(): ?string
+    {
+        return null;
+    }
+
+    /**
+     * A cell's tooltip: a fixed text, or a closure getting the value and the row (null shows none).
+     */
+    public function tooltip(string|Closure|null $tooltip): static
+    {
+        $this->tooltip = $tooltip;
+
+        return $this;
+    }
+
+    public function getTooltip(mixed $value, mixed $row): ?string
+    {
+        $tooltip = $this->tooltip instanceof Closure ? ($this->tooltip)($value, $row) : $this->tooltip;
+
+        return blank($tooltip) ? null : (string) $tooltip;
+    }
+
+    /**
+     * False keeps the column out of the show/hide menu: the user always sees it.
+     */
+    public function toggleable(bool $toggleable = true): static
+    {
+        $this->toggleable = $toggleable;
+
+        return $this;
+    }
+
+    public function isToggleable(): bool
+    {
+        return $this->toggleable;
+    }
+
     public function sticky(bool $sticky = true): static
     {
         $this->sticky = $sticky;
@@ -553,19 +628,27 @@ abstract class Column
         return $this->copyable;
     }
 
-    public function build(mixed $row): string
+    /**
+     * @param  array<string, mixed>  $data  More for the column's view to read (the package's rows pass an editable
+     *                                      cell's $describedBy, the id of its error message).
+     */
+    public function build(mixed $row, array $data = []): string
     {
-        $value = $this->value($row);
+        $value = $original = $this->value($row);
 
-        if ($this->formatter) {
+        if ($this->formatter instanceof Closure) {
             $value = ($this->formatter)($value, $row, $this);
         }
 
         $html = match (true) {
             $this->view !== null => $this->clipped($this->makeView([
+                ...$data,
                 'value' => $value,
                 'row' => $row,
                 'column' => $this,
+                // The row's value before formatUsing(): what a value-keyed map (BadgeColumn::colors()) reads. Last, so
+                // a view() closure taking its data by position still gets value, row, column.
+                'original' => $original,
             ])->render()),
             $value instanceof Htmlable => $this->clipped($value->toHtml()),
             default => $this->truncated($this->render($value)),
@@ -673,7 +756,7 @@ abstract class Column
         if ($value instanceof Model) {
             throw new LogicException(sprintf(
                 'The data table column [%1$s] reads a [%2$s] model: name the attribute to show, like [%1$s.name], or use a RelationColumn.',
-                $this->name(),
+                $this->getName(),
                 $value::class,
             ));
         }
@@ -688,7 +771,7 @@ abstract class Column
     {
         $value = $this->value($row);
 
-        if ($this->exporter) {
+        if ($this->exporter instanceof Closure) {
             $value = ($this->exporter)($value, $row, $this);
         }
 

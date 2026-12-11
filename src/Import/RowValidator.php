@@ -20,12 +20,12 @@ class RowValidator
             $this->rules = [];
             $this->attributes = [];
 
-            foreach ($config->fields() as $field) {
+            foreach ($config->getFields() as $field) {
                 // The row is flat: a field named "meta.color" is one key, not "color" inside "meta", which is how
                 // the validator would read it unescaped.
-                $key = str_replace('.', '\.', $field->name());
+                $key = str_replace('.', '\.', $field->getName());
 
-                $this->rules[$key] = $field->validationRules();
+                $this->rules[$key] = $field->getValidationRules();
                 $this->attributes[$key] = __($field->getLabel());
             }
         }
@@ -34,6 +34,8 @@ class RowValidator
             return [];
         }
 
+        // One validator per row: a validator keeps the fields an exclude_* rule left out of one row, and would skip
+        // them for every row after it.
         $validator = Validator::make($row, $this->rules, [], $this->attributes);
 
         return $validator->fails() ? $validator->errors()->all() : [];

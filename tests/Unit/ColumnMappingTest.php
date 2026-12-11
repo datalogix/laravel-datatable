@@ -3,70 +3,97 @@
 namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Import\ColumnMapping;
-use PHPUnit\Framework\TestCase;
 
-class ColumnMappingTest extends TestCase
-{
-    public function test_it_only_maps_to_allowed_fields(): void
-    {
-        $mapping = new ColumnMapping(
-            mapping: ['Name' => 'title', 'Is Admin' => 'is_admin'],
-            allowedFields: ['title'],
-        );
+test('it only maps to allowed fields', function () {
+    $mapping = new ColumnMapping(
+        mapping: ['Name' => 'title', 'Is Admin' => 'is_admin'],
+        allowedFields: ['title'],
+    );
 
-        $mapped = $mapping->mapRow(['Name' => 'Hello', 'Is Admin' => '1']);
+    $mapped = $mapping->mapRow(['Name' => 'Hello', 'Is Admin' => '1']);
 
-        $this->assertSame(['title' => 'Hello'], $mapped);
-        $this->assertSame(['title'], $mapping->mappedFields());
-    }
+    expect($mapped)->toBe(['title' => 'Hello']);
+    expect($mapping->mappedFields())->toBe(['title']);
+});
 
-    public function test_it_ignores_fields_when_nothing_is_registered(): void
-    {
-        $mapping = new ColumnMapping(
-            mapping: ['Name' => 'title'],
-            allowedFields: [],
-        );
+test('it ignores fields when nothing is registered', function () {
+    $mapping = new ColumnMapping(
+        mapping: ['Name' => 'title'],
+        allowedFields: [],
+    );
 
-        $this->assertSame([], $mapping->mapRow(['Name' => 'Hello']));
-        $this->assertSame([], $mapping->mappedFields());
-    }
+    expect($mapping->mapRow(['Name' => 'Hello']))->toBe([]);
+    expect($mapping->mappedFields())->toBe([]);
+});
 
-    public function test_it_detects_duplicate_targets(): void
-    {
-        $mapping = new ColumnMapping(
-            mapping: ['First Name' => 'title', 'Second Name' => 'title'],
-            allowedFields: ['title'],
-        );
+test('it treats ignore as no mapping', function () {
+    $mapping = new ColumnMapping(
+        mapping: ['Name' => ''],
+        allowedFields: ['title', ''],
+    );
 
-        $this->assertSame(['title'], $mapping->duplicateTargets());
-    }
+    expect($mapping->fieldFor('Name'))->toBeNull();
+});
 
-    public function test_it_treats_ignore_as_no_mapping(): void
-    {
-        $mapping = new ColumnMapping(
-            mapping: ['Name' => ''],
-            allowedFields: ['title'],
-        );
+dataset('targetsOutsideTheAllowlistProvider', fn () => [
+    'different case' => ['Title'],
+    'leading space' => [' title'],
+    'trailing space' => ['title '],
+    'boolean true' => [true],
+    'integer zero' => [0],
+]);
 
-        $this->assertNull($mapping->fieldFor('Name'));
-    }
+test('a target only matches an allowed field exactly', function (mixed $target) {
+    $mapping = new ColumnMapping(
+        mapping: ['Name' => $target],
+        allowedFields: ['title', '0'],
+    );
 
-    public function test_it_handles_purely_numeric_looking_headers_as_strings(): void
-    {
-        // PHP normalizes numeric string array keys to integers, so a header row
-        // like ["1", "2"] (e.g. from a spreadsheet with numeric-looking column
-        // names) ends up with int keys in $mapping. fieldFor()/mapRow() must
-        // still resolve them correctly when looked up as strings.
-        $mapping = new ColumnMapping(
-            mapping: ['1' => 'title', '2' => 'is_admin'],
-            allowedFields: ['title', 'is_admin'],
-        );
+    expect($mapping->fieldFor('Name'))->toBeNull();
+    expect($mapping->mapRow(['Name' => 'Hello']))->toBe([]);
+})->with('targetsOutsideTheAllowlistProvider');
 
-        $this->assertSame('title', $mapping->fieldFor('1'));
-        $this->assertSame(['title', 'is_admin'], $mapping->mappedFields());
+test('columns left unmatched are not reported as duplicates', function () {
+    $mapping = new ColumnMapping(
+        mapping: ['Notes' => '', 'Extra' => '', 'Admin' => 'is_admin', 'Role' => 'is_admin'],
+        allowedFields: ['title'],
+    );
 
-        $mapped = $mapping->mapRow(['1' => 'Hello', '2' => '1']);
+    expect($mapping->duplicateTargets())->toBe([]);
+});
 
-        $this->assertSame(['title' => 'Hello', 'is_admin' => '1'], $mapped);
-    }
-}
+test('a field mapped once is not a duplicate', function () {
+    $mapping = new ColumnMapping(
+        mapping: ['First' => 'title', 'Second' => 'title', 'Slug' => 'slug'],
+        allowedFields: ['title', 'slug'],
+    );
+
+    expect($mapping->duplicateTargets())->toBe(['title']);
+});
+
+test('mapped fields are unique and reindexed', function () {
+    $mapping = new ColumnMapping(
+        mapping: ['Admin' => 'is_admin', 'First' => 'title', 'Second' => 'title'],
+        allowedFields: ['title'],
+    );
+
+    expect($mapping->mappedFields())->toBe(['title']);
+});
+
+test('it handles purely numeric looking headers as strings', function () {
+    // PHP normalizes numeric string array keys to integers, so a header row
+    // like ["1", "2"] (e.g. from a spreadsheet with numeric-looking column
+    // names) ends up with int keys in $mapping. fieldFor()/mapRow() must
+    // still resolve them correctly when looked up as strings.
+    $mapping = new ColumnMapping(
+        mapping: ['1' => 'title', '2' => 'is_admin'],
+        allowedFields: ['title', 'is_admin'],
+    );
+
+    expect($mapping->fieldFor('1'))->toBe('title');
+    expect($mapping->mappedFields())->toBe(['title', 'is_admin']);
+
+    $mapped = $mapping->mapRow(['1' => 'Hello', '2' => '1']);
+
+    expect($mapped)->toBe(['title' => 'Hello', 'is_admin' => '1']);
+});

@@ -82,7 +82,7 @@ abstract class BaseAction
      */
     public function hasBehavior(): bool
     {
-        return $this->handler !== null || $this->componentMethod !== null;
+        return $this->handler instanceof Closure || $this->componentMethod !== null;
     }
 
     /**
@@ -141,10 +141,10 @@ abstract class BaseAction
 
     public function isAuthorized(mixed $subject): bool
     {
-        return $this->authorizeUsing === null || (bool) ($this->authorizeUsing)($subject, $this);
+        return ! $this->authorizeUsing instanceof Closure || (bool) ($this->authorizeUsing)($subject, $this);
     }
 
-    public function name(): string
+    public function getName(): string
     {
         return $this->name;
     }
@@ -184,7 +184,7 @@ abstract class BaseAction
 
     protected function invokeWith(object $component, mixed $subject): mixed
     {
-        if ($this->handler) {
+        if ($this->handler instanceof Closure) {
             return ($this->handler)($subject, $this, $component);
         }
 

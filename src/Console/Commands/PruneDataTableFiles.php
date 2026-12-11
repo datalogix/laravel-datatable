@@ -61,7 +61,9 @@ class PruneDataTableFiles extends Command
                     $count++;
                 }
             } catch (UnableToRetrieveMetadata|UnableToDeleteFile $exception) {
-                $storage->exists($file) && report($exception);
+                if ($storage->exists($file)) {
+                    report($exception);
+                }
             }
         }
 

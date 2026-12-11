@@ -13,7 +13,7 @@ class CsvExportWriter implements ExportWriter
     protected ?Writer $writer = null;
 
     /** @var resource|null */
-    protected $stream = null;
+    protected $stream;
 
     protected string $decimalSeparator = '.';
 

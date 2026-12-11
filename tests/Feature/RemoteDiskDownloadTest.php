@@ -21,234 +21,286 @@ use LogicException;
 use Mockery;
 use RuntimeException;
 
-/**
- * On a remote disk (S3...), path() is only the object key, not a file this server can open. These use a
- * disk that behaves that way, so a download that goes through path() fails here the way it would there.
- */
-class RemoteDiskDownloadTest extends TestCase
-{
-    protected FilesystemAdapter $remote;
+uses(TestCase::class);
 
-    protected function setUp(): void
+beforeEach(function () {
+    $fake = Storage::fake('remote');
+
+    $this->remote = new class($fake->getDriver(), $fake->getAdapter(), $fake->getConfig()) extends FilesystemAdapter
     {
-        parent::setUp();
-
-        $fake = Storage::fake('remote');
-
-        $this->remote = new class($fake->getDriver(), $fake->getAdapter(), $fake->getConfig()) extends FilesystemAdapter
+        public function path($path)
         {
-            public function path($path)
-            {
-                return $path;
-            }
-        };
+            return $path;
+        }
+    };
 
-        Storage::set('remote', $this->remote);
-        Bus::fake();
+    Storage::set('remote', $this->remote);
+    Bus::fake();
+});
+
+test('a finished export on a remote disk is streamed and then deleted', function () {
+    $this->remote->put('datatable-exports/abc.csv', "title\nHello\n");
+
+    Post::create(['title' => 'Hello']);
+
+    $test = Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'posts', 'csv');
+    $exportId = $test->get('dataTableExportJobs.posts.id');
+
+    DataTableStatusStore::finish('export', $exportId, [
+        'disk' => 'remote',
+        'path' => 'datatable-exports/abc.csv',
+        'filename' => 'posts.csv',
+    ]);
+
+    $test->call('downloadDataTableExport', 'posts');
+
+    $response = $this->get($test->effects['redirect'])->assertDownload('posts.csv')->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
+
+    expect($response->streamedContent())->toBe("title\nHello\n");
+
+    $this->remote->assertMissing('datatable-exports/abc.csv');
+});
+
+test('an import error report on a remote disk is streamed and then deleted', function () {
+    $this->remote->put('datatable-imports/errors.csv', "row,errors\n1,failed\n");
+
+    $test = Livewire::test(PostsTable::class)
+        ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
+        ->call('prepareDataTableImport', 'posts')
+        ->set('dataTableImportMapping', ['title' => 'title'])
+        ->call('runDataTableImport', 'posts');
+
+    DataTableStatusStore::finish('import', $test->get('dataTableImportJobs.posts.id'), [
+        'errorCount' => 1,
+        'errorReportPath' => 'datatable-imports/errors.csv',
+        'errorReportDisk' => 'remote',
+    ]);
+
+    $test->call('downloadDataTableImportErrors', 'posts');
+
+    $response = $this->get($test->effects['redirect'])->assertDownload('import-errors.csv');
+
+    expect($response->streamedContent())->toBe("row,errors\n1,failed\n");
+
+    $this->remote->assertMissing('datatable-imports/errors.csv');
+});
+
+test('an xlsx file gets its spreadsheet content type', function () {
+    $this->remote->put('report.xlsx', 'binary');
+
+    $response = DiskDownload::once('remote', 'report.xlsx', 'report.xlsx');
+
+    expect($response->headers->get('Content-Type'))->toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+});
+
+test('an upper case extension still gets its content type', function () {
+    $this->remote->put('REPORT.XLSX', 'binary');
+
+    $response = DiskDownload::once('remote', 'REPORT.XLSX', 'report.xlsx');
+
+    expect($response->headers->get('Content-Type'))->toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+});
+
+test('an unknown extension is sent as a generic binary', function () {
+    $this->remote->put('report.bin', 'binary');
+
+    $response = DiskDownload::once('remote', 'report.bin', 'report.bin');
+
+    expect($response->headers->get('Content-Type'))->toBe('application/octet-stream');
+});
+
+test('a file that is already gone is reported instead of sending an empty download', function () {
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('The file [missing.csv] is no longer available on the [remote] disk.');
+
+    DiskDownload::once('remote', 'missing.csv', 'missing.csv');
+});
+
+test('a file that cannot be opened is an error before the download starts', function () {
+    $disk = Mockery::mock(Filesystem::class);
+    $disk->shouldReceive('exists')->andReturnTrue();
+    $disk->shouldReceive('readStream')->andReturnNull();
+    Storage::set('unreadable', $disk);
+
+    $this->expectException(UnreadableFileException::class);
+    $this->expectExceptionMessage('The file [datatable-exports/x.csv] on the [unreadable] disk could not be read.');
+
+    DiskDownload::once('unreadable', 'datatable-exports/x.csv', 'x.csv');
+});
+
+test('a file someone else claimed meanwhile is not sent', function () {
+    $this->remote->put('report.csv', 'a,b');
+
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('was handed out already');
+
+    DiskDownload::once('remote', 'report.csv', 'report.csv', claim: fn () => null);
+});
+
+test('the stream of a file someone else claimed is closed', function () {
+    $stream = fopen('php://memory', 'r+');
+    $disk = Mockery::mock(Filesystem::class);
+    $disk->shouldReceive('exists')->andReturnTrue();
+    $disk->shouldReceive('readStream')->andReturn($stream);
+    Storage::set('claimed', $disk);
+
+    try {
+        DiskDownload::once('claimed', 'report.csv', 'report.csv', claim: fn () => null);
+        $this->fail('A file claimed by someone else was expected to be refused.');
+    } catch (LogicException) {
+        expect(is_resource($stream))->toBeFalse();
+    }
+});
+
+test('the stream is closed once the file is sent', function () {
+    $stream = fopen('php://memory', 'r+');
+    fwrite($stream, 'a,b');
+    rewind($stream);
+    $disk = Mockery::mock(Filesystem::class);
+    $disk->shouldReceive('exists')->andReturnTrue();
+    $disk->shouldReceive('readStream')->andReturn($stream);
+    $disk->shouldReceive('delete')->once()->with('report.csv');
+    Storage::set('sent', $disk);
+
+    ob_start();
+
+    try {
+        DiskDownload::once('sent', 'report.csv', 'report.csv')->sendContent();
+    } finally {
+        $sent = ob_get_clean();
     }
 
-    public function test_a_finished_export_on_a_remote_disk_is_streamed_and_then_deleted(): void
-    {
-        $this->remote->put('datatable-exports/abc.csv', "title\nHello\n");
+    expect($sent)->toBe('a,b');
+    expect(is_resource($stream))->toBeFalse();
+});
 
-        Post::create(['title' => 'Hello']);
+test('the file is sent ignoring a user abort and the setting is restored afterwards', function () {
+    stream_wrapper_register('datatable-recording', RecordingStream::class);
+    $previous = ignore_user_abort(false);
 
-        $test = Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'posts', 'csv');
-        $exportId = $test->get('dataTableExportJobs.posts.id');
-
-        DataTableStatusStore::finish('export', $exportId, [
-            'disk' => 'remote',
-            'path' => 'datatable-exports/abc.csv',
-            'filename' => 'posts.csv',
-        ]);
-
-        $test->call('downloadDataTableExport', 'posts');
-
-        $response = $this->get($test->effects['redirect'])->assertDownload('posts.csv')->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
-
-        $this->assertSame("title\nHello\n", $response->streamedContent());
-
-        $this->remote->assertMissing('datatable-exports/abc.csv');
-    }
-
-    public function test_an_import_error_report_on_a_remote_disk_is_streamed_and_then_deleted(): void
-    {
-        $this->remote->put('datatable-imports/errors.csv', "row,errors\n1,failed\n");
-
-        $test = Livewire::test(PostsTable::class)
-            ->set('dataTableImportFile', UploadedFile::fake()->createWithContent('posts.csv', "title\nHello\n"))
-            ->call('prepareDataTableImport', 'posts')
-            ->set('dataTableImportMapping', ['title' => 'title'])
-            ->call('runDataTableImport', 'posts');
-
-        DataTableStatusStore::finish('import', $test->get('dataTableImportJobs.posts.id'), [
-            'errorCount' => 1,
-            'errorReportPath' => 'datatable-imports/errors.csv',
-            'errorReportDisk' => 'remote',
-        ]);
-
-        $test->call('downloadDataTableImportErrors', 'posts');
-
-        $response = $this->get($test->effects['redirect'])->assertDownload('import-errors.csv');
-
-        $this->assertSame("row,errors\n1,failed\n", $response->streamedContent());
-
-        $this->remote->assertMissing('datatable-imports/errors.csv');
-    }
-
-    public function test_an_xlsx_file_gets_its_spreadsheet_content_type(): void
-    {
-        $this->remote->put('report.xlsx', 'binary');
-
-        $response = DiskDownload::once('remote', 'report.xlsx', 'report.xlsx');
-
-        $this->assertSame('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', $response->headers->get('Content-Type'));
-    }
-
-    public function test_an_unknown_extension_is_sent_as_a_generic_binary(): void
-    {
-        $this->remote->put('report.bin', 'binary');
-
-        $response = DiskDownload::once('remote', 'report.bin', 'report.bin');
-
-        $this->assertSame('application/octet-stream', $response->headers->get('Content-Type'));
-    }
-
-    public function test_a_file_that_is_already_gone_is_reported_instead_of_sending_an_empty_download(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('The file [missing.csv] is no longer available on the [remote] disk.');
-
-        DiskDownload::once('remote', 'missing.csv', 'missing.csv');
-    }
-
-    public function test_a_file_that_cannot_be_opened_is_an_error_before_the_download_starts(): void
-    {
+    try {
         $disk = Mockery::mock(Filesystem::class);
         $disk->shouldReceive('exists')->andReturnTrue();
-        $disk->shouldReceive('readStream')->andReturnNull();
-        Storage::set('unreadable', $disk);
+        $disk->shouldReceive('readStream')->andReturn(fopen('datatable-recording://x', 'r'));
+        $disk->shouldReceive('delete')->once();
+        Storage::set('recording', $disk);
 
-        $this->expectException(UnreadableFileException::class);
-        $this->expectExceptionMessage('The file [datatable-exports/x.csv] on the [unreadable] disk could not be read.');
-
-        DiskDownload::once('unreadable', 'datatable-exports/x.csv', 'x.csv');
-    }
-
-    public function test_a_file_someone_else_claimed_meanwhile_is_not_sent(): void
-    {
-        $this->remote->put('report.csv', 'a,b');
-
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('was handed out already');
-
-        DiskDownload::once('remote', 'report.csv', 'report.csv', claim: fn () => null);
-    }
-
-    public function test_a_stream_that_fails_midway_keeps_the_file_and_gives_it_back(): void
-    {
-        stream_wrapper_register('datatable-failing', FailingStream::class);
+        ob_start();
 
         try {
-            $disk = Mockery::mock(Filesystem::class);
-            $disk->shouldReceive('exists')->andReturnTrue();
-            $disk->shouldReceive('readStream')->andReturn(fopen('datatable-failing://x', 'r'));
-            $disk->shouldNotReceive('delete');
-            Storage::set('failing', $disk);
-
-            $unclaimed = false;
-            $response = DiskDownload::once('failing', 'report.csv', 'report.csv', claim: fn () => true, unclaim: function () use (&$unclaimed) {
-                $unclaimed = true;
-            });
-
-            ob_start();
-
-            try {
-                $response->sendContent();
-                $this->fail('The stream was expected to fail.');
-            } catch (RuntimeException) {
-                // As the stream threw.
-            } finally {
-                ob_end_clean();
-            }
-
-            $this->assertTrue($unclaimed);
+            DiskDownload::once('recording', 'report.csv', 'report.csv')->sendContent();
         } finally {
-            stream_wrapper_unregister('datatable-failing');
+            ob_end_clean();
         }
+
+        expect(RecordingStream::$ignoreUserAbortWhileRead)->toBe('1');
+        expect(ignore_user_abort())->toBe(0);
+    } finally {
+        ignore_user_abort((bool) $previous);
+        RecordingStream::$ignoreUserAbortWhileRead = null;
+        stream_wrapper_unregister('datatable-recording');
     }
+});
 
-    public function test_a_download_the_user_left_keeps_the_file_and_gives_it_back(): void
-    {
-        $this->remote->put('report.csv', 'a,b');
+test('a stream that fails midway keeps the file and gives it back', function () {
+    stream_wrapper_register('datatable-failing', FailingStream::class);
 
-        $unclaimed = null;
-        $response = DiskDownload::once('remote', 'report.csv', 'report.csv', claim: fn () => 'claim-1', unclaim: function ($claim) use (&$unclaimed) {
-            $unclaimed = $claim;
+    try {
+        $disk = Mockery::mock(Filesystem::class);
+        $disk->shouldReceive('exists')->andReturnTrue();
+        $disk->shouldReceive('readStream')->andReturn(fopen('datatable-failing://x', 'r'));
+        $disk->shouldNotReceive('delete');
+        Storage::set('failing', $disk);
+
+        $unclaimed = false;
+        $response = DiskDownload::once('failing', 'report.csv', 'report.csv', claim: fn () => true, unclaim: function () use (&$unclaimed) {
+            $unclaimed = true;
         });
 
-        OverrideFlags::$connectionAborted = true;
         ob_start();
 
         try {
             $response->sendContent();
+            $this->fail('The stream was expected to fail.');
+        } catch (RuntimeException) {
+            // As the stream threw.
         } finally {
             ob_end_clean();
-            OverrideFlags::$connectionAborted = false;
         }
 
-        $this->assertSame('claim-1', $unclaimed);
-        $this->remote->assertExists('report.csv');
+        expect($unclaimed)->toBeTrue();
+    } finally {
+        stream_wrapper_unregister('datatable-failing');
+    }
+});
+
+test('a download the user left keeps the file and gives it back', function () {
+    $this->remote->put('report.csv', 'a,b');
+
+    $unclaimed = null;
+    $response = DiskDownload::once('remote', 'report.csv', 'report.csv', claim: fn () => 'claim-1', unclaim: function ($claim) use (&$unclaimed) {
+        $unclaimed = $claim;
+    });
+
+    OverrideFlags::$connectionAborted = true;
+    ob_start();
+
+    try {
+        $response->sendContent();
+    } finally {
+        ob_end_clean();
+        OverrideFlags::$connectionAborted = false;
     }
 
-    public function test_a_download_url_whose_file_cannot_be_read_is_not_found_and_can_be_asked_for_again(): void
-    {
+    expect($unclaimed)->toBe('claim-1');
+    $this->remote->assertExists('report.csv');
+});
+
+test('a download url whose file cannot be read is not found and can be asked for again', function () {
+    $disk = Mockery::mock(Filesystem::class);
+    $disk->shouldReceive('exists')->andReturnTrue();
+    $disk->shouldReceive('readStream')->andReturnNull();
+    Storage::set('unreadable', $disk);
+
+    DataTableStatusStore::start('export', 'unreadable', queued: false);
+    DataTableStatusStore::finish('export', 'unreadable', ['disk' => 'unreadable', 'path' => 'datatable-exports/x.csv']);
+
+    $this->get(DataTableDownloadController::url('export', 'unreadable'))->assertNotFound();
+
+    expect(DataTableStatusStore::get('export', 'unreadable')['status'])->toBe('finished');
+});
+
+test('an export download that fails midway can be asked for again', function () {
+    stream_wrapper_register('datatable-failing', FailingStream::class);
+
+    try {
         $disk = Mockery::mock(Filesystem::class);
         $disk->shouldReceive('exists')->andReturnTrue();
-        $disk->shouldReceive('readStream')->andReturnNull();
-        Storage::set('unreadable', $disk);
+        $disk->shouldReceive('readStream')->andReturn(fopen('datatable-failing://x', 'r'));
+        $disk->shouldNotReceive('delete');
+        Storage::set('failing', $disk);
 
-        DataTableStatusStore::start('export', 'unreadable', queued: false);
-        DataTableStatusStore::finish('export', 'unreadable', ['disk' => 'unreadable', 'path' => 'datatable-exports/x.csv']);
+        DataTableStatusStore::start('export', 'cut', queued: false);
+        DataTableStatusStore::finish('export', 'cut', ['disk' => 'failing', 'path' => 'datatable-exports/cut.csv']);
 
-        $this->get(DataTableDownloadController::url('export', 'unreadable'))->assertNotFound();
+        $response = $this->get(DataTableDownloadController::url('export', 'cut'));
 
-        $this->assertSame('finished', DataTableStatusStore::get('export', 'unreadable')['status']);
-    }
-
-    public function test_an_export_download_that_fails_midway_can_be_asked_for_again(): void
-    {
-        stream_wrapper_register('datatable-failing', FailingStream::class);
+        ob_start();
 
         try {
-            $disk = Mockery::mock(Filesystem::class);
-            $disk->shouldReceive('exists')->andReturnTrue();
-            $disk->shouldReceive('readStream')->andReturn(fopen('datatable-failing://x', 'r'));
-            $disk->shouldNotReceive('delete');
-            Storage::set('failing', $disk);
-
-            DataTableStatusStore::start('export', 'cut', queued: false);
-            DataTableStatusStore::finish('export', 'cut', ['disk' => 'failing', 'path' => 'datatable-exports/cut.csv']);
-
-            $response = $this->get(DataTableDownloadController::url('export', 'cut'));
-
-            ob_start();
-
-            try {
-                $response->baseResponse->sendContent();
-                $this->fail('The stream was expected to fail.');
-            } catch (RuntimeException) {
-                // As the stream threw.
-            } finally {
-                ob_end_clean();
-            }
-
-            $this->assertSame('finished', DataTableStatusStore::get('export', 'cut')['status']);
+            $response->baseResponse->sendContent();
+            $this->fail('The stream was expected to fail.');
+        } catch (RuntimeException) {
+            // As the stream threw.
         } finally {
-            stream_wrapper_unregister('datatable-failing');
+            ob_end_clean();
         }
+
+        expect(DataTableStatusStore::get('export', 'cut')['status'])->toBe('finished');
+    } finally {
+        stream_wrapper_unregister('datatable-failing');
     }
-}
+});
 
 class FailingStream
 {
@@ -267,6 +319,46 @@ class FailingStream
     public function stream_eof(): bool
     {
         return false;
+    }
+
+    public function stream_stat(): array
+    {
+        return [];
+    }
+}
+
+/**
+ * Records the `ignore_user_abort` setting in force while the download reads it.
+ */
+class RecordingStream
+{
+    public static ?string $ignoreUserAbortWhileRead = null;
+
+    public $context;
+
+    protected bool $read = false;
+
+    public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool
+    {
+        return true;
+    }
+
+    public function stream_read(int $count): string|false
+    {
+        static::$ignoreUserAbortWhileRead = (string) ini_get('ignore_user_abort');
+
+        if ($this->read) {
+            return '';
+        }
+
+        $this->read = true;
+
+        return 'a,b';
+    }
+
+    public function stream_eof(): bool
+    {
+        return $this->read;
     }
 
     public function stream_stat(): array

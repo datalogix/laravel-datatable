@@ -8,38 +8,32 @@ use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Livewire\Livewire;
 
-class DataTableColumnLayoutStorageTest extends TestCase
-{
-    use RendersTallKitStubs;
+uses(TestCase::class, RendersTallKitStubs::class);
 
-    public function test_the_column_layout_is_kept_under_a_key_of_its_own_component(): void
-    {
-        $name = app('livewire.finder')->normalizeName(PostsTable::class);
+test('the column layout is kept under a key of its own component', function () {
+    $name = app('livewire.finder')->normalizeName(PostsTable::class);
 
-        Livewire::test(PostsTable::class)->assertSeeHtml("persist=\"datatable.{$name}.posts\"");
-    }
+    Livewire::test(PostsTable::class)->assertSeeHtml("persist=\"datatable.{$name}.posts\"");
+});
 
-    public function test_two_components_with_a_same_named_table_keep_separate_layouts(): void
-    {
-        $first = Livewire::test(PostsTable::class);
-        $second = Livewire::test(PostsTableWithFilterableColumn::class);
+test('two components with a same named table keep separate layouts', function () {
+    $first = Livewire::test(PostsTable::class);
+    $second = Livewire::test(PostsTableWithFilterableColumn::class);
 
-        $firstKey = $first->instance()->dataTableStorageKey($first->instance()->posts());
-        $secondKey = $second->instance()->dataTableStorageKey($second->instance()->posts());
+    $firstKey = $first->instance()->dataTableStorageKey($first->instance()->posts());
+    $secondKey = $second->instance()->dataTableStorageKey($second->instance()->posts());
 
-        $this->assertNotSame($firstKey, $secondKey);
-        $this->assertStringEndsWith('.posts', $firstKey);
-        $this->assertStringEndsWith('.posts', $secondKey);
-    }
+    $this->assertNotSame($firstKey, $secondKey);
+    expect($firstKey)->toEndWith('.posts');
+    expect($secondKey)->toEndWith('.posts');
+});
 
-    public function test_a_persist_key_tells_two_instances_of_one_component_apart(): void
-    {
-        $component = Livewire::test(PostsTable::class)->instance();
-        $builder = $component->posts();
+test('a persist key tells two instances of one component apart', function () {
+    $component = Livewire::test(PostsTable::class)->instance();
+    $builder = $component->posts();
 
-        $this->assertSame('datatable.'.$component->getName().'.posts', $component->dataTableStorageKey($builder));
-        $this->assertSame('datatable.'.$component->getName().'.posts.category-1', $component->dataTableStorageKey($builder->persistKey('category-1')));
-        $this->assertSame('category-1', $builder->getPersistKey());
-        $this->assertNull($builder->persistKey('')->getPersistKey());
-    }
-}
+    expect($component->dataTableStorageKey($builder))->toBe('datatable.'.$component->getName().'.posts');
+    expect($component->dataTableStorageKey($builder->persistKey('category-1')))->toBe('datatable.'.$component->getName().'.posts.category-1');
+    expect($builder->getPersistKey())->toBe('category-1');
+    expect($builder->persistKey('')->getPersistKey())->toBeNull();
+});

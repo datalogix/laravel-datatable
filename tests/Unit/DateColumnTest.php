@@ -6,442 +6,374 @@ use Datalogix\DataTable\Columns\DateColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
-use PHPUnit\Framework\Attributes\DataProvider;
 
-class DateColumnTest extends TestCase
-{
-    protected function setUp(): void
+uses(TestCase::class, RendersTallKitStubs::class);
+
+beforeEach(function () {
+    // The default format follows the locale; these pin the Brazilian one.
+    app()->setLocale('pt_BR');
+});
+
+test('null renders as an empty string', function () {
+    $column = DateColumn::make('created_at');
+
+    expect($column->build(['created_at' => null]))->toBe('');
+});
+
+test('empty string renders as an empty string', function () {
+    $column = DateColumn::make('created_at');
+
+    expect($column->build(['created_at' => '']))->toBe('');
+});
+
+test('a date only string renders using the date only format', function () {
+    $column = DateColumn::make('created_at');
+
+    expect($column->build(['created_at' => '2024-01-02']))->toBe('02/01/2024');
+});
+
+test('a datetime string with a time component renders using the datetime format', function () {
+    $column = DateColumn::make('created_at');
+
+    expect($column->build(['created_at' => '2024-01-02 03:04:05']))->toBe('02/01/2024 03:04:05');
+});
+
+test('a carbon instance at midnight is still a date time', function () {
+    $column = DateColumn::make('created_at');
+    $value = Carbon::create(2024, 1, 2, 0, 0, 0);
+
+    expect($column->build(['created_at' => $value]))->toBe('02/01/2024 00:00:00');
+    expect(DateColumn::make('created_at')->date()->build(['created_at' => $value]))->toBe('02/01/2024');
+});
+
+test('a date time at midnight utc is moved to the display timezone', function () {
+    $column = DateColumn::make('created_at')->timezone('America/Sao_Paulo');
+
+    expect($column->build(['created_at' => Carbon::create(2026, 1, 1, 0, 0, 0, 'UTC')]))->toBe('31/12/2025 21:00:00');
+});
+
+test('a plain date string padded with spaces is still a date', function () {
+    expect(DateColumn::make('day')->timezone('America/Sao_Paulo')->build(['day' => ' 2024-01-02 ']))->toBe('02/01/2024');
+});
+
+test('date time forces the time on a plain date string', function () {
+    expect(DateColumn::make('day')->dateTime()->build(['day' => '2024-01-02']))->toBe('02/01/2024 00:00:00');
+});
+
+test('the models cast says whether the value is a date or a date time', function () {
+    $model = new class extends Model
     {
-        parent::setUp();
+        protected $casts = ['born_on' => 'date', 'seen_at' => 'datetime:Y-m-d'];
+    };
 
-        // The default format follows the locale; these pin the Brazilian one.
-        app()->setLocale('pt_BR');
-    }
+    $model->setRawAttributes(['born_on' => '2024-01-02 00:00:00', 'seen_at' => '2024-01-02 00:00:00']);
 
-    public function test_null_renders_as_an_empty_string(): void
+    expect(DateColumn::make('born_on')->timezone('America/Sao_Paulo')->build($model))->toBe('02/01/2024');
+    expect(DateColumn::make('seen_at')->timezone('America/Sao_Paulo')->build($model))->toBe('01/01/2024 21:00:00');
+    expect(DateColumn::make('born_on')->exportValue($model))->toBe('2024-01-02');
+});
+
+test('a carbon instance not at start of day uses the datetime format', function () {
+    $column = DateColumn::make('created_at');
+    $value = Carbon::create(2024, 1, 2, 3, 4, 5);
+
+    expect($column->build(['created_at' => $value]))->toBe('02/01/2024 03:04:05');
+});
+
+test('mysqls zero date shows as nothing', function () {
+    $column = DateColumn::make('created_at');
+
+    expect($column->build(['created_at' => '0000-00-00 00:00:00']))->toBe('');
+    expect($column->build(['created_at' => '0000-00-00']))->toBe('');
+});
+
+test('a zero date padded with spaces shows as nothing', function () {
+    expect(DateColumn::make('created_at')->build(['created_at' => ' 0000-00-00']))->toBe('');
+});
+
+test('mysqls zero date is not exported', function () {
+    $column = DateColumn::make('created_at');
+
+    expect($column->exportValue(['created_at' => '0000-00-00 00:00:00']))->toBeNull();
+    expect($column->exportValue(['created_at' => '0000-00-00']))->toBeNull();
+});
+
+test('mysqls zero date is not copied', function () {
+    expect(DateColumn::make('created_at')->copyable()->build(['created_at' => '0000-00-00 00:00:00']))->toBe('');
+});
+
+test('an exporter still gets mysqls zero date', function () {
+    expect(DateColumn::make('created_at')->exportUsing(fn () => 'zero')->exportValue(['created_at' => '0000-00-00']))->toBe('zero');
+});
+
+test('a unix timestamp is a date time as a number or as digits', function () {
+    $column = DateColumn::make('created_at')->format('Y-m-d H:i');
+
+    expect($column->build(['created_at' => 1700000000]))->toBe('2023-11-14 22:13');
+    expect($column->build(['created_at' => '1700000000']))->toBe('2023-11-14 22:13');
+});
+
+test('a unix timestamp is read in the app timezone', function () {
+    config(['app.timezone' => 'America/Sao_Paulo']);
+
+    expect(DateColumn::make('created_at')->format('Y-m-d H:i')->build(['created_at' => 1700000000]))->toBe('2023-11-14 19:13');
+});
+
+test('an unparseable scalar value is html escaped when falling back', function () {
+    $column = DateColumn::make('created_at');
+
+    expect($column->build(['created_at' => '<script>']))->toBe('&lt;script&gt;');
+});
+
+test('an unparseable non scalar value falls back to an empty string', function () {
+    $column = DateColumn::make('created_at');
+
+    expect($column->build(['created_at' => ['not', 'a', 'date']]))->toBe('');
+});
+
+test('format overrides the default format for the date only branch', function () {
+    $column = DateColumn::make('created_at')->format('Y');
+
+    expect($column->build(['created_at' => '2024-01-02']))->toBe('2024');
+});
+
+test('format overrides the default format for the datetime branch', function () {
+    $column = DateColumn::make('created_at')->format('Y-m-d');
+
+    expect($column->build(['created_at' => '2024-01-02 03:04:05']))->toBe('2024-01-02');
+});
+
+test('format names months and days in the app language', function () {
+    $column = DateColumn::make('created_at')->format('d M Y');
+
+    app()->setLocale('pt_BR');
+    expect($column->build(['created_at' => '2024-02-02']))->toBe('02 fev 2024');
+
+    app()->setLocale('en');
+    expect($column->build(['created_at' => '2024-02-02']))->toBe('02 Feb 2024');
+});
+
+test('the default format follows the app locale', function () {
+    $column = DateColumn::make('created_at');
+
+    app()->setLocale('en');
+    expect($column->build(['created_at' => '2024-01-02']))->toBe('01/02/2024');
+    expect($column->build(['created_at' => '2024-01-02 03:04:05']))->toBe('01/02/2024 3:04:05 AM');
+
+    app()->setLocale('de');
+    expect($column->build(['created_at' => '2024-01-02']))->toBe('02.01.2024');
+});
+
+test('the default formats can be set in the config', function () {
+    config(['datatable.date' => ['format' => 'd M Y', 'datetime_format' => 'd M Y, H:i', 'timezone' => null]]);
+
+    $column = DateColumn::make('created_at');
+
+    expect($column->build(['created_at' => '2024-01-02']))->toBe('02 jan 2024');
+    expect($column->build(['created_at' => '2024-01-02 03:04:05']))->toBe('02 jan 2024, 03:04');
+    expect(DateColumn::make('created_at')->format('Y')->build(['created_at' => '2024-01-02']))->toBe('2024');
+});
+
+test('a date time is shown in the column timezone', function () {
+    $column = DateColumn::make('created_at')->timezone('America/Sao_Paulo');
+
+    expect($column->build(['created_at' => Carbon::parse('2024-01-02 01:30:00', 'UTC')]))->toBe('01/01/2024 22:30:00');
+    expect($column->getTimezone())->toBe('America/Sao_Paulo');
+});
+
+test('the timezone can be set for every date column in the config', function () {
+    config(['datatable.date.timezone' => 'America/Sao_Paulo']);
+
+    expect(DateColumn::make('created_at')->build(['created_at' => '2024-01-02 01:30:00']))->toBe('01/01/2024 22:30:00');
+    expect(DateColumn::make('created_at')->timezone('UTC')->getTimezone())->toBe('UTC');
+});
+
+test('a date without a time is never moved to another day', function () {
+    $column = DateColumn::make('birthday')->timezone('America/Sao_Paulo');
+
+    expect($column->build(['birthday' => '2024-01-02']))->toBe('02/01/2024');
+    expect($column->exportValue(['birthday' => '2024-01-02']))->toBe('2024-01-02');
+});
+
+test('a date time exports in the column timezone', function () {
+    $column = DateColumn::make('created_at')->timezone('America/Sao_Paulo');
+
+    expect($column->exportValue(['created_at' => '2024-01-02 01:30:00']))->toBe('2024-01-01 22:30:00');
+});
+
+test('a date object of a date column exports as its day', function () {
+    expect(DateColumn::make('created_at')->date()->exportValue(['created_at' => new \DateTimeImmutable('2024-01-02')]))->toBe('2024-01-02');
+});
+
+test('a plain date string exports as its day', function () {
+    expect(DateColumn::make('created_at')->exportValue(['created_at' => '2024-01-02']))->toBe('2024-01-02');
+});
+
+test('the export value leaves what is not a date to the column defaults', function () {
+    $column = DateColumn::make('created_at');
+
+    expect($column->exportValue(['created_at' => null]))->toBeNull();
+    expect($column->exportValue(['created_at' => 'not-a-date']))->toBe('not-a-date');
+    expect(DateColumn::make('created_at')->exportUsing(fn () => 'custom')->exportValue(['created_at' => '2024-01-02']))->toBe('custom');
+});
+
+test('a dotted name reads the cast of the related model', function () {
+    $author = new class extends Model
     {
-        $column = DateColumn::make('created_at');
+        protected $casts = ['born_on' => 'date'];
+    };
+    $author->setRawAttributes(['born_on' => '2024-01-02 00:00:00']);
 
-        $this->assertSame('', $column->build(['created_at' => null]));
-    }
+    $post = new class extends Model {};
+    $post->setRelation('author', $author);
 
-    public function test_empty_string_renders_as_an_empty_string(): void
+    expect(DateColumn::make('author.born_on')->timezone('America/Sao_Paulo')->build($post))->toBe('02/01/2024');
+});
+
+test('a name through two relations reads the cast of the last model', function () {
+    $author = new class extends Model
     {
-        $column = DateColumn::make('created_at');
+        protected $casts = ['born_on' => 'date'];
+    };
+    $author->setRawAttributes(['born_on' => '2024-01-02 00:00:00']);
 
-        $this->assertSame('', $column->build(['created_at' => '']));
-    }
+    $post = new class extends Model {};
+    $post->setRelation('author', $author);
 
-    public function test_a_date_only_string_renders_using_the_date_only_format(): void
+    $comment = new class extends Model {};
+    $comment->setRelation('post', $post);
+
+    expect(DateColumn::make('post.author.born_on')->timezone('America/Sao_Paulo')->build($comment))->toBe('02/01/2024');
+});
+
+test('an immutable date cast is a date', function () {
+    $model = new class extends Model
     {
-        $column = DateColumn::make('created_at');
+        protected $casts = ['born_on' => 'immutable_date'];
+    };
+    $model->setRawAttributes(['born_on' => '2024-01-02 00:00:00']);
 
-        $this->assertSame('02/01/2024', $column->build(['created_at' => '2024-01-02']));
-    }
+    expect(DateColumn::make('born_on')->timezone('America/Sao_Paulo')->build($model))->toBe('02/01/2024');
+});
 
-    public function test_a_datetime_string_with_a_time_component_renders_using_the_datetime_format(): void
+test('a summary given as a plain date of a date time cast is a date time', function () {
+    $model = new class extends Model
     {
-        $column = DateColumn::make('created_at');
-
-        $this->assertSame('02/01/2024 03:04:05', $column->build(['created_at' => '2024-01-02 03:04:05']));
-    }
-
-    public function test_a_carbon_instance_at_midnight_is_still_a_date_time(): void
-    {
-        $column = DateColumn::make('created_at');
-        $value = Carbon::create(2024, 1, 2, 0, 0, 0);
-
-        $this->assertSame('02/01/2024 00:00:00', $column->build(['created_at' => $value]));
-        $this->assertSame('02/01/2024', DateColumn::make('created_at')->date()->build(['created_at' => $value]));
-    }
-
-    public function test_a_date_time_at_midnight_utc_is_moved_to_the_display_timezone(): void
-    {
-        $column = DateColumn::make('created_at')->timezone('America/Sao_Paulo');
-
-        $this->assertSame('31/12/2025 21:00:00', $column->build(['created_at' => Carbon::create(2026, 1, 1, 0, 0, 0, 'UTC')]));
-    }
-
-    public function test_a_plain_date_string_is_a_date(): void
-    {
-        $this->assertSame('02/01/2024', DateColumn::make('day')->timezone('America/Sao_Paulo')->build(['day' => '2024-01-02']));
-    }
-
-    public function test_a_plain_date_string_padded_with_spaces_is_still_a_date(): void
-    {
-        $this->assertSame('02/01/2024', DateColumn::make('day')->timezone('America/Sao_Paulo')->build(['day' => ' 2024-01-02 ']));
-    }
-
-    public function test_date_time_forces_the_time_on_a_plain_date_string(): void
-    {
-        $this->assertSame('02/01/2024 00:00:00', DateColumn::make('day')->dateTime()->build(['day' => '2024-01-02']));
-    }
-
-    public function test_the_models_cast_says_whether_the_value_is_a_date_or_a_date_time(): void
-    {
-        $model = new class extends Model
-        {
-            protected $casts = ['born_on' => 'date', 'seen_at' => 'datetime:Y-m-d'];
-        };
-
-        $model->setRawAttributes(['born_on' => '2024-01-02 00:00:00', 'seen_at' => '2024-01-02 00:00:00']);
+        protected $casts = ['seen_at' => 'datetime'];
+    };
 
-        $this->assertSame('02/01/2024', DateColumn::make('born_on')->timezone('America/Sao_Paulo')->build($model));
-        $this->assertSame('01/01/2024 21:00:00', DateColumn::make('seen_at')->timezone('America/Sao_Paulo')->build($model));
-        $this->assertSame('2024-01-02', DateColumn::make('born_on')->exportValue($model));
-    }
-
-    public function test_a_carbon_instance_not_at_start_of_day_uses_the_datetime_format(): void
-    {
-        $column = DateColumn::make('created_at');
-        $value = Carbon::create(2024, 1, 2, 3, 4, 5);
+    expect(DateColumn::make('seen_at')->timezone('America/Sao_Paulo')->formatSummary('max', '2026-01-01', $model))->toBe('31/12/2025 21:00:00');
+});
 
-        $this->assertSame('02/01/2024 03:04:05', $column->build(['created_at' => $value]));
-    }
-
-    public function test_mysqls_zero_date_shows_as_nothing(): void
-    {
-        $column = DateColumn::make('created_at');
-
-        $this->assertSame('', $column->build(['created_at' => '0000-00-00 00:00:00']));
-        $this->assertSame('', $column->build(['created_at' => '0000-00-00']));
-    }
-
-    public function test_a_zero_date_padded_with_spaces_shows_as_nothing(): void
-    {
-        $this->assertSame('', DateColumn::make('created_at')->build(['created_at' => ' 0000-00-00']));
-    }
+test('text given by format using is shown as it is', function () {
+    $value = Carbon::create(2026, 1, 2, 10, 0, 0);
 
-    public function test_mysqls_zero_date_is_not_exported(): void
-    {
-        $column = DateColumn::make('created_at');
+    $column = DateColumn::make('created_at')->formatUsing(fn (Carbon $date) => $date->format('d/m/Y'));
+    expect($column->build(['created_at' => $value]))->toBe('02/01/2026');
 
-        $this->assertNull($column->exportValue(['created_at' => '0000-00-00 00:00:00']));
-        $this->assertNull($column->exportValue(['created_at' => '0000-00-00']));
-    }
+    $column = DateColumn::make('created_at')->formatUsing(fn () => '2 days ago');
+    expect($column->build(['created_at' => $value]))->toBe('2 days ago');
+});
 
-    public function test_mysqls_zero_date_is_not_copied(): void
-    {
-        $this->assertSame('', DateColumn::make('created_at')->copyable()->build(['created_at' => '0000-00-00 00:00:00']));
-    }
+test('text given by format using is escaped', function () {
+    $column = DateColumn::make('created_at')->formatUsing(fn () => '<b>soon</b>');
 
-    public function test_an_exporter_still_gets_mysqls_zero_date(): void
-    {
-        $this->assertSame('zero', DateColumn::make('created_at')->exportUsing(fn () => 'zero')->exportValue(['created_at' => '0000-00-00']));
-    }
+    expect($column->build(['created_at' => Carbon::create(2026, 1, 2, 10, 0, 0)]))->toBe('&lt;b&gt;soon&lt;/b&gt;');
+});
 
-    public function test_a_unix_timestamp_is_a_date_time_as_a_number_or_as_digits(): void
-    {
-        $column = DateColumn::make('created_at')->format('Y-m-d H:i');
+test('a stringable given by format using is shown as its text', function () {
+    $column = DateColumn::make('created_at')->formatUsing(fn () => str('in 2 days'));
 
-        $this->assertSame('2023-11-14 22:13', $column->build(['created_at' => 1700000000]));
-        $this->assertSame('2023-11-14 22:13', $column->build(['created_at' => '1700000000']));
-    }
+    expect($column->build(['created_at' => Carbon::create(2026, 1, 2, 10, 0, 0)]))->toBe('in 2 days');
+});
 
-    public function test_a_unix_timestamp_is_read_in_the_app_timezone(): void
-    {
-        config(['app.timezone' => 'America/Sao_Paulo']);
+test('a list given by format using shows as nothing', function () {
+    $column = DateColumn::make('created_at')->formatUsing(fn () => ['x']);
 
-        $this->assertSame('2023-11-14 19:13', DateColumn::make('created_at')->format('Y-m-d H:i')->build(['created_at' => 1700000000]));
-    }
+    expect($column->build(['created_at' => Carbon::create(2026, 1, 2, 10, 0, 0)]))->toBe('');
+});
 
-    public function test_an_unparseable_scalar_value_falls_back_to_the_escaped_raw_value(): void
-    {
-        $column = DateColumn::make('created_at');
+test('a date given by format using is still formatted by the column', function () {
+    $column = DateColumn::make('created_at')->format('d/m/Y')->formatUsing(fn (Carbon $date) => $date->addDay());
 
-        $this->assertSame('not-a-date', $column->build(['created_at' => 'not-a-date']));
-    }
+    expect($column->build(['created_at' => Carbon::create(2026, 1, 2, 10, 0, 0)]))->toBe('03/01/2026');
+});
 
-    public function test_an_unparseable_scalar_value_is_html_escaped_when_falling_back(): void
-    {
-        $column = DateColumn::make('created_at');
+test('format using leaves the export and summaries alone', function () {
+    $column = DateColumn::make('created_at')->formatUsing(fn () => '2 days ago');
 
-        $this->assertSame('&lt;script&gt;', $column->build(['created_at' => '<script>']));
-    }
+    expect($column->exportValue(['created_at' => Carbon::create(2026, 1, 2, 10, 0, 0)]))->toBe('2026-01-02 10:00:00');
+    expect($column->formatSummary('max', '2026-01-02'))->toBe('02/01/2026');
+});
 
-    public function test_an_unparseable_non_scalar_value_falls_back_to_an_empty_string(): void
-    {
-        $column = DateColumn::make('created_at');
+test('date and timezone set after filterable reach its filter', function () {
+    $filtered = fn (DateColumn $column) => DataTableBuilder::make(key: 'dates')
+        ->for(Post::class)
+        ->column($column)
+        ->apply(DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-02', 'to' => '2026-01-02']]]));
 
-        $this->assertSame('', $column->build(['created_at' => ['not', 'a', 'date']]));
-    }
+    // A date is matched as it is stored, whatever the timezone.
+    $date = $filtered(DateColumn::make('created_at')->timezone('America/Sao_Paulo')->filterable()->date());
 
-    public function test_format_overrides_the_default_format_for_the_date_only_branch(): void
-    {
-        $column = DateColumn::make('created_at')->format('Y');
+    $this->assertStringContainsString('strftime(\'%Y-%m-%d\', "created_at") >= cast(? as text)', $date->toSql());
+    expect($date->getBindings())->toBe(['2026-01-02', '2026-01-02']);
 
-        $this->assertSame('2024', $column->build(['created_at' => '2024-01-02']));
-    }
+    // A date-time by the day it falls on in the column's timezone.
+    $dateTime = $filtered(DateColumn::make('created_at')->date()->filterable()->dateTime()->timezone('America/Sao_Paulo'));
 
-    public function test_format_overrides_the_default_format_for_the_datetime_branch(): void
-    {
-        $column = DateColumn::make('created_at')->format('Y-m-d');
+    $this->assertStringContainsString('"created_at" >= ? and "created_at" < ?', $dateTime->toSql());
+    expect($dateTime->getBindings())->toBe(['2026-01-02 03:00:00', '2026-01-03 03:00:00']);
+});
 
-        $this->assertSame('2024-01-02', $column->build(['created_at' => '2024-01-02 03:04:05']));
-    }
+test('a timezone set before filterable reaches its filter', function () {
+    $query = DataTableBuilder::make(key: 'dates')
+        ->for(Post::class)
+        ->column(DateColumn::make('created_at')->timezone('America/Sao_Paulo')->filterable())
+        ->apply(DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-02', 'to' => '2026-01-02']]]));
 
-    public function test_format_names_months_and_days_in_the_app_language(): void
-    {
-        $column = DateColumn::make('created_at')->format('d M Y');
+    expect($query->getBindings())->toBe(['2026-01-02 03:00:00', '2026-01-03 03:00:00']);
+});
 
-        app()->setLocale('pt_BR');
-        $this->assertSame('02 fev 2024', $column->build(['created_at' => '2024-02-02']));
+/**
+ * @return array<string, array{0: string}>
+ */
+dataset('importedDateTimes', fn () => [
+    'with a space and seconds' => ['2026-01-01 09:00:00'],
+    'with a T' => ['2026-01-01T09:00:00'],
+    'without seconds' => ['2026-01-01 09:00'],
+    'padded with spaces' => [' 2026-01-01 09:00:00 '],
+]);
 
-        app()->setLocale('en');
-        $this->assertSame('02 Feb 2024', $column->build(['created_at' => '2024-02-02']));
-    }
+test('an imported date time goes from the display timezone back to the apps', function (string $value) {
+    config(['app.timezone' => 'UTC']);
 
-    public function test_the_default_format_follows_the_app_locale(): void
-    {
-        $column = DateColumn::make('created_at');
+    expect(DateColumn::make('created_at')->timezone('America/Sao_Paulo')->importValue($value))->toBe('2026-01-01 12:00:00');
+})->with('importedDateTimes');
 
-        app()->setLocale('en');
-        $this->assertSame('01/02/2024', $column->build(['created_at' => '2024-01-02']));
-        $this->assertSame('01/02/2024 3:04:05 AM', $column->build(['created_at' => '2024-01-02 03:04:05']));
+test('an imported date time goes back to an app timezone other than utc', function () {
+    config(['app.timezone' => 'Europe/Lisbon']);
 
-        app()->setLocale('de');
-        $this->assertSame('02.01.2024', $column->build(['created_at' => '2024-01-02']));
-    }
-
-    public function test_the_default_formats_can_be_set_in_the_config(): void
-    {
-        config(['datatable.date' => ['format' => 'd M Y', 'datetime_format' => 'd M Y, H:i', 'timezone' => null]]);
+    expect(DateColumn::make('created_at')->timezone('America/Sao_Paulo')->importValue('2026-07-01 09:00:00'))->toBe('2026-07-01 13:00:00');
+});
 
-        $column = DateColumn::make('created_at');
+test('an imported value that is not text is left as it is', function () {
+    $value = Carbon::create(2026, 1, 1, 9);
 
-        $this->assertSame('02 jan 2024', $column->build(['created_at' => '2024-01-02']));
-        $this->assertSame('02 jan 2024, 03:04', $column->build(['created_at' => '2024-01-02 03:04:05']));
-        $this->assertSame('2024', DateColumn::make('created_at')->format('Y')->build(['created_at' => '2024-01-02']));
-    }
-
-    public function test_a_date_time_is_shown_in_the_column_timezone(): void
-    {
-        $column = DateColumn::make('created_at')->timezone('America/Sao_Paulo');
-
-        $this->assertSame('01/01/2024 22:30:00', $column->build(['created_at' => Carbon::parse('2024-01-02 01:30:00', 'UTC')]));
-        $this->assertSame('America/Sao_Paulo', $column->getTimezone());
-    }
-
-    public function test_the_timezone_can_be_set_for_every_date_column_in_the_config(): void
-    {
-        config(['datatable.date.timezone' => 'America/Sao_Paulo']);
-
-        $this->assertSame('01/01/2024 22:30:00', DateColumn::make('created_at')->build(['created_at' => '2024-01-02 01:30:00']));
-        $this->assertSame('UTC', DateColumn::make('created_at')->timezone('UTC')->getTimezone());
-    }
-
-    public function test_a_date_without_a_time_is_never_moved_to_another_day(): void
-    {
-        $column = DateColumn::make('birthday')->timezone('America/Sao_Paulo');
-
-        $this->assertSame('02/01/2024', $column->build(['birthday' => '2024-01-02']));
-        $this->assertSame('2024-01-02', $column->exportValue(['birthday' => '2024-01-02']));
-    }
-
-    public function test_a_date_time_exports_in_the_column_timezone(): void
-    {
-        $column = DateColumn::make('created_at')->timezone('America/Sao_Paulo');
-
-        $this->assertSame('2024-01-01 22:30:00', $column->exportValue(['created_at' => '2024-01-02 01:30:00']));
-    }
-
-    public function test_a_date_object_of_a_date_column_exports_as_its_day(): void
-    {
-        $this->assertSame('2024-01-02', DateColumn::make('created_at')->date()->exportValue(['created_at' => new \DateTimeImmutable('2024-01-02')]));
-    }
-
-    public function test_a_plain_date_string_exports_as_its_day(): void
-    {
-        $this->assertSame('2024-01-02', DateColumn::make('created_at')->exportValue(['created_at' => '2024-01-02']));
-    }
-
-    public function test_the_export_value_leaves_what_is_not_a_date_to_the_column_defaults(): void
-    {
-        $column = DateColumn::make('created_at');
-
-        $this->assertNull($column->exportValue(['created_at' => null]));
-        $this->assertSame('not-a-date', $column->exportValue(['created_at' => 'not-a-date']));
-        $this->assertSame('custom', DateColumn::make('created_at')->exportUsing(fn () => 'custom')->exportValue(['created_at' => '2024-01-02']));
-    }
-
-    public function test_a_dotted_name_reads_the_cast_of_the_related_model(): void
-    {
-        $author = new class extends Model
-        {
-            protected $casts = ['born_on' => 'date'];
-        };
-        $author->setRawAttributes(['born_on' => '2024-01-02 00:00:00']);
-
-        $post = new class extends Model {};
-        $post->setRelation('author', $author);
-
-        $this->assertSame('02/01/2024', DateColumn::make('author.born_on')->timezone('America/Sao_Paulo')->build($post));
-    }
-
-    public function test_a_name_through_two_relations_reads_the_cast_of_the_last_model(): void
-    {
-        $author = new class extends Model
-        {
-            protected $casts = ['born_on' => 'date'];
-        };
-        $author->setRawAttributes(['born_on' => '2024-01-02 00:00:00']);
-
-        $post = new class extends Model {};
-        $post->setRelation('author', $author);
-
-        $comment = new class extends Model {};
-        $comment->setRelation('post', $post);
-
-        $this->assertSame('02/01/2024', DateColumn::make('post.author.born_on')->timezone('America/Sao_Paulo')->build($comment));
-    }
-
-    public function test_an_immutable_date_cast_is_a_date(): void
-    {
-        $model = new class extends Model
-        {
-            protected $casts = ['born_on' => 'immutable_date'];
-        };
-        $model->setRawAttributes(['born_on' => '2024-01-02 00:00:00']);
-
-        $this->assertSame('02/01/2024', DateColumn::make('born_on')->timezone('America/Sao_Paulo')->build($model));
-    }
-
-    public function test_a_summary_given_as_a_plain_date_of_a_date_time_cast_is_a_date_time(): void
-    {
-        $model = new class extends Model
-        {
-            protected $casts = ['seen_at' => 'datetime'];
-        };
-
-        $this->assertSame('31/12/2025 21:00:00', DateColumn::make('seen_at')->timezone('America/Sao_Paulo')->formatSummary('max', '2026-01-01', $model));
-    }
-
-    public function test_text_given_by_format_using_is_shown_as_it_is(): void
-    {
-        $value = Carbon::create(2026, 1, 2, 10, 0, 0);
-
-        $column = DateColumn::make('created_at')->formatUsing(fn (Carbon $date) => $date->format('d/m/Y'));
-        $this->assertSame('02/01/2026', $column->build(['created_at' => $value]));
-
-        $column = DateColumn::make('created_at')->formatUsing(fn () => '2 days ago');
-        $this->assertSame('2 days ago', $column->build(['created_at' => $value]));
-    }
-
-    public function test_text_given_by_format_using_is_escaped(): void
-    {
-        $column = DateColumn::make('created_at')->formatUsing(fn () => '<b>soon</b>');
-
-        $this->assertSame('&lt;b&gt;soon&lt;/b&gt;', $column->build(['created_at' => Carbon::create(2026, 1, 2, 10, 0, 0)]));
-    }
-
-    public function test_a_stringable_given_by_format_using_is_shown_as_its_text(): void
-    {
-        $column = DateColumn::make('created_at')->formatUsing(fn () => str('in 2 days'));
-
-        $this->assertSame('in 2 days', $column->build(['created_at' => Carbon::create(2026, 1, 2, 10, 0, 0)]));
-    }
-
-    public function test_a_list_given_by_format_using_shows_as_nothing(): void
-    {
-        $column = DateColumn::make('created_at')->formatUsing(fn () => ['x']);
-
-        $this->assertSame('', $column->build(['created_at' => Carbon::create(2026, 1, 2, 10, 0, 0)]));
-    }
-
-    public function test_a_date_given_by_format_using_is_still_formatted_by_the_column(): void
-    {
-        $column = DateColumn::make('created_at')->format('d/m/Y')->formatUsing(fn (Carbon $date) => $date->addDay());
-
-        $this->assertSame('03/01/2026', $column->build(['created_at' => Carbon::create(2026, 1, 2, 10, 0, 0)]));
-    }
-
-    public function test_format_using_leaves_the_export_and_summaries_alone(): void
-    {
-        $column = DateColumn::make('created_at')->formatUsing(fn () => '2 days ago');
-
-        $this->assertSame('2026-01-02 10:00:00', $column->exportValue(['created_at' => Carbon::create(2026, 1, 2, 10, 0, 0)]));
-        $this->assertSame('02/01/2026', $column->formatSummary('max', '2026-01-02'));
-    }
-
-    public function test_date_and_timezone_set_after_filterable_reach_its_filter(): void
-    {
-        $filtered = fn (DateColumn $column) => DataTableBuilder::make(key: 'dates')
-            ->for(Post::class)
-            ->column($column)
-            ->apply(DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-02', 'to' => '2026-01-02']]]));
-
-        // A date is matched as it is stored, whatever the timezone.
-        $date = $filtered(DateColumn::make('created_at')->timezone('America/Sao_Paulo')->filterable()->date());
-
-        $this->assertStringContainsString('strftime(\'%Y-%m-%d\', "created_at") >= cast(? as text)', $date->toSql());
-        $this->assertSame(['2026-01-02', '2026-01-02'], $date->getBindings());
-
-        // A date-time by the day it falls on in the column's timezone.
-        $dateTime = $filtered(DateColumn::make('created_at')->date()->filterable()->dateTime()->timezone('America/Sao_Paulo'));
-
-        $this->assertStringContainsString('"created_at" >= ? and "created_at" < ?', $dateTime->toSql());
-        $this->assertSame(['2026-01-02 03:00:00', '2026-01-03 03:00:00'], $dateTime->getBindings());
-    }
-
-    public function test_a_timezone_set_before_filterable_reaches_its_filter(): void
-    {
-        $query = DataTableBuilder::make(key: 'dates')
-            ->for(Post::class)
-            ->column(DateColumn::make('created_at')->timezone('America/Sao_Paulo')->filterable())
-            ->apply(DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-02', 'to' => '2026-01-02']]]));
-
-        $this->assertSame(['2026-01-02 03:00:00', '2026-01-03 03:00:00'], $query->getBindings());
-    }
-
-    /**
-     * @return array<string, array{0: string}>
-     */
-    public static function importedDateTimes(): array
-    {
-        return [
-            'with a space and seconds' => ['2026-01-01 09:00:00'],
-            'with a T' => ['2026-01-01T09:00:00'],
-            'without seconds' => ['2026-01-01 09:00'],
-            'padded with spaces' => [' 2026-01-01 09:00:00 '],
-        ];
-    }
-
-    #[DataProvider('importedDateTimes')]
-    public function test_an_imported_date_time_goes_from_the_display_timezone_back_to_the_apps(string $value): void
-    {
-        config(['app.timezone' => 'UTC']);
-
-        $this->assertSame('2026-01-01 12:00:00', DateColumn::make('created_at')->timezone('America/Sao_Paulo')->importValue($value));
-    }
-
-    public function test_an_imported_date_time_goes_back_to_an_app_timezone_other_than_utc(): void
-    {
-        config(['app.timezone' => 'Europe/Lisbon']);
-
-        $this->assertSame('2026-07-01 13:00:00', DateColumn::make('created_at')->timezone('America/Sao_Paulo')->importValue('2026-07-01 09:00:00'));
-    }
-
-    public function test_an_imported_value_that_is_not_text_is_left_as_it_is(): void
-    {
-        $value = Carbon::create(2026, 1, 1, 9);
-
-        $this->assertSame($value, DateColumn::make('created_at')->timezone('America/Sao_Paulo')->importValue($value));
-    }
-
-    public function test_an_impossible_date_time_is_imported_as_it_is(): void
-    {
-        $this->assertSame('2026-13-01 10:00', DateColumn::make('created_at')->timezone('America/Sao_Paulo')->importValue('2026-13-01 10:00'));
-    }
-
-    public function test_local_date_of_a_zero_date_is_null(): void
-    {
-        // Both callers check for a zero date first: this is the guard of localDate() itself.
-        $this->assertNull(ZeroDateProbeColumn::make('created_at')->probeLocalDate('0000-00-00 00:00:00'));
-    }
-}
+    expect(DateColumn::make('created_at')->timezone('America/Sao_Paulo')->importValue($value))->toBe($value);
+});
+
+test('an impossible date time is imported as it is', function () {
+    expect(DateColumn::make('created_at')->timezone('America/Sao_Paulo')->importValue('2026-13-01 10:00'))->toBe('2026-13-01 10:00');
+});
+
+test('local date of a zero date is null', function () {
+    // Both callers check for a zero date first: this is the guard of localDate() itself.
+    expect(ZeroDateProbeColumn::make('created_at')->probeLocalDate('0000-00-00 00:00:00'))->toBeNull();
+});
 
 class ZeroDateProbeColumn extends DateColumn
 {
@@ -450,3 +382,24 @@ class ZeroDateProbeColumn extends DateColumn
         return $this->localDate($value);
     }
 }
+
+test('since shows relative time through tallkit, in the display timezone', function () {
+    $column = DateColumn::make('created_at')->since()->timezone('America/Sao_Paulo');
+
+    expect($column->isSince())->toBeTrue()
+        ->and(DateColumn::make('created_at')->isSince())->toBeFalse();
+
+    $html = $column->build(['created_at' => '2026-01-02 15:00:00']);
+
+    $this->assertStringContainsString('<tk:time', $html);
+    $this->assertStringContainsString('value="2026-01-02 12:00:00"', $html);
+    $this->assertStringContainsString('format="LLL"', $html);
+    expect($column->exportValue(['created_at' => '2026-01-02 15:00:00']))->toBe('2026-01-02 12:00:00');
+});
+
+test('since on a date only column shows the date alone in the tooltip', function () {
+    $html = DateColumn::make('born_on')->date()->since()->build(['born_on' => '2026-01-02']);
+
+    $this->assertStringContainsString('format="LL"', $html);
+    expect(trim(DateColumn::make('born_on')->since()->build(['born_on' => null])))->toBe('');
+});

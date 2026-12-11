@@ -2,7 +2,7 @@
 
 namespace Datalogix\DataTable\Support;
 
-use NumberFormatter;
+use TALLKit\TALLKit;
 
 /**
  * What it takes for a CSV file to open right in Excel, and for one saved by Excel to be read right. Excel
@@ -51,7 +51,7 @@ class CsvDialect
             return $delimiter;
         }
 
-        return static::localeUsesDecimalComma(app()->getLocale()) ? ';' : ',';
+        return static::usesDecimalComma() ? ';' : ',';
     }
 
     /**
@@ -108,19 +108,18 @@ class CsvDialect
             return $value;
         }
 
-        if (strlen($matches[1]) === 3 && ! static::localeUsesDecimalComma(app()->getLocale())) {
+        if (strlen($matches[1]) === 3 && ! static::usesDecimalComma()) {
             return $value;
         }
 
         return str_replace(',', '.', trim($value));
     }
 
-    protected static function localeUsesDecimalComma(string $locale): bool
+    /**
+     * Whether the app writes decimals with a comma: tallkit's separators, the configured tallkit.number ones included.
+     */
+    protected static function usesDecimalComma(): bool
     {
-        if (! OptionalDependency::isAvailable(NumberFormatter::class)) {
-            return false;
-        }
-
-        return (new NumberFormatter($locale, NumberFormatter::DECIMAL))->getSymbol(NumberFormatter::DECIMAL_SEPARATOR_SYMBOL) === ',';
+        return app(TALLKit::class)->numberSeparators()[0] === ',';
     }
 }

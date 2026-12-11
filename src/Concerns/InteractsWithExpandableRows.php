@@ -22,6 +22,9 @@ trait InteractsWithExpandableRows
         return $this->rowExpansionCallback !== null;
     }
 
+    /**
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
+     */
     public function buildRowExpansion(mixed $row): string
     {
         $value = ($this->rowExpansionCallback)($row);

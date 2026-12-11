@@ -4,6 +4,7 @@ namespace Datalogix\DataTable\Livewire\Concerns;
 
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Support\DataTableStatusStore;
+use Datalogix\DataTable\Support\JobPoller;
 
 /**
  * What the export and the import share about each table's job: its status, cancelling it and forgetting it.
@@ -29,6 +30,27 @@ trait InteractsWithDataTableJobs
             $jobs[$tableKey]['status'] = DataTableStatusStore::get($type, $jobs[$tableKey]['id'])
                 ?? ['status' => 'failed', 'message' => $goneMessage];
         }
+    }
+
+    /**
+     * $key's job as its modal shows it while it runs: where it is at ("processing", "finished"... null once it is
+     * forgotten) and its progress message. Read by the modal every couple of seconds without rendering the
+     * component: only once the job stops running is the modal (and the table) rendered again.
+     *
+     * @param  array{0: string, 1: array<string, mixed>}  $goneMessage
+     * @return array{status: string|null, message: string}
+     */
+    protected function pollDataTableJob(string $type, string $key, array $goneMessage): array
+    {
+        $this->refreshDataTableJobStatus($type, $key, $goneMessage);
+
+        $jobs = $this->{$this->dataTableJobsProperty($type)};
+        $status = $jobs[$key]['status'] ?? null;
+
+        return [
+            'status' => isset($jobs[$key]) ? (string) ($status['status'] ?? 'processing') : null,
+            'message' => JobPoller::progressMessage($type, $status),
+        ];
     }
 
     /**

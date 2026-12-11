@@ -2,249 +2,209 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
-use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\Fixtures\FlatNamePostsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithFilterableColumn;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithoutPersistState;
 use Datalogix\DataTable\Tests\TestCase;
 use Livewire\Livewire;
 
+uses(TestCase::class);
+
+test('persist state can be disabled through config', function () {
+    config(['datatable.persist_state' => false]);
+
+    $this->createPosts(40);
+
+    session([$this->dataTableSessionKey(PostsTable::class) => ['page' => 3]]);
+
+    Livewire::test(PostsTable::class)
+        ->assertSet('dataTableStates.posts.page', 1);
+});
+
+test('persist state can be disabled per table', function () {
+    $this->createPosts(40);
+
+    session([$this->dataTableSessionKey(PostsTableWithoutPersistState::class) => ['page' => 3]]);
+
+    Livewire::test(PostsTableWithoutPersistState::class)
+        ->assertSet('dataTableStates.posts.page', 1);
+});
+
+test('a table that opts out never writes to the session', function () {
+    Livewire::test(PostsTableWithoutPersistState::class)
+        ->set('dataTableStates.posts.page', 4);
+
+    expect(session($this->dataTableSessionKey(PostsTableWithoutPersistState::class)))->toBeNull();
+});
+
+test('a fresh visit restores a search for zero and its page from the session', function () {
+    // "Post 10", "Post 20"... "Post 110": 20 titles with a 0, two pages of 15.
+    $this->createPosts(110);
+
+    session([$this->dataTableSessionKey(PostsTable::class) => ['search' => '0', 'page' => 2]]);
+
+    Livewire::test(PostsTable::class)
+        ->assertSet('dataTableStates.posts.search', '0')
+        ->assertSet('dataTableStates.posts.page', 2);
+});
+
+test('a fresh visit restores the filters from the session', function () {
+    session([$this->dataTableSessionKey(PostsTableWithFilterableColumn::class) => ['filters' => ['slug' => 'hello']]]);
+
+    Livewire::test(PostsTableWithFilterableColumn::class)
+        ->assertSet('dataTableStates.posts.filters', ['slug' => 'hello']);
+});
+
+test('the url wins over the session when both carry a page', function () {
+    // Both pages must stay within the paginator's valid range (40 posts / 15 per page = 3 pages), or
+    // the paginator's own out-of-range clamping — unrelated to this test — would decide the outcome.
+    $this->createPosts(40);
+
+    session([$this->dataTableSessionKey(PostsTable::class) => ['page' => 2]]);
+
+    Livewire::withQueryParams(['page' => ['posts' => 3]])
+        ->test(PostsTable::class)
+        ->assertSet('dataTableStates.posts.page', 3);
+});
+
+test('a page in the session is not taken with a search from the url', function () {
+    $this->createPosts(40);
+
+    // Even the very search the session remembers, with every post on more than one page.
+    session([$this->dataTableSessionKey(PostsTable::class) => ['page' => 2, 'search' => 'Post']]);
+
+    Livewire::withQueryParams(['search' => ['posts' => 'Post']])
+        ->test(PostsTable::class)
+        ->assertSet('dataTableStates.posts.search', 'Post')
+        ->assertSet('dataTableStates.posts.page', 1);
+});
+
+test('a page in the session is not taken with filters from the url', function () {
+    $this->createPosts(40, 'from-url');
+
+    session([$this->dataTableSessionKey(PostsTableWithFilterableColumn::class) => ['page' => 2, 'filters' => ['slug' => 'from-url']]]);
+
+    Livewire::withQueryParams(['filters' => ['posts' => ['slug' => 'from-url']]])
+        ->test(PostsTableWithFilterableColumn::class)
+        ->assertSet('dataTableStates.posts.filters', ['slug' => 'from-url'])
+        ->assertSet('dataTableStates.posts.page', 1);
+});
+
+test('the url wins over the session when both carry filters', function () {
+    session([$this->dataTableSessionKey(PostsTableWithFilterableColumn::class) => ['filters' => ['slug' => 'from-session']]]);
+
+    Livewire::withQueryParams(['filters' => ['posts' => ['slug' => 'from-url']]])
+        ->test(PostsTableWithFilterableColumn::class)
+        ->assertSet('dataTableStates.posts.filters', ['slug' => 'from-url']);
+});
+
+test('the session keeps the page shown when one past the last is clamped', function () {
+    $this->createPosts(40);
+
+    Livewire::test(PostsTable::class)
+        ->call('pageDataTableTo', 'posts', 9)
+        ->assertSet('dataTableStates.posts.page', 3);
+
+    expect(session($this->dataTableSessionKey(PostsTable::class).'.page'))->toBe(3);
+});
+
+test('two components with a same named table do not share their session state', function () {
+    $this->createPosts(40);
+
+    Livewire::test(PostsTable::class)
+        ->call('pageDataTableTo', 'posts', 3);
+
+    Livewire::test(PostsTableWithFilterableColumn::class)
+        ->assertSet('dataTableStates.posts.page', 1);
+
+    expect(session($this->dataTableSessionKey(PostsTable::class).'.page'))->toBe(3);
+    expect(session($this->dataTableSessionKey(PostsTableWithFilterableColumn::class).'.page'))->toBe(1);
+});
+
+test('changing the per page writes it to the session', function () {
+    Livewire::test(PostsTable::class)
+        ->set('dataTableStates.posts.perPage', 30);
+
+    expect(session($this->dataTableSessionKey(PostsTable::class).'.perPage'))->toBe(30);
+});
+
+test('changing a filter writes it to the session', function () {
+    Livewire::test(PostsTableWithFilterableColumn::class)
+        ->set('dataTableStates.posts.filters.slug', 'hello');
+
+    expect(session($this->dataTableSessionKey(PostsTableWithFilterableColumn::class).'.filters'))->toBe(['slug' => 'hello']);
+});
+
+test('clearing a filter in the same tab is not reverted by a stale session value', function () {
+    session([$this->dataTableSessionKey(PostsTableWithFilterableColumn::class) => ['filters' => ['slug' => 'from-session']]]);
+
+    $test = Livewire::test(PostsTableWithFilterableColumn::class)
+        ->assertSet('dataTableStates.posts.filters', ['slug' => 'from-session']);
+
+    // A filter cleared to '' is how the filter input itself reports "empty" back to the state.
+    $test->set('dataTableStates.posts.filters.slug', '');
+
+    $test->assertSet('dataTableStates.posts.filters.slug', '');
+
+    expect(session($this->dataTableSessionKey(PostsTableWithFilterableColumn::class).'.filters'))->toBe(['slug' => '']);
+});
+
+test('a restored sort page and per page survive the next request', function () {
+    $this->createPosts(40);
+
+    session([$this->dataTableSessionKey(PostsTable::class) => ['page' => 3, 'perPage' => 10, 'sorts' => ['title' => 'desc']]]);
+
+    Livewire::test(PostsTable::class)
+        ->assertSet('dataTableStates.posts.page', 3)
+        ->call('$refresh')
+        ->assertSet('dataTableStates.posts.page', 3)
+        ->assertSet('dataTableStates.posts.perPage', 10)
+        ->assertSet('dataTableStates.posts.sorts', ['title' => 'desc']);
+
+    expect(array_intersect_key(session($this->dataTableSessionKey(PostsTable::class)), array_flip(['sorts', 'page', 'perPage'])))->toBe(['sorts' => ['title' => 'desc'], 'page' => 3, 'perPage' => 10]);
+});
+
+test('a saved sort on a column that is no longer sortable gives way to the default', function () {
+    session([$this->dataTableSessionKey(PostsTable::class) => ['sorts' => ['slug' => 'desc']]]);
+
+    Livewire::test(PostsTable::class)
+        ->assertSet('dataTableStates.posts.sorts', []);
+});
+
 /**
- * The URL keeps sorts, page, per-page, search and filters bookmarkable and shareable; the session is an
- * extra layer under it, so a fresh visit that brings nothing of the table in its URL comes back the way the
- * user left it instead of resetting to defaults. A URL that brings any of it is taken alone.
- *
- * What actually drives the table (the query, the rows, the page shown) is dataTableStates, resolved fresh
- * on every render — that's what these tests check. The URL-bound properties (page, filters, ...) are left
- * untouched when a value comes from the session, on purpose: restoring what the user had is not the same
- * as rewriting the address bar on every visit.
- *
- * PostsTable's builder has no explicit name, so it defaults to its key ("posts"): dataTableStates nests
- * everything under that, e.g. `dataTableStates.posts.page`.
+ * @return array<string, array{array<string, mixed>}>
  */
-class InteractsWithDataTableSessionPersistenceTest extends TestCase
-{
-    public function test_persist_state_is_on_by_default(): void
-    {
-        $this->createPosts(40);
+dataset('urlStates', fn () => [
+    'page' => [['page' => ['posts' => 2]]],
+    'per page' => [['perPage' => ['posts' => 30]]],
+    'search' => [['search' => ['posts' => 'Post']]],
+    'filters' => [['filters' => ['posts' => ['slug' => 'from-url']]]],
+]);
 
-        session([$this->dataTableSessionKey(PostsTable::class) => ['page' => 3]]);
+test('any state of the table in the url leaves the session out', function (array $query) {
+    $this->createPosts(40);
 
-        Livewire::test(PostsTable::class)
-            ->assertSet('dataTableStates.posts.page', 3);
-    }
+    session([$this->dataTableSessionKey(PostsTableWithFilterableColumn::class) => ['sorts' => ['title' => 'desc'], 'search' => 'remembered', 'perPage' => 10, 'page' => 3]]);
 
-    public function test_persist_state_can_be_disabled_through_config(): void
-    {
-        config(['datatable.persist_state' => false]);
+    $test = Livewire::withQueryParams($query)->test(PostsTableWithFilterableColumn::class);
 
-        $this->createPosts(40);
+    $this->assertNotSame('remembered', $test->get('dataTableStates.posts.search'));
+    $this->assertNotSame(10, $test->get('dataTableStates.posts.perPage'));
+})->with('urlStates');
 
-        session([$this->dataTableSessionKey(PostsTable::class) => ['page' => 3]]);
+test('an empty search in the url does not keep the session out', function () {
+    $this->createPosts(40);
 
-        Livewire::test(PostsTable::class)
-            ->assertSet('dataTableStates.posts.page', 1);
-    }
+    session([$this->dataTableSessionKey(PostsTable::class) => ['page' => 3]]);
 
-    public function test_persist_state_can_be_disabled_per_table(): void
-    {
-        $this->createPosts(40);
+    Livewire::withQueryParams(['search' => ['posts' => '']])
+        ->test(PostsTable::class)
+        ->assertSet('dataTableStates.posts.page', 3);
 
-        session([$this->dataTableSessionKey(PostsTableWithoutPersistState::class) => ['page' => 3]]);
+    session([$this->dataTableSessionKey(FlatNamePostsTable::class, 'flatTable') => ['page' => 3]]);
 
-        Livewire::test(PostsTableWithoutPersistState::class)
-            ->assertSet('dataTableStates.posts.page', 1);
-    }
-
-    public function test_a_table_that_opts_out_never_writes_to_the_session(): void
-    {
-        Livewire::test(PostsTableWithoutPersistState::class)
-            ->set('dataTableStates.posts.page', 4);
-
-        $this->assertNull(session($this->dataTableSessionKey(PostsTableWithoutPersistState::class)));
-    }
-
-    public function test_a_fresh_visit_restores_the_page_from_the_session(): void
-    {
-        $this->createPosts(40);
-
-        session([$this->dataTableSessionKey(PostsTable::class) => ['page' => 3]]);
-
-        Livewire::test(PostsTable::class)
-            ->assertSet('dataTableStates.posts.page', 3);
-    }
-
-    public function test_a_fresh_visit_restores_the_per_page_from_the_session(): void
-    {
-        session([$this->dataTableSessionKey(PostsTable::class) => ['perPage' => 30]]);
-
-        Livewire::test(PostsTable::class)
-            ->assertSet('dataTableStates.posts.perPage', 30);
-    }
-
-    public function test_a_fresh_visit_restores_the_search_from_the_session(): void
-    {
-        session([$this->dataTableSessionKey(PostsTable::class) => ['search' => 'hello']]);
-
-        Livewire::test(PostsTable::class)
-            ->assertSet('dataTableStates.posts.search', 'hello');
-    }
-
-    public function test_a_fresh_visit_restores_the_sort_from_the_session(): void
-    {
-        session([$this->dataTableSessionKey(PostsTable::class) => ['sorts' => ['title' => 'desc']]]);
-
-        Livewire::test(PostsTable::class)
-            ->assertSet('dataTableStates.posts.sorts', ['title' => 'desc']);
-    }
-
-    public function test_a_fresh_visit_restores_the_filters_from_the_session(): void
-    {
-        session([$this->dataTableSessionKey(PostsTableWithFilterableColumn::class) => ['filters' => ['slug' => 'hello']]]);
-
-        Livewire::test(PostsTableWithFilterableColumn::class)
-            ->assertSet('dataTableStates.posts.filters', ['slug' => 'hello']);
-    }
-
-    public function test_the_url_wins_over_the_session_when_both_carry_a_page(): void
-    {
-        // Both pages must stay within the paginator's valid range (40 posts / 15 per page = 3 pages), or
-        // the paginator's own out-of-range clamping — unrelated to this test — would decide the outcome.
-        $this->createPosts(40);
-
-        session([$this->dataTableSessionKey(PostsTable::class) => ['page' => 2]]);
-
-        Livewire::withQueryParams(['page' => ['posts' => 3]])
-            ->test(PostsTable::class)
-            ->assertSet('dataTableStates.posts.page', 3);
-    }
-
-    public function test_a_search_from_the_url_other_than_the_sessions_starts_on_the_first_page(): void
-    {
-        $this->createPosts(40);
-
-        session([$this->dataTableSessionKey(PostsTable::class) => ['page' => 2, 'search' => 'Post']]);
-
-        Livewire::withQueryParams(['search' => ['posts' => 'Post 1']])
-            ->test(PostsTable::class)
-            ->assertSet('dataTableStates.posts.page', 1);
-    }
-
-    public function test_filters_from_the_url_other_than_the_sessions_start_on_the_first_page(): void
-    {
-        session([$this->dataTableSessionKey(PostsTableWithFilterableColumn::class) => ['page' => 2, 'filters' => ['slug' => 'from-session']]]);
-
-        Livewire::withQueryParams(['filters' => ['posts' => ['slug' => 'from-url']]])
-            ->test(PostsTableWithFilterableColumn::class)
-            ->assertSet('dataTableStates.posts.page', 1);
-    }
-
-    public function test_the_url_wins_over_the_session_when_both_carry_filters(): void
-    {
-        session([$this->dataTableSessionKey(PostsTableWithFilterableColumn::class) => ['filters' => ['slug' => 'from-session']]]);
-
-        Livewire::withQueryParams(['filters' => ['posts' => ['slug' => 'from-url']]])
-            ->test(PostsTableWithFilterableColumn::class)
-            ->assertSet('dataTableStates.posts.filters', ['slug' => 'from-url']);
-    }
-
-    public function test_paging_writes_the_new_page_to_the_session(): void
-    {
-        $this->createPosts(40);
-
-        Livewire::test(PostsTable::class)
-            ->call('pageDataTableTo', 'posts', 2);
-
-        $this->assertSame(2, session($this->dataTableSessionKey(PostsTable::class).'.page'));
-    }
-
-    public function test_the_session_keeps_the_page_shown_when_one_past_the_last_is_clamped(): void
-    {
-        $this->createPosts(40);
-
-        Livewire::test(PostsTable::class)
-            ->call('pageDataTableTo', 'posts', 9)
-            ->assertSet('dataTableStates.posts.page', 3);
-
-        $this->assertSame(3, session($this->dataTableSessionKey(PostsTable::class).'.page'));
-    }
-
-    public function test_two_components_with_a_same_named_table_do_not_share_their_session_state(): void
-    {
-        $this->createPosts(40);
-
-        Livewire::test(PostsTable::class)
-            ->call('pageDataTableTo', 'posts', 3);
-
-        Livewire::test(PostsTableWithFilterableColumn::class)
-            ->assertSet('dataTableStates.posts.page', 1);
-
-        $this->assertSame(3, session($this->dataTableSessionKey(PostsTable::class).'.page'));
-        $this->assertSame(1, session($this->dataTableSessionKey(PostsTableWithFilterableColumn::class).'.page'));
-    }
-
-    public function test_changing_the_per_page_writes_it_to_the_session(): void
-    {
-        Livewire::test(PostsTable::class)
-            ->set('dataTableStates.posts.perPage', 30);
-
-        $this->assertSame(30, session($this->dataTableSessionKey(PostsTable::class).'.perPage'));
-    }
-
-    public function test_changing_a_filter_writes_it_to_the_session(): void
-    {
-        Livewire::test(PostsTableWithFilterableColumn::class)
-            ->set('dataTableStates.posts.filters.slug', 'hello');
-
-        $this->assertSame(['slug' => 'hello'], session($this->dataTableSessionKey(PostsTableWithFilterableColumn::class).'.filters'));
-    }
-
-    public function test_clearing_a_filter_in_the_same_tab_is_not_reverted_by_a_stale_session_value(): void
-    {
-        session([$this->dataTableSessionKey(PostsTableWithFilterableColumn::class) => ['filters' => ['slug' => 'from-session']]]);
-
-        $test = Livewire::test(PostsTableWithFilterableColumn::class)
-            ->assertSet('dataTableStates.posts.filters', ['slug' => 'from-session']);
-
-        // A filter cleared to '' is how the filter input itself reports "empty" back to the state.
-        $test->set('dataTableStates.posts.filters.slug', '');
-
-        $test->assertSet('dataTableStates.posts.filters.slug', '');
-
-        $this->assertSame(['slug' => ''], session($this->dataTableSessionKey(PostsTableWithFilterableColumn::class).'.filters'));
-    }
-
-    public function test_a_restored_sort_page_and_per_page_survive_the_next_request(): void
-    {
-        $this->createPosts(40);
-
-        session([$this->dataTableSessionKey(PostsTable::class) => ['page' => 3, 'perPage' => 10, 'sorts' => ['title' => 'desc']]]);
-
-        Livewire::test(PostsTable::class)
-            ->assertSet('dataTableStates.posts.page', 3)
-            ->call('$refresh')
-            ->assertSet('dataTableStates.posts.page', 3)
-            ->assertSet('dataTableStates.posts.perPage', 10)
-            ->assertSet('dataTableStates.posts.sorts', ['title' => 'desc']);
-
-        $this->assertSame(
-            ['sorts' => ['title' => 'desc'], 'page' => 3, 'perPage' => 10],
-            array_intersect_key(session($this->dataTableSessionKey(PostsTable::class)), array_flip(['sorts', 'page', 'perPage'])),
-        );
-    }
-
-    protected function createPosts(int $count): void
-    {
-        for ($i = 1; $i <= $count; $i++) {
-            Post::create(['title' => "Post {$i}"]);
-        }
-    }
-
-    public function test_a_saved_sort_on_a_column_that_is_no_longer_sortable_gives_way_to_the_default(): void
-    {
-        session([$this->dataTableSessionKey(PostsTable::class) => ['sorts' => ['slug' => 'desc']]]);
-
-        Livewire::test(PostsTable::class)
-            ->assertSet('dataTableStates.posts.sorts', []);
-    }
-}
+    Livewire::withQueryParams(['search' => ''])
+        ->test(FlatNamePostsTable::class)
+        ->assertSet('dataTableStates.page', 3);
+});

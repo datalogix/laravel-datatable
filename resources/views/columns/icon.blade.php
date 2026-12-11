@@ -1,7 +1,7 @@
-@if (($name = $column->icon($value, $row)) !== null)
+@if (($name = $column->getIcon($original, $row)) !== null)
     <tk:icon
         :$name
-        class="{{ $column->color($value, $row) }}"
+        class="{{ $column->getIconClass($original, $row) }}"
         :aria-label="strip_tags((string) $column->displayValue($value))"
     />
 @endif

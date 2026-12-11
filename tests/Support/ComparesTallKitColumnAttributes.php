@@ -41,6 +41,6 @@ trait ComparesTallKitColumnAttributes
      */
     protected function filterCellHtml(array $attributes): string
     {
-        return '<td '.TallKitFacadeStub::attributesMerge(['class' => 'p-3 **:data-tallkit-label:sr-only'], $attributes).'>';
+        return '<td '.app(TALLKit::class)->attributesMerge(['class' => 'p-3 **:data-tallkit-label:sr-only **:data-tallkit-legend:sr-only'], $attributes).'>';
     }
 }

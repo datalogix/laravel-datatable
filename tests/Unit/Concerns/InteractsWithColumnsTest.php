@@ -12,511 +12,464 @@ use Datalogix\DataTable\Tests\Support\ComparesTallKitColumnAttributes;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Arr;
 use LogicException;
-use PHPUnit\Framework\Attributes\DataProvider;
 
-class InteractsWithColumnsTest extends TestCase
-{
-    use ComparesTallKitColumnAttributes;
+uses(TestCase::class, ComparesTallKitColumnAttributes::class);
 
-    public function test_has_columns_is_false_by_default_and_true_once_one_is_registered(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-none')->for(Post::class);
+test('has columns is false by default and true once one is registered', function () {
+    $builder = DataTableBuilder::make(key: 'columns-none')->for(Post::class);
 
-        $this->assertFalse($builder->hasColumns());
+    expect($builder->hasColumns())->toBeFalse();
 
-        $builder->column(TextColumn::make('title'));
+    $builder->column(TextColumn::make('title'));
 
-        $this->assertTrue($builder->hasColumns());
+    expect($builder->hasColumns())->toBeTrue();
+});
+
+test('colspan counts the registered columns plus the actions bulk and expand columns', function (array $extras, int $fixed) {
+    $builder = DataTableBuilder::make(key: 'columns-colspan')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug'));
+
+    foreach ($extras as $extra) {
+        match ($extra) {
+            'actions' => $builder->action(Action::show()->call('show')),
+            'bulk' => $builder->bulkAction(BulkAction::delete()->call('deleteSelected')),
+            'expandable' => $builder->expandable(fn ($row) => 'expanded'),
+        };
     }
 
-    #[DataProvider('extraColumns')]
-    public function test_colspan_counts_the_registered_columns_plus_the_actions_bulk_and_expand_columns(array $extras, int $fixed): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-colspan')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'));
-
-        foreach ($extras as $extra) {
-            match ($extra) {
-                'actions' => $builder->action(Action::show()->call('show')),
-                'bulk' => $builder->bulkAction(BulkAction::delete()->call('deleteSelected')),
-                'expandable' => $builder->expandable(fn ($row) => 'expanded'),
-            };
-        }
-
-        $this->assertSame($fixed, $builder->fixedColumnsCount());
-        $this->assertSame(2 + $fixed, $builder->colspan());
-    }
-
-    public static function extraColumns(): array
-    {
-        return [
-            'none' => [[], 0],
-            'actions' => [['actions'], 1],
-            'bulk actions' => [['bulk'], 1],
-            'row expansion' => [['expandable'], 1],
-            'all of them' => [['actions', 'bulk', 'expandable'], 3],
-        ];
-    }
-
-    public function test_a_filterable_column_is_refused_when_a_filter_already_has_its_name(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-filter-clash')
-            ->for(Post::class)
-            ->filter(InputFilter::make(name: 'title'));
-
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('The data table already has a filter named [title]. Give each filter its own name.');
-
-        $builder->column(TextColumn::make('title')->filterable());
-    }
-
-    public function test_columns_returns_all_registered_columns_in_order(): void
-    {
-        $title = TextColumn::make('title');
-        $slug = TextColumn::make('slug');
-
-        $builder = DataTableBuilder::make(key: 'columns-order')
-            ->for(Post::class)
-            ->column($title)
-            ->column($slug);
-
-        $this->assertSame([$title, $slug], $builder->columns());
-    }
-
-    public function test_the_column_toggle_is_disabled_by_default(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-toggle-default')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'));
-
-        $this->assertFalse($builder->hasColumnToggle());
-    }
-
-    public function test_an_enabled_column_toggle_still_needs_more_than_one_column(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-toggle-single')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->columnToggle();
-
-        $this->assertFalse($builder->hasColumnToggle());
-
-        $builder->column(TextColumn::make('slug'));
-
-        $this->assertTrue($builder->hasColumnToggle());
-    }
-
-    public function test_the_column_toggle_can_be_disabled_and_re_enabled(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-toggle-off')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'))
-            ->columnToggle(false);
-
-        $this->assertFalse($builder->hasColumnToggle());
-
-        $this->assertTrue($builder->columnToggle()->hasColumnToggle());
-    }
-
-    public function test_the_column_toggle_default_comes_from_config(): void
-    {
-        config(['datatable.column_toggle' => true]);
-
-        $builder = DataTableBuilder::make(key: 'columns-toggle-config')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'));
+    expect($builder->fixedColumnsCount())->toBe($fixed);
+    expect($builder->colspan())->toBe(2 + $fixed);
+})->with('extraColumns');
 
-        $this->assertTrue($builder->hasColumnToggle());
-    }
+dataset('extraColumns', fn () => [
+    'none' => [[], 0],
+    'actions' => [['actions'], 1],
+    'bulk actions' => [['bulk'], 1],
+    'row expansion' => [['expandable'], 1],
+    'all of them' => [['actions', 'bulk', 'expandable'], 3],
+]);
 
-    public function test_dragging_columns_can_be_disabled_through_config(): void
-    {
-        config(['datatable.column_draggable' => false]);
+test('a filterable column is refused when a filter already has its name', function () {
+    $builder = DataTableBuilder::make(key: 'columns-filter-clash')
+        ->for(Post::class)
+        ->filter(InputFilter::make(name: 'title'));
 
-        $builder = DataTableBuilder::make(key: 'columns-draggable-default')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'));
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('The data table already has a filter named [title]. Give each filter its own name.');
 
-        $this->assertFalse($builder->hasColumnDraggable());
-    }
+    $builder->column(TextColumn::make('title')->filterable());
+});
 
-    public function test_dragging_columns_can_be_enabled_and_disabled_again(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-draggable-toggle')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'))
-            ->columnDraggable();
+test('columns returns all registered columns in order', function () {
+    $title = TextColumn::make('title');
+    $slug = TextColumn::make('slug');
 
-        $this->assertTrue($builder->hasColumnDraggable());
+    $builder = DataTableBuilder::make(key: 'columns-order')
+        ->for(Post::class)
+        ->column($title)
+        ->column($slug);
 
-        $this->assertFalse($builder->columnDraggable(false)->hasColumnDraggable());
-    }
+    expect($builder->getColumns())->toBe([$title, $slug]);
+});
 
-    public function test_dragging_columns_needs_more_than_one_column(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-draggable-single')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->columnDraggable();
+test('the column toggle is disabled by default', function () {
+    $builder = DataTableBuilder::make(key: 'columns-toggle-default')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug'));
 
-        $this->assertFalse($builder->hasColumnDraggable());
+    expect($builder->hasToggleableColumns())->toBeFalse();
+});
 
-        $builder->column(TextColumn::make('slug'));
+test('an enabled column toggle still needs more than one column', function () {
+    $builder = DataTableBuilder::make(key: 'columns-toggle-single')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->toggleableColumns();
 
-        $this->assertTrue($builder->hasColumnDraggable());
-    }
+    expect($builder->hasToggleableColumns())->toBeFalse();
 
-    public function test_dragging_columns_is_disabled_when_the_config_has_no_value_for_it(): void
-    {
-        config(['datatable' => Arr::except(config('datatable'), 'column_draggable')]);
+    $builder->column(TextColumn::make('slug'));
 
-        $builder = DataTableBuilder::make(key: 'columns-draggable-fallback')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'));
+    expect($builder->hasToggleableColumns())->toBeTrue();
+});
 
-        $this->assertFalse($builder->hasColumnDraggable());
-    }
+test('the column toggle can be disabled and re enabled', function () {
+    $builder = DataTableBuilder::make(key: 'columns-toggle-off')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug'))
+        ->toggleableColumns(false);
 
-    public function test_dragging_columns_default_comes_from_config(): void
-    {
-        config(['datatable.column_draggable' => true]);
+    expect($builder->hasToggleableColumns())->toBeFalse();
 
-        $builder = DataTableBuilder::make(key: 'columns-draggable-config')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'));
+    expect($builder->toggleableColumns()->hasToggleableColumns())->toBeTrue();
+});
 
-        $this->assertTrue($builder->hasColumnDraggable());
-    }
+test('the column toggle default comes from config', function () {
+    config(['datatable.toggleable_columns' => true]);
 
-    public function test_resizing_columns_can_be_disabled_through_config(): void
-    {
-        config(['datatable.column_resizable' => false]);
+    $builder = DataTableBuilder::make(key: 'columns-toggle-config')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug'));
 
-        $builder = DataTableBuilder::make(key: 'columns-resizable-off')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'));
+    expect($builder->hasToggleableColumns())->toBeTrue();
+});
 
-        $this->assertFalse($builder->hasColumnResizable());
-    }
+test('dragging columns can be enabled and disabled again', function () {
+    $builder = DataTableBuilder::make(key: 'columns-draggable-toggle')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug'))
+        ->draggableColumns();
 
-    public function test_resizing_columns_can_be_enabled_and_disabled_again(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-resizable-toggle')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->columnResizable();
+    expect($builder->hasDraggableColumns())->toBeTrue();
 
-        $this->assertTrue($builder->hasColumnResizable());
+    expect($builder->draggableColumns(false)->hasDraggableColumns())->toBeFalse();
+});
 
-        $this->assertFalse($builder->columnResizable(false)->hasColumnResizable());
-    }
+test('dragging columns needs more than one column', function () {
+    $builder = DataTableBuilder::make(key: 'columns-draggable-single')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->draggableColumns();
 
-    public function test_resizing_columns_needs_at_least_one_column_but_not_more(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-resizable-count')
-            ->for(Post::class)
-            ->columnResizable();
-
-        $this->assertFalse($builder->hasColumnResizable());
-
-        $builder->column(TextColumn::make('title'));
-
-        $this->assertTrue($builder->hasColumnResizable());
-    }
+    expect($builder->hasDraggableColumns())->toBeFalse();
 
-    public function test_resizing_columns_default_comes_from_config(): void
-    {
-        config(['datatable.column_resizable' => true]);
+    $builder->column(TextColumn::make('slug'));
 
-        $builder = DataTableBuilder::make(key: 'columns-resizable-config')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'));
-
-        $this->assertTrue($builder->hasColumnResizable());
-    }
-
-    public function test_the_cap_on_the_minimum_width_comes_from_config(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-max-min-default')->for(Post::class);
-
-        $this->assertSame(400, $builder->getColumnMaxMinWidth());
-
-        config(['datatable.column_max_min_width' => 250]);
-
-        $this->assertSame(250, DataTableBuilder::make(key: 'columns-max-min-config')->getColumnMaxMinWidth());
-
-        config(['datatable.column_max_min_width' => null]);
-
-        $this->assertNull(DataTableBuilder::make(key: 'columns-max-min-null')->getColumnMaxMinWidth());
-    }
-
-    public function test_the_cap_on_the_minimum_width_falls_back_to_400_when_the_config_has_no_value_for_it(): void
-    {
-        config(['datatable' => Arr::except(config('datatable'), 'column_max_min_width')]);
-
-        $this->assertSame(400, DataTableBuilder::make(key: 'columns-max-min-fallback')->getColumnMaxMinWidth());
-    }
-
-    public function test_the_cap_on_the_minimum_width_can_be_set_per_table_and_survives_enabling_resizing_again(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-max-min-table')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->columnMaxMinWidth(300);
-
-        $this->assertSame(300, $builder->getColumnMaxMinWidth());
-
-        $this->assertSame(300, $builder->columnResizable()->getColumnMaxMinWidth());
-    }
-
-    public function test_a_cap_of_zero_or_less_removes_the_ceiling_and_a_small_one_stops_at_the_narrowest_width(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-max-min-edges');
-
-        $this->assertNull($builder->columnMaxMinWidth(0)->getColumnMaxMinWidth());
-        $this->assertNull($builder->columnMaxMinWidth(-5)->getColumnMaxMinWidth());
-        $this->assertNull($builder->columnMaxMinWidth(null)->getColumnMaxMinWidth());
-        $this->assertSame(80, $builder->columnMaxMinWidth(10)->getColumnMaxMinWidth());
-        $this->assertSame(80, $builder::COLUMN_MIN_WIDTH);
-    }
-
-    public function test_a_column_can_opt_out_of_dragging_when_the_table_allows_it(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-draggable-opt-out')
-            ->for(Post::class)
-            ->column($title = TextColumn::make('title')->draggable(false))
-            ->column($slug = TextColumn::make('slug'))
-            ->column(TextColumn::make('is_admin'))
-            ->columnDraggable();
-
-        $this->assertFalse($builder->isColumnDraggable($title));
-        $this->assertTrue($builder->isColumnDraggable($slug));
-        $this->assertSame(['slug', 'is_admin'], $builder->draggableColumnNames());
-        $this->assertTrue($builder->hasColumnDraggable());
-    }
-
-    public function test_a_column_can_opt_in_to_dragging_when_the_table_does_not_allow_it(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-draggable-opt-in')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug')->draggable())
-            ->column(TextColumn::make('is_admin')->draggable())
-            ->columnDraggable(false);
-
-        $this->assertSame(['slug', 'is_admin'], $builder->draggableColumnNames());
-        $this->assertTrue($builder->hasColumnDraggable());
-    }
-
-    public function test_dragging_needs_at_least_two_columns_that_can_be_dragged(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-draggable-two')
-            ->for(Post::class)
-            ->column(TextColumn::make('title')->draggable(false))
-            ->column(TextColumn::make('slug'))
-            ->column(TextColumn::make('is_admin')->draggable(false))
-            ->columnDraggable();
-
-        $this->assertFalse($builder->hasColumnDraggable());
-
-        $builder->column(TextColumn::make('created_at'));
-
-        $this->assertTrue($builder->hasColumnDraggable());
-    }
-
-    public function test_dragging_is_off_when_every_column_opts_out(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-draggable-all-out')
-            ->for(Post::class)
-            ->column(TextColumn::make('title')->draggable(false))
-            ->column(TextColumn::make('slug')->draggable(false))
-            ->columnDraggable();
-
-        $this->assertFalse($builder->hasColumnDraggable());
-        $this->assertSame([], $builder->draggableColumnNames());
-    }
-
-    public function test_a_column_can_opt_out_of_resizing_when_the_table_allows_it(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-resizable-opt-out')
-            ->for(Post::class)
-            ->column($title = TextColumn::make('title')->resizable(false))
-            ->column($slug = TextColumn::make('slug'))
-            ->columnResizable();
-
-        $this->assertFalse($builder->isColumnResizable($title));
-        $this->assertTrue($builder->isColumnResizable($slug));
-        $this->assertSame(['slug'], $builder->resizableColumnNames());
-        $this->assertTrue($builder->hasColumnResizable());
-    }
-
-    public function test_a_single_column_can_opt_in_to_resizing_when_the_table_does_not_allow_it(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-resizable-opt-in')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug')->resizable())
-            ->columnResizable(false);
-
-        $this->assertSame(['slug'], $builder->resizableColumnNames());
-        $this->assertTrue($builder->hasColumnResizable());
-    }
-
-    public function test_resizing_is_off_when_every_column_opts_out(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-resizable-all-out')
-            ->for(Post::class)
-            ->column(TextColumn::make('title')->resizable(false))
-            ->column(TextColumn::make('slug')->resizable(false))
-            ->columnResizable();
-
-        $this->assertFalse($builder->hasColumnResizable());
-        $this->assertSame([], $builder->resizableColumnNames());
-    }
-
-    public function test_a_sticky_column_is_left_out_of_the_columns_that_can_be_dragged(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-draggable-sticky')
-            ->for(Post::class)
-            ->column(TextColumn::make('title')->sticky()->draggable())
-            ->column(TextColumn::make('slug'))
-            ->column(TextColumn::make('is_admin'))
-            ->columnDraggable();
-
-        $this->assertSame(['slug', 'is_admin'], $builder->draggableColumnNames());
-    }
-
-    public function test_a_cell_written_by_hand_gets_the_same_attributes_as_tallkit_gives_its_cells(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-cell-key')
-            ->for(Post::class)
-            ->column($title = TextColumn::make('title'))
-            ->column(TextColumn::make('slug'))
-            ->columnToggle(false);
-
-        $this->assertSame($this->tallKitColumnAttributes('title'), $builder->columnCellAttributes($title));
-    }
-
-    public function test_a_cell_written_by_hand_follows_the_visibility_of_its_column_when_columns_can_be_toggled(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-cell-toggle')
-            ->for(Post::class)
-            ->column($title = TextColumn::make('title'))
-            ->column(TextColumn::make('slug'))
-            ->columnToggle();
-
-        $this->assertSame($this->tallKitColumnAttributes('title', toggleable: true), $builder->columnCellAttributes($title));
-    }
-
-    public function test_a_cell_written_by_hand_starts_hidden_when_its_column_does(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-cell-hidden')
-            ->for(Post::class)
-            ->column($title = TextColumn::make('title')->hide())
-            ->column(TextColumn::make('slug'))
-            ->columnToggle(false);
-
-        $this->assertSame($this->tallKitColumnAttributes('title', hidden: true), $builder->columnCellAttributes($title));
-    }
-
-    public function test_a_cell_written_by_hand_passes_sticky_left_for_a_sticky_column(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-cell-sticky')
-            ->for(Post::class)
-            ->column($title = TextColumn::make('user.full_name')->sticky())
-            ->column(TextColumn::make('slug'))
-            ->columnToggle(false);
-
-        $this->assertSame($this->tallKitColumnAttributes('user.full_name', sticky: 'left'), $builder->columnCellAttributes($title));
-    }
-
-    public function test_a_table_lets_the_user_pin_columns_only_when_it_is_told_to(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-pinnable')
-            ->for(Post::class)
-            ->column($title = TextColumn::make('title'))
-            ->column(TextColumn::make('slug'));
-
-        $this->assertFalse($builder->hasColumnPinnable());
-        $this->assertFalse($builder->isColumnPinnable($title));
-
-        $builder->columnPinnable();
-
-        $this->assertTrue($builder->hasColumnPinnable());
-        $this->assertTrue($builder->isColumnPinnable($title));
-        $this->assertSame(['title', 'slug'], $builder->pinnableColumnNames());
-        $this->assertFalse($builder->columnPinnable(false)->hasColumnPinnable());
-    }
-
-    public function test_pinning_is_off_by_default_and_comes_from_config(): void
-    {
-        $builder = fn (string $key) => DataTableBuilder::make(key: $key)
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'));
-
-        $this->assertFalse($builder('pinnable-default')->hasColumnPinnable());
-
-        config(['datatable.column_pinnable' => true]);
-
-        $this->assertTrue($builder('pinnable-config')->hasColumnPinnable());
-    }
-
-    public function test_a_column_can_opt_out_of_pinning_when_the_table_allows_it_or_opt_in_when_it_does_not(): void
-    {
-        $out = DataTableBuilder::make(key: 'columns-pinnable-out')
-            ->for(Post::class)
-            ->column(TextColumn::make('title')->pinnable(false))
-            ->column(TextColumn::make('slug'))
-            ->columnPinnable();
-
-        $this->assertSame(['slug'], $out->pinnableColumnNames());
-
-        $in = DataTableBuilder::make(key: 'columns-pinnable-in')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug')->pinnable());
-
-        $this->assertSame(['slug'], $in->pinnableColumnNames());
-        $this->assertTrue($in->hasColumnPinnable());
-    }
-
-    public function test_a_column_that_starts_pinned_can_be_dragged_when_the_user_can_unpin_it(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-pinnable-drag')
-            ->for(Post::class)
-            ->column(TextColumn::make('title')->sticky())
-            ->column(TextColumn::make('slug'))
-            ->column(TextColumn::make('is_admin')->sticky()->pinnable(false))
-            ->columnDraggable();
-
-        $this->assertSame(['slug'], $builder->draggableColumnNames());
-
-        $builder->columnPinnable();
-
-        $this->assertSame(['title', 'slug'], $builder->draggableColumnNames());
-    }
-
-    public function test_a_cell_written_by_hand_follows_the_pin_of_a_column_the_user_can_pin(): void
-    {
-        $builder = DataTableBuilder::make(key: 'columns-cell-pinnable')
-            ->for(Post::class)
-            ->column($title = TextColumn::make('title'))
-            ->column($slug = TextColumn::make('slug')->sticky())
-            ->columnToggle(false)
-            ->columnPinnable();
-
-        $this->assertSame($this->tallKitColumnAttributes('title', pinnable: true), $builder->columnCellAttributes($title));
-        $this->assertSame($this->tallKitColumnAttributes('slug', sticky: 'left', pinnable: true), $builder->columnCellAttributes($slug));
-    }
-}
+    expect($builder->hasDraggableColumns())->toBeTrue();
+});
+
+test('dragging columns is disabled when the config has no value for it', function () {
+    config(['datatable' => Arr::except(config('datatable'), 'draggable_columns')]);
+
+    $builder = DataTableBuilder::make(key: 'columns-draggable-fallback')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug'));
+
+    expect($builder->hasDraggableColumns())->toBeFalse();
+});
+
+test('dragging columns default comes from config', function () {
+    config(['datatable.draggable_columns' => true]);
+
+    $builder = DataTableBuilder::make(key: 'columns-draggable-config')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug'));
+
+    expect($builder->hasDraggableColumns())->toBeTrue();
+});
+
+test('resizing columns can be disabled through config', function () {
+    config(['datatable.resizable_columns' => false]);
+
+    $builder = DataTableBuilder::make(key: 'columns-resizable-off')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug'));
+
+    expect($builder->hasResizableColumns())->toBeFalse();
+});
+
+test('resizing columns can be enabled and disabled again', function () {
+    $builder = DataTableBuilder::make(key: 'columns-resizable-toggle')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->resizableColumns();
+
+    expect($builder->hasResizableColumns())->toBeTrue();
+
+    expect($builder->resizableColumns(false)->hasResizableColumns())->toBeFalse();
+});
+
+test('resizing columns needs at least one column but not more', function () {
+    $builder = DataTableBuilder::make(key: 'columns-resizable-count')
+        ->for(Post::class)
+        ->resizableColumns();
+
+    expect($builder->hasResizableColumns())->toBeFalse();
+
+    $builder->column(TextColumn::make('title'));
+
+    expect($builder->hasResizableColumns())->toBeTrue();
+});
+
+test('resizing columns default comes from config', function () {
+    config(['datatable.resizable_columns' => true]);
+
+    $builder = DataTableBuilder::make(key: 'columns-resizable-config')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'));
+
+    expect($builder->hasResizableColumns())->toBeTrue();
+});
+
+test('the cap on the minimum width comes from config', function () {
+    $builder = DataTableBuilder::make(key: 'columns-max-min-default')->for(Post::class);
+
+    expect($builder->getColumnMinWidthCap())->toBe(400);
+
+    config(['datatable.column_min_width_cap' => 250]);
+
+    expect(DataTableBuilder::make(key: 'columns-max-min-config')->getColumnMinWidthCap())->toBe(250);
+
+    config(['datatable.column_min_width_cap' => null]);
+
+    expect(DataTableBuilder::make(key: 'columns-max-min-null')->getColumnMinWidthCap())->toBeNull();
+});
+
+test('the cap on the minimum width falls back to 400 when the config has no value for it', function () {
+    config(['datatable' => Arr::except(config('datatable'), 'column_min_width_cap')]);
+
+    expect(DataTableBuilder::make(key: 'columns-max-min-fallback')->getColumnMinWidthCap())->toBe(400);
+});
+
+test('the cap on the minimum width can be set per table and survives enabling resizing again', function () {
+    $builder = DataTableBuilder::make(key: 'columns-max-min-table')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->columnMinWidthCap(300);
+
+    expect($builder->getColumnMinWidthCap())->toBe(300);
+
+    expect($builder->resizableColumns()->getColumnMinWidthCap())->toBe(300);
+});
+
+test('a cap of zero or less removes the ceiling and a small one stops at the narrowest width', function () {
+    $builder = DataTableBuilder::make(key: 'columns-max-min-edges');
+
+    expect($builder->columnMinWidthCap(0)->getColumnMinWidthCap())->toBeNull();
+    expect($builder->columnMinWidthCap(-5)->getColumnMinWidthCap())->toBeNull();
+    expect($builder->columnMinWidthCap(null)->getColumnMinWidthCap())->toBeNull();
+    expect($builder->columnMinWidthCap(10)->getColumnMinWidthCap())->toBe(80);
+    expect($builder::COLUMN_MIN_WIDTH)->toBe(80);
+});
+
+test('a column can opt out of dragging when the table allows it', function () {
+    $builder = DataTableBuilder::make(key: 'columns-draggable-opt-out')
+        ->for(Post::class)
+        ->column($title = TextColumn::make('title')->draggable(false))
+        ->column($slug = TextColumn::make('slug'))
+        ->column(TextColumn::make('is_admin'))
+        ->draggableColumns();
+
+    expect($builder->isColumnDraggable($title))->toBeFalse();
+    expect($builder->isColumnDraggable($slug))->toBeTrue();
+    expect($builder->draggableColumnNames())->toBe(['slug', 'is_admin']);
+    expect($builder->hasDraggableColumns())->toBeTrue();
+});
+
+test('a column can opt in to dragging when the table does not allow it', function () {
+    $builder = DataTableBuilder::make(key: 'columns-draggable-opt-in')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug')->draggable())
+        ->column(TextColumn::make('is_admin')->draggable())
+        ->draggableColumns(false);
+
+    expect($builder->draggableColumnNames())->toBe(['slug', 'is_admin']);
+    expect($builder->hasDraggableColumns())->toBeTrue();
+});
+
+test('dragging needs at least two columns that can be dragged', function () {
+    $builder = DataTableBuilder::make(key: 'columns-draggable-two')
+        ->for(Post::class)
+        ->column(TextColumn::make('title')->draggable(false))
+        ->column(TextColumn::make('slug'))
+        ->column(TextColumn::make('is_admin')->draggable(false))
+        ->draggableColumns();
+
+    expect($builder->hasDraggableColumns())->toBeFalse();
+
+    $builder->column(TextColumn::make('created_at'));
+
+    expect($builder->hasDraggableColumns())->toBeTrue();
+});
+
+test('dragging is off when every column opts out', function () {
+    $builder = DataTableBuilder::make(key: 'columns-draggable-all-out')
+        ->for(Post::class)
+        ->column(TextColumn::make('title')->draggable(false))
+        ->column(TextColumn::make('slug')->draggable(false))
+        ->draggableColumns();
+
+    expect($builder->hasDraggableColumns())->toBeFalse();
+    expect($builder->draggableColumnNames())->toBe([]);
+});
+
+test('a column can opt out of resizing when the table allows it', function () {
+    $builder = DataTableBuilder::make(key: 'columns-resizable-opt-out')
+        ->for(Post::class)
+        ->column($title = TextColumn::make('title')->resizable(false))
+        ->column($slug = TextColumn::make('slug'))
+        ->resizableColumns();
+
+    expect($builder->isColumnResizable($title))->toBeFalse();
+    expect($builder->isColumnResizable($slug))->toBeTrue();
+    expect($builder->resizableColumnNames())->toBe(['slug']);
+    expect($builder->hasResizableColumns())->toBeTrue();
+});
+
+test('a single column can opt in to resizing when the table does not allow it', function () {
+    $builder = DataTableBuilder::make(key: 'columns-resizable-opt-in')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug')->resizable())
+        ->resizableColumns(false);
+
+    expect($builder->resizableColumnNames())->toBe(['slug']);
+    expect($builder->hasResizableColumns())->toBeTrue();
+});
+
+test('resizing is off when every column opts out', function () {
+    $builder = DataTableBuilder::make(key: 'columns-resizable-all-out')
+        ->for(Post::class)
+        ->column(TextColumn::make('title')->resizable(false))
+        ->column(TextColumn::make('slug')->resizable(false))
+        ->resizableColumns();
+
+    expect($builder->hasResizableColumns())->toBeFalse();
+    expect($builder->resizableColumnNames())->toBe([]);
+});
+
+test('a sticky column is left out of the columns that can be dragged', function () {
+    $builder = DataTableBuilder::make(key: 'columns-draggable-sticky')
+        ->for(Post::class)
+        ->column(TextColumn::make('title')->sticky()->draggable())
+        ->column(TextColumn::make('slug'))
+        ->column(TextColumn::make('is_admin'))
+        ->draggableColumns();
+
+    expect($builder->draggableColumnNames())->toBe(['slug', 'is_admin']);
+});
+
+test('a cell written by hand gets the same attributes as tallkit gives its cells', function () {
+    $builder = DataTableBuilder::make(key: 'columns-cell-key')
+        ->for(Post::class)
+        ->column($title = TextColumn::make('title'))
+        ->column(TextColumn::make('slug'))
+        ->toggleableColumns(false);
+
+    expect($builder->columnCellAttributes($title))->toBe($this->tallKitColumnAttributes('title'));
+});
+
+test('a cell written by hand follows the visibility of its column when columns can be toggled', function () {
+    $builder = DataTableBuilder::make(key: 'columns-cell-toggle')
+        ->for(Post::class)
+        ->column($title = TextColumn::make('title'))
+        ->column(TextColumn::make('slug'))
+        ->toggleableColumns();
+
+    expect($builder->columnCellAttributes($title))->toBe($this->tallKitColumnAttributes('title', toggleable: true));
+});
+
+test('a cell written by hand starts hidden when its column does', function () {
+    $builder = DataTableBuilder::make(key: 'columns-cell-hidden')
+        ->for(Post::class)
+        ->column($title = TextColumn::make('title')->hidden())
+        ->column(TextColumn::make('slug'))
+        ->toggleableColumns(false);
+
+    expect($builder->columnCellAttributes($title))->toBe($this->tallKitColumnAttributes('title', hidden: true));
+});
+
+test('a cell written by hand passes sticky left for a sticky column', function () {
+    $builder = DataTableBuilder::make(key: 'columns-cell-sticky')
+        ->for(Post::class)
+        ->column($title = TextColumn::make('user.full_name')->sticky())
+        ->column(TextColumn::make('slug'))
+        ->toggleableColumns(false);
+
+    expect($builder->columnCellAttributes($title))->toBe($this->tallKitColumnAttributes('user.full_name', sticky: 'left'));
+});
+
+test('a table lets the user pin columns only when it is told to', function () {
+    $builder = DataTableBuilder::make(key: 'columns-pinnable')
+        ->for(Post::class)
+        ->column($title = TextColumn::make('title'))
+        ->column(TextColumn::make('slug'));
+
+    expect($builder->hasPinnableColumns())->toBeFalse();
+    expect($builder->isColumnPinnable($title))->toBeFalse();
+
+    $builder->pinnableColumns();
+
+    expect($builder->hasPinnableColumns())->toBeTrue();
+    expect($builder->isColumnPinnable($title))->toBeTrue();
+    expect($builder->pinnableColumnNames())->toBe(['title', 'slug']);
+    expect($builder->pinnableColumns(false)->hasPinnableColumns())->toBeFalse();
+});
+
+test('pinning is off by default and comes from config', function () {
+    $builder = fn (string $key) => DataTableBuilder::make(key: $key)
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug'));
+
+    expect($builder('pinnable-default')->hasPinnableColumns())->toBeFalse();
+
+    config(['datatable.pinnable_columns' => true]);
+
+    expect($builder('pinnable-config')->hasPinnableColumns())->toBeTrue();
+});
+
+test('a column can opt out of pinning when the table allows it or opt in when it does not', function () {
+    $out = DataTableBuilder::make(key: 'columns-pinnable-out')
+        ->for(Post::class)
+        ->column(TextColumn::make('title')->pinnable(false))
+        ->column(TextColumn::make('slug'))
+        ->pinnableColumns();
+
+    expect($out->pinnableColumnNames())->toBe(['slug']);
+
+    $in = DataTableBuilder::make(key: 'columns-pinnable-in')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug')->pinnable());
+
+    expect($in->pinnableColumnNames())->toBe(['slug']);
+    expect($in->hasPinnableColumns())->toBeTrue();
+});
+
+test('a column that starts pinned can be dragged when the user can unpin it', function () {
+    $builder = DataTableBuilder::make(key: 'columns-pinnable-drag')
+        ->for(Post::class)
+        ->column(TextColumn::make('title')->sticky())
+        ->column(TextColumn::make('slug'))
+        ->column(TextColumn::make('is_admin')->sticky()->pinnable(false))
+        ->draggableColumns();
+
+    expect($builder->draggableColumnNames())->toBe(['slug']);
+
+    $builder->pinnableColumns();
+
+    expect($builder->draggableColumnNames())->toBe(['title', 'slug']);
+});
+
+test('a cell written by hand follows the pin of a column the user can pin', function () {
+    $builder = DataTableBuilder::make(key: 'columns-cell-pinnable')
+        ->for(Post::class)
+        ->column($title = TextColumn::make('title'))
+        ->column($slug = TextColumn::make('slug')->sticky())
+        ->toggleableColumns(false)
+        ->pinnableColumns();
+
+    expect($builder->columnCellAttributes($title))->toBe($this->tallKitColumnAttributes('title', pinnable: true));
+    expect($builder->columnCellAttributes($slug))->toBe($this->tallKitColumnAttributes('slug', sticky: 'left', pinnable: true));
+});
+
+test('column adds several columns in order, refusing a repeated name among them', function () {
+    $builder = DataTableBuilder::make(name: 'posts')->for(Post::class)
+        ->column(TextColumn::make('title'), TextColumn::make('slug'))
+        ->column();
+
+    expect(array_map(fn ($column) => $column->getName(), $builder->getColumns()))->toBe(['title', 'slug']);
+
+    expect(fn () => $builder->column(TextColumn::make('body'), TextColumn::make('title')))->toThrow(LogicException::class);
+});

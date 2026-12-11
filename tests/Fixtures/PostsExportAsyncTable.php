@@ -7,6 +7,9 @@ use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Livewire\Component;
 
+/**
+ * A posts table whose every full export goes to the queue (async(1)).
+ */
 class PostsExportAsyncTable extends Component
 {
     use InteractsWithDataTable;

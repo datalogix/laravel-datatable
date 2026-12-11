@@ -1,6 +1,6 @@
 @php
-    $hasColumnsToggle = $builder->hasColumnToggle();
-    $hasColumnLayout = $builder->hasColumnDraggable() || $builder->hasColumnResizable() || $builder->hasColumnPinnable();
+    $hasColumnsToggle = $builder->hasToggleableColumns();
+    $hasColumnLayout = $builder->hasDraggableColumns() || $builder->hasResizableColumns() || $builder->hasPinnableColumns();
     $hasImport = $builder->canImport();
     $hasExport = $builder->canExport();
 @endphp
@@ -12,19 +12,11 @@
         wire:target="openDataTableExport({{ Js::from($builder->key) }}),openDataTableImport({{ Js::from($builder->key) }})"
     >
         @if ($hasImport)
-            <tk:menu.item
-                icon="upload"
-                label="Import"
-                x-on:click="$wire.openDataTableImport({{ Js::from($builder->key) }}).then(() => $dispatch('tallkit:modal-show', { name: {{ Js::from($livewire->dataTableModalName('import', $builder)) }} }))"
-            />
+            <tk:menu.item icon="upload" label="Import" x-on:click="openImport()" />
         @endif
 
         @if ($hasExport)
-            <tk:menu.item
-                icon="download"
-                label="Export"
-                x-on:click="$wire.$set('dataTableExportRecordKeys', null, false); $wire.$set('dataTableExportColumnOrder', exportLayout ?? [], false); $wire.openDataTableExport({{ Js::from($builder->key) }}).then(() => $dispatch('tallkit:modal-show', { name: {{ Js::from($livewire->dataTableModalName('export', $builder)) }} }))"
-            />
+            <tk:menu.item icon="download" label="Export" x-on:click="openExport()" />
         @endif
 
         @if (($hasColumnsToggle || $hasColumnLayout) && ($hasImport || $hasExport))
@@ -33,11 +25,11 @@
 
         @if ($hasColumnsToggle)
             <tk:menu.submenu icon="view-column" label="Columns">
-                @foreach ($builder->columns() as $column)
+                @foreach ($builder->getColumns() as $column)
                     <tk:menu.checkbox
                         keepOpen
                         :label="$column->getLabel()"
-                        x-model="visibleColumns[{{ Js::from($column->name()) }}]"
+                        x-model="visibleColumns[{{ Js::from($column->getName()) }}]"
                     />
                 @endforeach
             </tk:menu.submenu>

@@ -2,109 +2,77 @@
 
 namespace Datalogix\DataTable\Tests\Unit;
 
+use Closure;
 use Datalogix\DataTable\Import\ImportField;
-use PHPUnit\Framework\TestCase;
 
-class ImportFieldTest extends TestCase
-{
-    public function test_label_defaults_to_a_headline_version_of_the_field_name(): void
-    {
-        $field = ImportField::make('is_admin');
+test('label defaults to a headline version of the field name', function () {
+    $field = ImportField::make('is_admin');
 
-        $this->assertSame('Is Admin', $field->getLabel());
-    }
+    expect($field->getLabel())->toBe('Is Admin');
+});
 
-    public function test_label_defaults_to_a_headline_version_when_the_name_contains_dots(): void
-    {
-        $field = ImportField::make('user.full_name');
+test('label defaults to a headline version when the name contains dots', function () {
+    $field = ImportField::make('user.full_name');
 
-        $this->assertSame('User Full Name', $field->getLabel());
-    }
+    expect($field->getLabel())->toBe('User Full Name');
+});
 
-    public function test_an_explicit_label_overrides_the_default(): void
-    {
-        $field = ImportField::make('title')->label('Post Title');
+test('an explicit label overrides the default', function () {
+    $field = ImportField::make('title')->label('Post Title');
 
-        $this->assertSame('Post Title', $field->getLabel());
-    }
+    expect($field->getLabel())->toBe('Post Title');
+});
 
-    public function test_required_toggles_the_first_validation_rule(): void
-    {
-        $field = ImportField::make('title')->required();
+dataset('validationRulesProvider', fn () => [
+    'required toggles the first validation rule' => [fn (ImportField $field) => $field->required(), true, ['required']],
+    'required can be toggled off explicitly' => [fn (ImportField $field) => $field->required()->required(false), false, ['nullable']],
+    'it defaults to not required' => [fn (ImportField $field) => $field, false, ['nullable']],
+    'custom rules are appended after the synthesized required rule' => [fn (ImportField $field) => $field->required()->rules(['max:10', 'string']), true, ['required', 'max:10', 'string']],
+    'custom rules are appended when not required too' => [fn (ImportField $field) => $field->rules(['max:10']), false, ['nullable', 'max:10']],
+]);
 
-        $this->assertTrue($field->isRequired());
-        $this->assertSame(['required'], $field->validationRules());
-    }
+test('validation rules start with required or nullable then the custom ones', function (Closure $configure, bool $required, array $rules) {
+    $field = $configure(ImportField::make('title'));
 
-    public function test_required_can_be_toggled_off_explicitly(): void
-    {
-        $field = ImportField::make('title')->required()->required(false);
+    expect($field->isRequired())->toBe($required);
+    expect($field->getValidationRules())->toBe($rules);
+})->with('validationRulesProvider');
 
-        $this->assertFalse($field->isRequired());
-        $this->assertSame(['nullable'], $field->validationRules());
-    }
+test('a custom caster replaces the default casting logic', function () {
+    $field = ImportField::make('title')->castUsing(fn ($value) => strtoupper((string) $value));
 
-    public function test_it_defaults_to_not_required(): void
-    {
-        $field = ImportField::make('title');
+    expect($field->cast('hello'))->toBe('HELLO');
+    expect($field->cast(''))->toBe('');
+});
 
-        $this->assertFalse($field->isRequired());
-        $this->assertSame(['nullable'], $field->validationRules());
-    }
+test('default casting turns empty string into null', function () {
+    $field = ImportField::make('title');
 
-    public function test_custom_rules_are_appended_after_the_synthesized_required_or_nullable_rule(): void
-    {
-        $field = ImportField::make('title')->required()->rules(['max:10', 'string']);
+    expect($field->cast(''))->toBeNull();
+});
 
-        $this->assertSame(['required', 'max:10', 'string'], $field->validationRules());
-    }
+dataset('passedThroughValuesProvider', fn () => [
+    'string zero' => ['0'],
+    'integer zero' => [0],
+    'false' => [false],
+    'plain string' => ['hello'],
+    'null' => [null],
+]);
 
-    public function test_custom_rules_are_appended_when_not_required_too(): void
-    {
-        $field = ImportField::make('title')->rules(['max:10']);
+test('default casting passes other values through unchanged', function (mixed $value) {
+    expect(ImportField::make('title')->cast($value))->toBe($value);
+})->with('passedThroughValuesProvider');
 
-        $this->assertSame(['nullable', 'max:10'], $field->validationRules());
-    }
+test('name returns the original field name', function () {
+    $field = ImportField::make('title');
 
-    public function test_a_custom_caster_replaces_the_default_casting_logic(): void
-    {
-        $field = ImportField::make('title')->castUsing(fn ($value) => strtoupper((string) $value));
+    expect($field->getName())->toBe('title');
+});
 
-        $this->assertSame('HELLO', $field->cast('hello'));
-        $this->assertSame('', $field->cast(''));
-    }
+test('the column caster reads a value back unless cast using replaces it', function () {
+    $field = ImportField::make('price')->castFromColumn(fn ($value) => "read {$value}");
 
-    public function test_default_casting_turns_empty_string_into_null(): void
-    {
-        $field = ImportField::make('title');
-
-        $this->assertNull($field->cast(''));
-    }
-
-    public function test_default_casting_passes_other_values_through_unchanged(): void
-    {
-        $field = ImportField::make('title');
-
-        $this->assertSame('0', $field->cast('0'));
-        $this->assertSame(0, $field->cast(0));
-        $this->assertFalse($field->cast(false));
-        $this->assertSame('hello', $field->cast('hello'));
-        $this->assertNull($field->cast(null));
-    }
-
-    public function test_name_returns_the_original_field_name(): void
-    {
-        $field = ImportField::make('title');
-
-        $this->assertSame('title', $field->name());
-    }
-
-    public function test_the_column_caster_reads_a_value_back_unless_cast_using_replaces_it(): void
-    {
-        $field = ImportField::make('price')->castFromColumn(fn ($value) => "read {$value}");
-
-        $this->assertSame('read 1', $field->cast('1'));
-        $this->assertNull($field->cast(''));
-        $this->assertSame('own 1', $field->castUsing(fn ($value) => "own {$value}")->cast('1'));
-    }
-}
+    expect($field->cast('1'))->toBe('read 1');
+    expect($field->cast(''))->toBeNull();
+    expect($field->castUsing(fn ($value) => "own {$value}")->cast('1'))->toBe('own 1');
+});

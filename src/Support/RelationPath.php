@@ -105,7 +105,7 @@ final class RelationPath
         $segments = array_values(array_filter(explode('.', $path), static fn (string $segment): bool => $segment !== '*'));
         $names = [];
 
-        while ($segments !== [] && ($relation = self::relation($model, $segments[0])) !== null) {
+        while ($segments !== [] && ($relation = self::relation($model, $segments[0])) instanceof Relation) {
             $names[] = array_shift($segments);
             $model = $relation->getRelated();
         }
@@ -138,12 +138,12 @@ final class RelationPath
             // a publish()...) is never called: it may query or change data. One with no return type still is.
             if ($method->getNumberOfRequiredParameters() > 0
                 || ($type instanceof ReflectionNamedType && ($type->isBuiltin() || ! is_a($type->getName(), Relation::class, true)))
-                || ($type !== null && ! $type instanceof ReflectionNamedType)) {
+                || ($type instanceof \ReflectionType && ! $type instanceof ReflectionNamedType)) {
                 return null;
             }
 
             // Nor SoftDeletes' restore() or forceDelete(), which have no return type and write.
-            if ($type === null && method_exists(SoftDeletes::class, $name)) {
+            if (! $type instanceof ReflectionNamedType && method_exists(SoftDeletes::class, $name)) {
                 return null;
             }
         }

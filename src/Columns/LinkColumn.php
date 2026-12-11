@@ -3,13 +3,13 @@
 namespace Datalogix\DataTable\Columns;
 
 use Closure;
-use Datalogix\DataTable\Support\SafeUrl;
+use TALLKit\TALLKit;
 
 class LinkColumn extends Column
 {
     protected null|string|Closure $url = null;
 
-    protected ?string $target = null;
+    protected bool $external = false;
 
     protected function defaultView(): ?string
     {
@@ -23,27 +23,32 @@ class LinkColumn extends Column
         return $this;
     }
 
-    public function target(?string $target = '_blank'): static
+    /**
+     * Opens the link in a new tab, as tallkit's external links do (with rel="noopener noreferrer").
+     */
+    public function external(bool $external = true): static
     {
-        $this->target = $target;
+        $this->external = $external;
 
         return $this;
     }
 
-    public function getTarget(): ?string
+    public function isExternal(): bool
     {
-        return $this->target;
+        return $this->external;
     }
 
     /**
      * $value is the row's own, not what formatUsing() made of it to show: formatting the text never moves the link.
      */
-    public function resolveUrl(mixed $value, mixed $row): ?string
+    public function getUrl(mixed $value, mixed $row): ?string
     {
-        return SafeUrl::sanitize(match (true) {
+        $url = match (true) {
             $this->url instanceof Closure => ($this->url)($value, $row),
             is_string($this->url) => $this->url,
             default => $value,
-        });
+        };
+
+        return app(TALLKit::class)->safeHref($url);
     }
 }

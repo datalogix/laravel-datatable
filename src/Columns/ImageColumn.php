@@ -8,23 +8,26 @@ class ImageColumn extends Column
 {
     use InteractsWithDisk;
 
-    protected string $size = 'h-16 w-16';
+    protected string $classes = 'h-16 w-16';
 
     protected function defaultView(): ?string
     {
         return $this->resolveView();
     }
 
-    public function size(string $size): static
+    /**
+     * The image's CSS classes, its size above all ('h-10 w-10'): literal Tailwind classes, for the build to find.
+     */
+    public function classes(string $classes): static
     {
-        $this->size = $size;
+        $this->classes = $classes;
 
         return $this;
     }
 
-    public function getSize(): string
+    public function getClasses(): string
     {
-        return $this->size;
+        return $this->classes;
     }
 
     /**
@@ -32,7 +35,7 @@ class ImageColumn extends Column
      *
      * @return array<int, string>
      */
-    public function images(mixed $value): array
+    public function getImages(mixed $value): array
     {
         return $this->paths($value);
     }
@@ -40,7 +43,7 @@ class ImageColumn extends Column
     /**
      * The URL of one image. $row is the row it is on, for a subclass whose URL depends on it.
      */
-    public function resolveUrl(mixed $value, mixed $row = null): ?string
+    public function getUrl(mixed $value, mixed $row = null): ?string
     {
         return $this->diskUrl($value, ['http://', 'https://', '//', 'data:image/']);
     }

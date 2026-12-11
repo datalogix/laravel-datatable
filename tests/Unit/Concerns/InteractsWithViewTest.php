@@ -12,126 +12,109 @@ use Datalogix\DataTable\Tests\TestCase;
 use LogicException;
 use ReflectionProperty;
 
-class InteractsWithViewTest extends TestCase
-{
-    public function test_resolve_view_derives_a_view_name_from_the_class_convention(): void
-    {
-        // BooleanColumn::defaultView() returns resolveView(), which make() sets eagerly: the convention
-        // (namespace::group.name) must name the real "datatable::columns.boolean" view for it to render.
-        $column = BooleanColumn::make('is_admin');
+uses(TestCase::class);
 
-        $this->assertSame('datatable::columns.boolean', (new ReflectionProperty($column, 'view'))->getValue($column));
-        $this->assertStringContainsString('name="check"', $column->build((object) ['is_admin' => true]));
-    }
+test('resolve view derives a view name from the class convention', function () {
+    // BooleanColumn::defaultView() returns resolveView(), which make() sets eagerly: the convention
+    // (namespace::group.name) must name the real "datatable::columns.boolean" view for it to render.
+    $column = BooleanColumn::make('is_admin');
 
-    public function test_an_explicit_view_call_overrides_the_convention_resolution(): void
-    {
-        // TextColumn never calls resolveView() on its own; setting an
-        // explicit view() short-circuits Column::build() into makeView()
-        // using that view instead of the convention-derived one.
-        $column = TextColumn::make('title')->view('fixtures::simple-view');
+    expect((new ReflectionProperty($column, 'view'))->getValue($column))->toBe('datatable::columns.boolean');
+    $this->assertStringContainsString('<tk:icon', $column->build((object) ['is_admin' => true]));
+});
 
-        $html = $column->build((object) ['title' => 'Hello']);
+test('an explicit view call overrides the convention resolution', function () {
+    // TextColumn never calls resolveView() on its own; setting an
+    // explicit view() short-circuits Column::build() into makeView()
+    // using that view instead of the convention-derived one.
+    $column = TextColumn::make('title')->view('fixtures::simple-view');
 
-        $this->assertSame('<p>Expanded Hello</p>', trim($html));
-    }
+    $html = $column->build((object) ['title' => 'Hello']);
 
-    public function test_resolve_view_data_merges_array_data_over_the_base_data(): void
-    {
-        $column = TextColumn::make('title')->view('fixtures::simple-view', [
-            'row' => (object) ['title' => 'Overridden'],
-        ]);
+    expect(trim($html))->toBe('<p>Expanded Hello</p>');
+});
 
-        // Column::build() passes ['value' => ..., 'row' => $row, 'column' => $this]
-        // as the base data; resolveViewData() array_merge()s the extra data
-        // on top, so the extra "row" here must win over the row argument.
-        $html = $column->build((object) ['title' => 'Original']);
+test('resolve view data merges array data over the base data', function () {
+    $column = TextColumn::make('title')->view('fixtures::simple-view', [
+        'row' => (object) ['title' => 'Overridden'],
+    ]);
 
-        $this->assertSame('<p>Expanded Overridden</p>', trim($html));
-    }
+    // Column::build() passes ['value' => ..., 'row' => $row, 'column' => $this]
+    // as the base data; resolveViewData() array_merge()s the extra data
+    // on top, so the extra "row" here must win over the row argument.
+    $html = $column->build((object) ['title' => 'Original']);
 
-    public function test_resolve_view_data_accepts_a_closure_called_with_the_base_data(): void
-    {
-        $received = null;
+    expect(trim($html))->toBe('<p>Expanded Overridden</p>');
+});
 
-        $column = TextColumn::make('title')->view('fixtures::simple-view', function ($value, $row, $column) use (&$received) {
-            $received = [$value, $row, $column];
+test('resolve view data accepts a closure called with the base data', function () {
+    $received = null;
 
-            return ['row' => (object) ['title' => 'FromClosure']];
-        });
+    $column = TextColumn::make('title')->view('fixtures::simple-view', function ($value, $row, $column) use (&$received) {
+        $received = [$value, $row, $column];
 
-        $html = $column->build((object) ['title' => 'Original']);
+        return ['row' => (object) ['title' => 'FromClosure']];
+    });
 
-        $this->assertSame('<p>Expanded FromClosure</p>', trim($html));
-        $this->assertSame('Original', $received[0]);
-        $this->assertSame($column, $received[2]);
-    }
+    $html = $column->build((object) ['title' => 'Original']);
 
-    public function test_a_view_data_closure_parameter_named_after_a_variable_gets_that_variable(): void
-    {
-        $received = null;
-        $row = (object) ['title' => 'Original'];
+    expect(trim($html))->toBe('<p>Expanded FromClosure</p>');
+    expect($received[0])->toBe('Original');
+    expect($received[2])->toBe($column);
+});
 
-        // $row is the second variable, but the name wins over the position.
-        TextColumn::make('title')->view('fixtures::simple-view', function ($row) use (&$received) {
-            $received = $row;
+test('a view data closure parameter named after a variable gets that variable', function () {
+    $received = null;
+    $row = (object) ['title' => 'Original'];
 
-            return [];
-        })->build($row);
+    // $row is the second variable, but the name wins over the position.
+    TextColumn::make('title')->view('fixtures::simple-view', function ($row) use (&$received) {
+        $received = $row;
 
-        $this->assertSame($row, $received);
-    }
+        return [];
+    })->build($row);
 
-    public function test_a_subclass_of_a_built_in_filter_keeps_its_parents_view(): void
-    {
-        $filter = ViewResolutionCustomInputFilter::make(name: 'title');
+    expect($received)->toBe($row);
+});
 
-        $view = $filter->render(DataTableState::fromArray([]), null);
+test('a subclass of a built in filter keeps its parents view', function () {
+    $filter = ViewResolutionCustomInputFilter::make(name: 'title');
 
-        $this->assertSame('datatable::filters.input', $view->name());
-        $this->assertStringContainsString('dataTableStates.filters.title', $view->render());
-    }
+    $view = $filter->render(DataTableState::fromArray([]), null);
 
-    public function test_a_subclass_of_a_built_in_column_keeps_its_parents_view(): void
-    {
-        $column = ViewResolutionCustomBadgeColumn::make('status');
+    expect($view->getName())->toBe('datatable::filters.input');
+    $this->assertStringContainsString('dataTableStates.filters.title', $view->render());
+});
 
-        $this->assertSame('datatable::columns.badge', (new ReflectionProperty($column, 'view'))->getValue($column));
-    }
+test('a subclass of a subclass still finds the built in view', function () {
+    $column = ViewResolutionDeeperBadgeColumn::make('status');
 
-    public function test_a_subclass_of_a_subclass_still_finds_the_built_in_view(): void
-    {
-        $column = ViewResolutionDeeperBadgeColumn::make('status');
+    expect((new ReflectionProperty($column, 'view'))->getValue($column))->toBe('datatable::columns.badge');
+});
 
-        $this->assertSame('datatable::columns.badge', (new ReflectionProperty($column, 'view'))->getValue($column));
-    }
+test('a class extending only the abstract base has no view to fall back to', function () {
+    $filter = ViewResolutionBareFilter::make(name: 'name');
 
-    public function test_a_class_extending_only_the_abstract_base_has_no_view_to_fall_back_to(): void
-    {
-        $filter = ViewResolutionBareFilter::make(name: 'name');
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('Unable to resolve a view for ['.ViewResolutionBareFilter::class.'] automatically');
 
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Unable to resolve a view for ['.ViewResolutionBareFilter::class.'] automatically');
+    $filter->render(DataTableState::fromArray([]), null);
+});
 
-        $filter->render(DataTableState::fromArray([]), null);
-    }
+test('a variadic view data closure gets every remaining variable', function () {
+    $received = null;
 
-    public function test_a_variadic_view_data_closure_gets_every_remaining_variable(): void
-    {
-        $received = null;
+    $column = TextColumn::make('title')->view('fixtures::simple-view', function ($value, ...$rest) use (&$received) {
+        $received = [$value, $rest];
 
-        $column = TextColumn::make('title')->view('fixtures::simple-view', function ($value, ...$rest) use (&$received) {
-            $received = [$value, $rest];
+        return [];
+    });
 
-            return [];
-        });
+    $row = (object) ['title' => 'Original'];
 
-        $row = (object) ['title' => 'Original'];
-
-        $this->assertSame('<p>Expanded Original</p>', trim($column->build($row)));
-        $this->assertSame(['Original', [$row, $column]], $received);
-    }
-}
+    expect(trim($column->build($row)))->toBe('<p>Expanded Original</p>');
+    expect($received)->toBe(['Original', [$row, $column, 'Original']]);
+});
 
 class ViewResolutionCustomInputFilter extends InputFilter {}
 

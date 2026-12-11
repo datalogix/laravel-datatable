@@ -2,11 +2,16 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
+use Datalogix\DataTable\Columns\TextColumn;
+use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Events\DataTableExportFinished;
 use Datalogix\DataTable\Exceptions\DataTableJobException;
+use Datalogix\DataTable\Export\DataTableExporter;
 use Datalogix\DataTable\Jobs\ExportDataTableJob;
+use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Datalogix\DataTable\Support\DataTableStatusStore;
-use Datalogix\DataTable\Tests\Fixtures\FlatNameExportablePostsTable;
+use Datalogix\DataTable\Support\LocalPath;
+use Datalogix\DataTable\Tests\Fixtures\FlatNamePostsTable;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsExportAsyncTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
@@ -20,322 +25,373 @@ use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Lang;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Livewire\Component;
 use Livewire\Livewire;
 use LogicException;
+use ReflectionProperty;
 
-class ExportDataTableJobTest extends TestCase
+uses(TestCase::class);
+
+test('a table with an empty name gets a file named after its key', function () {
+    Storage::fake('local');
+    Carbon::setTestNow(Carbon::create(2026, 9, 23, 10, 30, 0));
+
+    try {
+        $exportId = (string) Str::uuid();
+
+        exportDataTableJobExportJob(FlatNamePostsTable::class, $exportId, dataTableKey: 'flatTable')->handle();
+
+        expect(DataTableStatusStore::get('export', $exportId)['filename'])->toBe('flattable-2026-09-23-103000.csv');
+    } finally {
+        Carbon::setTestNow();
+    }
+});
+
+test('handling the job writes the file to the local disk and marks the status finished', function () {
+    Storage::fake('local');
+    Event::fake();
+
+    Post::create(['title' => 'First post', 'slug' => 'first-post']);
+
+    $exportId = (string) Str::uuid();
+
+    DataTableStatusStore::start('export', $exportId);
+
+    exportDataTableJobExportJob(PostsExportAsyncTable::class, $exportId, columns: ['title'])->handle();
+
+    $path = "datatable-exports/{$exportId}.csv";
+
+    Storage::disk('local')->assertExists($path);
+
+    $status = DataTableStatusStore::get('export', $exportId);
+
+    expect($status['status'])->toBe('finished');
+    expect($status['disk'])->toBe('local');
+    expect($status['path'])->toBe($path);
+    expect($status['filename'])->not->toBeEmpty();
+    expect($status['filename'])->toEndWith('.csv');
+
+    $content = Storage::disk('local')->get($path);
+    $this->assertStringContainsString('Title', $content);
+    $this->assertStringContainsString('First post', $content);
+
+    Event::assertDispatched(DataTableExportFinished::class, fn (DataTableExportFinished $event) => $event->exportId === $exportId
+        && $event->dataTableKey === 'posts'
+        && $event->disk === 'local'
+        && $event->path === $path);
+});
+
+test('handling the job throws a logic exception instead of fataling when the data table is not exportable', function () {
+    $job = exportDataTableJobExportJob(PostsTableWithoutExport::class, (string) Str::uuid());
+
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('Data table [posts] is not exportable.');
+
+    $job->handle();
+});
+
+test('handling the job throws a job exception with a user message when the export is no longer authorized', function () {
+    $job = exportDataTableJobExportJob(PostsTableExportUnauthorized::class, (string) Str::uuid());
+
+    try {
+        $job->handle();
+        $this->fail('Expected a DataTableJobException.');
+    } catch (DataTableJobException $exception) {
+        expect($exception->getMessage())->toBe('Data table [posts] export is no longer authorized.');
+        expect($exception->userMessage())->toBe(['You are no longer allowed to export this table.', []]);
+    }
+});
+
+test('failed deletes the partial file and marks the status failed', function () {
+    Storage::fake('local');
+
+    $exportId = (string) Str::uuid();
+    $path = "datatable-exports/{$exportId}.csv";
+
+    Storage::disk('local')->put($path, 'partial,content');
+    DataTableStatusStore::start('export', $exportId);
+
+    $job = exportDataTableJobExportJob('irrelevant', $exportId);
+
+    $job->failed(new \Exception('boom'));
+
+    Storage::disk('local')->assertMissing($path);
+    expect(DataTableStatusStore::get('export', $exportId))->toBe(['status' => 'failed']);
+});
+
+test('a timeout after the export finished leaves it finished', function () {
+    Storage::fake('local');
+    Post::create(['title' => 'First post']);
+
+    $exportId = (string) Str::uuid();
+    DataTableStatusStore::start('export', $exportId);
+
+    $job = exportDataTableJobExportJob(PostsExportAsyncTable::class, $exportId);
+
+    $job->handle();
+
+    // The worker's timeout goes off while a slow listener of the finished event still runs.
+    $job->failed(new TimeoutExceededException('Timed out.'));
+
+    expect(DataTableStatusStore::get('export', $exportId)['status'])->toBe('finished');
+    Storage::disk('local')->assertExists("datatable-exports/{$exportId}.csv");
+});
+
+test('an export no longer authorized tells the user why it failed', function () {
+    $exportId = (string) Str::uuid();
+
+    $job = exportDataTableJobExportJob('irrelevant', $exportId);
+
+    $job->failed(new DataTableJobException('log text', 'You are no longer allowed to export this table.'));
+
+    expect(DataTableStatusStore::failureMessage(DataTableStatusStore::get('export', $exportId), 'The export failed.'))->toBe('You are no longer allowed to export this table.');
+});
+
+test('handling the job persists the export onto a remote disk and cleans up the local temp file', function () {
+    Storage::fake('remote');
+    config(['filesystems.disks.remote.driver' => 's3']);
+    config(['datatable.export.disk' => 'remote']);
+
+    Post::create(['title' => 'Remote post', 'slug' => 'remote-post']);
+
+    $exportId = (string) Str::uuid();
+
+    DataTableStatusStore::start('export', $exportId);
+
+    // Only the working copy this export made, as it stands while the rows are written: the temporary directory
+    // is shared, other processes come and go in it.
+    $temporaryFiles = new ReflectionProperty(LocalPath::class, 'temporaryFiles');
+    $before = array_keys($temporaryFiles->getValue());
+    $copies = [];
+
+    $this->app->resolving(DataTableExporter::class, function () use ($temporaryFiles, $before, &$copies) {
+        $copies = array_values(array_filter(array_diff(array_keys($temporaryFiles->getValue()), $before), file_exists(...)));
+    });
+
+    exportDataTableJobExportJob(PostsExportAsyncTable::class, $exportId)->handle();
+
+    $path = "datatable-exports/{$exportId}.csv";
+
+    Storage::disk('remote')->assertExists($path);
+    $this->assertStringContainsString('Remote post', Storage::disk('remote')->get($path));
+
+    expect($copies)->toHaveCount(1);
+    expect(basename($copies[0]))->toStartWith('datatable-');
+    expect(array_filter($copies, file_exists(...)))->toBe([]);
+
+    expect(DataTableStatusStore::get('export', $exportId)['status'])->toBe('finished');
+});
+
+test('the queue connection name and timeout come from the config', function () {
+    config(['datatable.export.queue' => ['connection' => 'redis', 'name' => 'exports', 'timeout' => 120]]);
+
+    $job = new ExportDataTableJob('component', 'posts', [], 'csv', null, null, 'id');
+
+    expect($job->connection)->toBe('redis');
+    expect($job->queue)->toBe('exports');
+    expect($job->timeout)->toBe(120);
+});
+
+test('the job uses the default queue when nothing is configured', function () {
+    $job = new ExportDataTableJob('component', 'posts', [], 'csv', null, null, 'id');
+
+    expect($job->connection)->toBeNull();
+    expect($job->queue)->toBeNull();
+    expect($job->timeout)->toBe(600);
+});
+
+test('a background export keeps the separator the user picked', function () {
+    Storage::fake('local');
+    Post::create(['title' => 'Hello', 'slug' => 'hello']);
+
+    $exportId = (string) Str::uuid();
+
+    exportDataTableJobExportJob(PostsTable::class, $exportId, delimiter: ';')->handle();
+
+    $content = Storage::disk('local')->get("datatable-exports/{$exportId}.csv");
+
+    $this->assertStringContainsString('Title;Slug', $content);
+    $this->assertStringContainsString('Hello;hello', $content);
+});
+
+test('the export job writes the file in the locale it was started in', function () {
+    Storage::fake('local');
+    Lang::addLines(['*.Title' => 'Título'], 'pt_BR');
+    app()->setLocale('en');
+    Post::create(['title' => 'Hello']);
+
+    $exportId = (string) Str::uuid();
+
+    exportDataTableJobExportJob(PostsTable::class, $exportId, columns: ['title'], locale: 'pt_BR')->handle();
+
+    $this->assertStringContainsString('Título', Storage::disk('local')->get("datatable-exports/{$exportId}.csv"));
+    expect(app()->getLocale())->toBe('en');
+});
+
+test('starting a background export passes the locale to the job', function () {
+    Bus::fake();
+    Post::create(['title' => 'Hello']);
+    app()->setLocale('pt_BR');
+
+    Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'posts', 'csv');
+
+    Bus::assertDispatched(ExportDataTableJob::class, fn (ExportDataTableJob $job) => $job->locale === 'pt_BR');
+});
+
+test('starting a background export passes the separator to the job', function () {
+    Bus::fake();
+    Post::create(['title' => 'Hello']);
+
+    Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'posts', 'csv', null, null, ';');
+
+    Bus::assertDispatched(ExportDataTableJob::class, fn (ExportDataTableJob $job) => $job->delimiter === ';');
+});
+
+test('a background export is queued with the format and columns picked', function () {
+    Bus::fake();
+    Post::create(['title' => 'First post']);
+
+    Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'posts', 'xlsx', null, ['title']);
+
+    Bus::assertDispatched(ExportDataTableJob::class, fn (ExportDataTableJob $job) => $job->format === 'xlsx' && $job->columns === ['title']);
+});
+
+test('a background export writes the columns and rows the user saw', function () {
+    Bus::fake();
+    Storage::fake('local');
+
+    foreach (['Banana', 'Apple', 'Cherry', 'Date'] as $title) {
+        Post::create(['title' => $title, 'slug' => strtolower($title)]);
+    }
+
+    $test = Livewire::test(SearchableBackgroundExportPostsTable::class)
+        ->set('dataTableStates.posts.search', 'a')
+        ->call('sortDataTableBy', 'posts', 'title')
+        ->call('exportDataTable', 'posts', 'csv', null, ['title'], ',');
+
+    Bus::dispatched(ExportDataTableJob::class)->first()->handle();
+
+    $content = Storage::disk('local')->get('datatable-exports/'.$test->get('dataTableExportJobs.posts.id').'.csv');
+
+    expect(preg_split('/\R/', trim(ltrim($content, "\u{FEFF}"))))->toBe(['Title', 'Apple', 'Banana', 'Date']);
+});
+
+test('a background export rebuilds the table with the mount state it was started with', function () {
+    Bus::fake();
+    Storage::fake('local');
+    Post::create(['title' => 'Mine']);
+    Post::create(['title' => 'Theirs']);
+
+    $test = Livewire::test(MountStateExportPostsTable::class, ['only' => 'Mine'])
+        ->call('exportDataTable', 'posts', 'csv', null, ['title']);
+
+    Bus::dispatched(ExportDataTableJob::class)->first()->handle();
+
+    $content = Storage::disk('local')->get('datatable-exports/'.$test->get('dataTableExportJobs.posts.id').'.csv');
+
+    $this->assertStringContainsString('Mine', $content);
+    $this->assertStringNotContainsString('Theirs', $content);
+});
+
+test('a background export cancelled while queued writes nothing', function () {
+    Storage::fake('local');
+    Post::create(['title' => 'First post']);
+
+    $exportId = (string) Str::uuid();
+    DataTableStatusStore::start('export', $exportId);
+    DataTableStatusStore::cancel('export', $exportId);
+    CountingExportPostsTable::$rowsRead = 0;
+
+    try {
+        exportDataTableJobExportJob(CountingExportPostsTable::class, $exportId)->handle();
+
+        expect(CountingExportPostsTable::$rowsRead)->toBe(0);
+    } finally {
+        CountingExportPostsTable::$rowsRead = 0;
+    }
+
+    Storage::disk('local')->assertMissing("datatable-exports/{$exportId}.csv");
+    expect(DataTableStatusStore::get('export', $exportId)['status'])->toBe('cancelled');
+});
+
+/**
+ * The job of $component's table, as the queue would run it: $component is a component class, or any name
+ * when the job is never handled.
+ */
+function exportDataTableJobExportJob(string $component, string $exportId, ?array $columns = null, ?string $delimiter = null, ?string $locale = null, string $dataTableKey = 'posts'): ExportDataTableJob
 {
-    public function test_a_table_with_an_empty_name_gets_a_file_named_after_its_key(): void
+    return new ExportDataTableJob(
+        componentName: is_subclass_of($component, Component::class) ? Livewire::test($component)->instance()->getName() : $component,
+        dataTableKey: $dataTableKey,
+        mountState: [],
+        format: 'csv',
+        state: null,
+        columns: $columns,
+        exportId: $exportId,
+        delimiter: $delimiter,
+        locale: $locale,
+    );
+}
+
+class SearchableBackgroundExportPostsTable extends Component
+{
+    use InteractsWithDataTable;
+
+    public function posts(): DataTableBuilder
     {
-        Storage::fake('local');
-        Carbon::setTestNow(Carbon::create(2026, 9, 23, 10, 30, 0));
-
-        try {
-            $exportId = (string) Str::uuid();
-
-            (new ExportDataTableJob(
-                componentName: Livewire::test(FlatNameExportablePostsTable::class)->instance()->getName(),
-                dataTableKey: 'flatTable',
-                mountState: [],
-                format: 'csv',
-                state: null,
-                columns: null,
-                exportId: $exportId,
-            ))->handle();
-
-            $this->assertSame('flattable-2026-09-23-103000.csv', DataTableStatusStore::get('export', $exportId)['filename']);
-        } finally {
-            Carbon::setTestNow();
-        }
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->searchable()->sortable())
+            ->column(TextColumn::make('slug'))
+            ->exportable(fn ($config) => $config->async(3));
     }
 
-    public function test_handling_the_job_writes_the_file_to_the_local_disk_and_marks_the_status_finished(): void
+    public function render()
     {
-        Storage::fake('local');
-        Event::fake();
+        return view('fixtures::posts-table');
+    }
+}
 
-        Post::create(['title' => 'First post', 'slug' => 'first-post']);
+class MountStateExportPostsTable extends Component
+{
+    use InteractsWithDataTable;
 
-        $componentName = Livewire::test(PostsExportAsyncTable::class)->instance()->getName();
-        $exportId = (string) Str::uuid();
+    public string $only = '';
 
-        DataTableStatusStore::start('export', $exportId);
-
-        $job = new ExportDataTableJob(
-            componentName: $componentName,
-            dataTableKey: 'posts',
-            mountState: [],
-            format: 'csv',
-            state: null,
-            columns: ['title'],
-            exportId: $exportId,
-        );
-
-        $job->handle();
-
-        $path = "datatable-exports/{$exportId}.csv";
-
-        Storage::disk('local')->assertExists($path);
-
-        $status = DataTableStatusStore::get('export', $exportId);
-
-        $this->assertSame('finished', $status['status']);
-        $this->assertSame('local', $status['disk']);
-        $this->assertSame($path, $status['path']);
-        $this->assertNotEmpty($status['filename']);
-        $this->assertStringEndsWith('.csv', $status['filename']);
-
-        $content = Storage::disk('local')->get($path);
-        $this->assertStringContainsString('Title', $content);
-        $this->assertStringContainsString('First post', $content);
-
-        Event::assertDispatched(DataTableExportFinished::class, function (DataTableExportFinished $event) use ($exportId, $path) {
-            return $event->exportId === $exportId
-                && $event->dataTableKey === 'posts'
-                && $event->disk === 'local'
-                && $event->path === $path;
-        });
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::query()->when($this->only !== '', fn ($query) => $query->where('title', $this->only)))
+            ->column(TextColumn::make('title'))
+            ->exportable(fn ($config) => $config->async(1)->withMountState(['only']));
     }
 
-    public function test_handling_the_job_throws_a_logic_exception_instead_of_fataling_when_the_data_table_is_not_exportable(): void
+    public function render()
     {
-        $componentName = Livewire::test(PostsTableWithoutExport::class)->instance()->getName();
+        return view('fixtures::posts-table');
+    }
+}
 
-        $job = new ExportDataTableJob(
-            componentName: $componentName,
-            dataTableKey: 'posts',
-            mountState: [],
-            format: 'csv',
-            state: null,
-            columns: null,
-            exportId: (string) Str::uuid(),
-        );
+class CountingExportPostsTable extends Component
+{
+    use InteractsWithDataTable;
 
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Data table [posts] is not exportable.');
+    public static int $rowsRead = 0;
 
-        $job->handle();
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->exportUsing(function (mixed $value): mixed {
+                static::$rowsRead++;
+
+                return $value;
+            }))
+            ->exportable();
     }
 
-    public function test_handling_the_job_throws_a_job_exception_with_a_user_message_when_the_export_is_no_longer_authorized(): void
+    public function render()
     {
-        $componentName = Livewire::test(PostsTableExportUnauthorized::class)->instance()->getName();
-
-        $job = new ExportDataTableJob(
-            componentName: $componentName,
-            dataTableKey: 'posts',
-            mountState: [],
-            format: 'csv',
-            state: null,
-            columns: null,
-            exportId: (string) Str::uuid(),
-        );
-
-        try {
-            $job->handle();
-            $this->fail('Expected a DataTableJobException.');
-        } catch (DataTableJobException $exception) {
-            $this->assertSame('Data table [posts] export is no longer authorized.', $exception->getMessage());
-            $this->assertSame(['You are no longer allowed to export this table.', []], $exception->userMessage());
-        }
-    }
-
-    public function test_failed_deletes_the_partial_file_and_marks_the_status_failed(): void
-    {
-        Storage::fake('local');
-
-        $exportId = (string) Str::uuid();
-        $path = "datatable-exports/{$exportId}.csv";
-
-        Storage::disk('local')->put($path, 'partial,content');
-        DataTableStatusStore::start('export', $exportId);
-
-        $job = new ExportDataTableJob(
-            componentName: 'irrelevant',
-            dataTableKey: 'posts',
-            mountState: [],
-            format: 'csv',
-            state: null,
-            columns: null,
-            exportId: $exportId,
-        );
-
-        $job->failed(new \Exception('boom'));
-
-        Storage::disk('local')->assertMissing($path);
-        $this->assertSame(['status' => 'failed'], DataTableStatusStore::get('export', $exportId));
-    }
-
-    public function test_a_timeout_after_the_export_finished_leaves_it_finished(): void
-    {
-        Storage::fake('local');
-        Post::create(['title' => 'First post']);
-
-        $exportId = (string) Str::uuid();
-        DataTableStatusStore::start('export', $exportId);
-
-        $job = new ExportDataTableJob(
-            componentName: Livewire::test(PostsExportAsyncTable::class)->instance()->getName(),
-            dataTableKey: 'posts',
-            mountState: [],
-            format: 'csv',
-            state: null,
-            columns: null,
-            exportId: $exportId,
-        );
-
-        $job->handle();
-
-        // The worker's timeout goes off while a slow listener of the finished event still runs.
-        $job->failed(new TimeoutExceededException('Timed out.'));
-
-        $this->assertSame('finished', DataTableStatusStore::get('export', $exportId)['status']);
-        Storage::disk('local')->assertExists("datatable-exports/{$exportId}.csv");
-    }
-
-    public function test_an_export_no_longer_authorized_tells_the_user_why_it_failed(): void
-    {
-        $exportId = (string) Str::uuid();
-
-        $job = new ExportDataTableJob(
-            componentName: 'irrelevant',
-            dataTableKey: 'posts',
-            mountState: [],
-            format: 'csv',
-            state: null,
-            columns: null,
-            exportId: $exportId,
-        );
-
-        $job->failed(new DataTableJobException('log text', 'You are no longer allowed to export this table.'));
-
-        $this->assertSame('You are no longer allowed to export this table.', DataTableStatusStore::failureMessage(DataTableStatusStore::get('export', $exportId), 'The export failed.'));
-    }
-
-    public function test_handling_the_job_persists_the_export_onto_a_remote_disk_and_cleans_up_the_local_temp_file(): void
-    {
-        Storage::fake('remote');
-        config(['filesystems.disks.remote.driver' => 's3']);
-        config(['datatable.export.disk' => 'remote']);
-
-        Post::create(['title' => 'Remote post', 'slug' => 'remote-post']);
-
-        $componentName = Livewire::test(PostsExportAsyncTable::class)->instance()->getName();
-        $exportId = (string) Str::uuid();
-
-        DataTableStatusStore::start('export', $exportId);
-
-        $tempFilesBefore = glob(sys_get_temp_dir().'/datatable-export-*') ?: [];
-
-        $job = new ExportDataTableJob(
-            componentName: $componentName,
-            dataTableKey: 'posts',
-            mountState: [],
-            format: 'csv',
-            state: null,
-            columns: null,
-            exportId: $exportId,
-        );
-
-        $job->handle();
-
-        $path = "datatable-exports/{$exportId}.csv";
-
-        Storage::disk('remote')->assertExists($path);
-        $this->assertStringContainsString('Remote post', Storage::disk('remote')->get($path));
-
-        $tempFilesAfter = glob(sys_get_temp_dir().'/datatable-export-*') ?: [];
-        $this->assertSame($tempFilesBefore, $tempFilesAfter);
-
-        $this->assertSame('finished', DataTableStatusStore::get('export', $exportId)['status']);
-    }
-
-    public function test_the_queue_connection_name_and_timeout_come_from_the_config(): void
-    {
-        config(['datatable.export.queue' => ['connection' => 'redis', 'name' => 'exports', 'timeout' => 120]]);
-
-        $job = new ExportDataTableJob('component', 'posts', [], 'csv', null, null, 'id');
-
-        $this->assertSame('redis', $job->connection);
-        $this->assertSame('exports', $job->queue);
-        $this->assertSame(120, $job->timeout);
-    }
-
-    public function test_the_job_uses_the_default_queue_when_nothing_is_configured(): void
-    {
-        $job = new ExportDataTableJob('component', 'posts', [], 'csv', null, null, 'id');
-
-        $this->assertNull($job->connection);
-        $this->assertNull($job->queue);
-        $this->assertSame(600, $job->timeout);
-    }
-
-    public function test_a_background_export_keeps_the_separator_the_user_picked(): void
-    {
-        Storage::fake('local');
-        Post::create(['title' => 'Hello', 'slug' => 'hello']);
-
-        $exportId = (string) Str::uuid();
-
-        (new ExportDataTableJob(
-            componentName: Livewire::test(PostsTable::class)->instance()->getName(),
-            dataTableKey: 'posts',
-            mountState: [],
-            format: 'csv',
-            state: null,
-            columns: null,
-            exportId: $exportId,
-            delimiter: ';',
-        ))->handle();
-
-        $content = Storage::disk('local')->get("datatable-exports/{$exportId}.csv");
-
-        $this->assertStringContainsString('Title;Slug', $content);
-        $this->assertStringContainsString('Hello;hello', $content);
-    }
-
-    public function test_the_export_job_writes_the_file_in_the_locale_it_was_started_in(): void
-    {
-        Storage::fake('local');
-        Lang::addLines(['*.Title' => 'Título'], 'pt_BR');
-        app()->setLocale('en');
-        Post::create(['title' => 'Hello']);
-
-        $exportId = (string) Str::uuid();
-
-        (new ExportDataTableJob(
-            componentName: Livewire::test(PostsTable::class)->instance()->getName(),
-            dataTableKey: 'posts',
-            mountState: [],
-            format: 'csv',
-            state: null,
-            columns: ['title'],
-            exportId: $exportId,
-            locale: 'pt_BR',
-        ))->handle();
-
-        $this->assertStringContainsString('Título', Storage::disk('local')->get("datatable-exports/{$exportId}.csv"));
-        $this->assertSame('en', app()->getLocale());
-    }
-
-    public function test_starting_a_background_export_passes_the_locale_to_the_job(): void
-    {
-        Bus::fake();
-        Post::create(['title' => 'Hello']);
-        app()->setLocale('pt_BR');
-
-        Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'posts', 'csv');
-
-        Bus::assertDispatched(ExportDataTableJob::class, fn (ExportDataTableJob $job) => $job->locale === 'pt_BR');
-    }
-
-    public function test_starting_a_background_export_passes_the_separator_to_the_job(): void
-    {
-        Bus::fake();
-        Post::create(['title' => 'Hello']);
-
-        Livewire::test(PostsExportAsyncTable::class)->call('exportDataTable', 'posts', 'csv', null, null, ';');
-
-        Bus::assertDispatched(ExportDataTableJob::class, fn (ExportDataTableJob $job) => $job->delimiter === ';');
+        return view('fixtures::posts-table');
     }
 }

@@ -1,4 +1,4 @@
-@if ($builder->hasColumnResizable())
+@if ($builder->hasResizableColumns())
     {{-- One col per grid column, so widths hold no matter which row comes first in the table (the bulk actions bar and the filter row sit above the header). --}}
     <tk:table.colgroup>
         @if ($builder->isExpandable())
@@ -9,8 +9,8 @@
             <tk:table.col fixed="select" />
         @endif
 
-        @foreach ($builder->columns() as $column)
-            <tk:table.col :name="$column->name()" :hidden="$column->isHidden()" />
+        @foreach ($builder->getColumns() as $column)
+            <tk:table.col :name="$column->getName()" :hidden="$column->isHidden()" />
         @endforeach
 
         @if ($builder->hasActions())

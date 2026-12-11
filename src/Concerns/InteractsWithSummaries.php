@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Concerns;
 
+use Datalogix\DataTable\Columns\Column;
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Support\RelationPath;
 use Illuminate\Database\Eloquent\Builder;
@@ -9,9 +10,16 @@ use LogicException;
 
 trait InteractsWithSummaries
 {
+    /**
+     * The last summary query's row, and the state it was for: the page's count and the summaries read it alike.
+     *
+     * @var array{state: DataTableState, row: array<string, mixed>}|null
+     */
+    protected ?array $summaryRow = null;
+
     public function hasSummaries(): bool
     {
-        foreach ($this->columns() as $column) {
+        foreach ($this->getColumns() as $column) {
             if ($column->getSummaries() !== []) {
                 return true;
             }
@@ -26,42 +34,82 @@ trait InteractsWithSummaries
      * have a value in the column.
      *
      * @return array<string, array<string, mixed>>
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
-    public function summaries(DataTableState $state): array
+    public function getSummaryValues(DataTableState $state): array
     {
-        $query = $this->apply($state);
-        $model = $query->getModel();
-        // Over the table's own query as a subquery: its select, grouping or withCount() stay its own business.
-        $base = $query->toBase()->reorder();
-        $grammar = $base->getGrammar();
-        $selects = [];
-        $aliases = [];
-
-        foreach ($this->columns() as $column) {
-            if ($column->getSummaries() !== [] && RelationPath::relationPrefix($model, $column->name()) !== null) {
-                throw new LogicException("The data table can't summarize [{$column->name()}]: it is read through a relation, not a column of the table's own.");
-            }
-
-            foreach ($column->getSummaries() as $function) {
-                $alias = 'datatable_summary_'.count($aliases);
-                $aliases[$alias] = [$column->name(), $function];
-                $summarized = $grammar->wrap('datatable_summarized.'.$this->summarizedColumn($query, $column->name()));
-                $selects[] = "{$function}(".$column->summaryExpression($summarized, $grammar).') as '.$grammar->wrap($alias);
-            }
-        }
-
-        if ($selects === []) {
-            return [];
-        }
-
-        $row = (array) ($base->newQuery()->fromSub($base, 'datatable_summarized')->selectRaw(implode(', ', $selects))->first() ?? []);
+        $row = $this->summaryRow($state);
         $summaries = [];
 
-        foreach ($aliases as $alias => [$name, $function]) {
-            $summaries[$name][$function] = $row[$alias] ?? null;
+        foreach ($this->summaryAliases() as $alias => [$column, $function]) {
+            $summaries[$column->getName()][$function] = $row[$alias] ?? null;
         }
 
         return $summaries;
+    }
+
+    /**
+     * How many rows the table lists in $state, counted by the summaries' own query.
+     */
+    protected function summaryTotal(DataTableState $state): int
+    {
+        return (int) ($this->summaryRow($state)['datatable_summary_total'] ?? 0);
+    }
+
+    /**
+     * @return array<string, array{0: Column, 1: string}> Each aggregate's alias => its column and function.
+     */
+    protected function summaryAliases(): array
+    {
+        $aliases = [];
+
+        foreach ($this->getColumns() as $column) {
+            foreach ($column->getSummaries() as $function) {
+                $aliases['datatable_summary_'.count($aliases)] = [$column, $function];
+            }
+        }
+
+        return $aliases;
+    }
+
+    /**
+     * Every aggregate, and the count of rows, in one query over the table's query as a subquery: its select,
+     * grouping or withCount() stay its own business. Read once per state.
+     *
+     * @return array<string, mixed>
+     */
+    protected function summaryRow(DataTableState $state): array
+    {
+        if ($this->summaryRow !== null && $this->summaryRow['state'] == $state) {
+            return $this->summaryRow['row'];
+        }
+
+        $aliases = $this->summaryAliases();
+
+        if ($aliases === []) {
+            return [];
+        }
+
+        $query = $this->apply($state);
+        $model = $query->getModel();
+        $base = $query->toBase()->reorder();
+        $grammar = $base->getGrammar();
+        $selects = ['count(*) as '.$grammar->wrap('datatable_summary_total')];
+
+        foreach ($aliases as $alias => [$column, $function]) {
+            if (RelationPath::relationPrefix($model, $column->getName()) !== null) {
+                throw new LogicException("The data table can't summarize [{$column->getName()}]: it is read through a relation, not a column of the table's own.");
+            }
+
+            $summarized = $grammar->wrap('datatable_summarized.'.$this->summarizedColumn($query, $column->getName()));
+            $selects[] = "{$function}(".$column->summaryExpression($summarized, $grammar).') as '.$grammar->wrap($alias);
+        }
+
+        $row = (array) ($base->newQuery()->fromSub($base, 'datatable_summarized')->selectRaw(implode(', ', $selects))->first() ?? []);
+        $this->summaryRow = ['state' => $state, 'row' => $row];
+
+        return $row;
     }
 
     /**
@@ -86,7 +134,7 @@ trait InteractsWithSummaries
             return $column;
         }
 
-        $selects = array_filter($query->getQuery()->columns ?? [], 'is_string');
+        $selects = array_filter($query->getQuery()->columns ?? [], is_string(...));
         $wildcard = $selects === [] || array_filter($selects, fn (string $select): bool => $select === '*' || str_ends_with($select, '.*')) !== [];
 
         foreach ($selects as $select) {

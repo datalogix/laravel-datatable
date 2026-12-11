@@ -54,10 +54,12 @@ trait InteractsWithRecords
     /**
      * The record a row action runs on, with the relations the columns read: a visible() or authorize() closure
      * that reads one on render works the same here, even with Model::preventLazyLoading().
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
     public function resolveRecord(mixed $recordKey): mixed
     {
-        $query = $this->withColumnRelations($this->query());
+        $query = $this->withColumnRelations($this->getQuery());
 
         if ($this->recordKeyName !== null) {
             return $query->where($this->recordKeyColumn($query), $recordKey)->first();
@@ -66,6 +68,9 @@ trait InteractsWithRecords
         return $query->whereKey($recordKey)->first();
     }
 
+    /**
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
+     */
     public function resolveSelectedRecords(array $recordKeys): Collection
     {
         $recordKeys = $this->normalizeRecordKeys($recordKeys);
@@ -74,7 +79,7 @@ trait InteractsWithRecords
             return collect();
         }
 
-        $query = $this->withColumnRelations($this->query());
+        $query = $this->withColumnRelations($this->getQuery());
 
         return $query->whereIn($this->recordKeyColumn($query), $recordKeys)->get();
     }
@@ -84,6 +89,8 @@ trait InteractsWithRecords
      * past maxSelection() like a selection of keys is, rather than acting on part of them. Without a limit
      * they may be any number: a LazyCollection then reads them a chunk at a time, by key rather than in
      * the table's order, each time it is gone through.
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
     public function matchingRecords(DataTableState $state): Collection|LazyCollection
     {
@@ -113,7 +120,7 @@ trait InteractsWithRecords
             return false;
         }
 
-        $query = $this->query();
+        $query = $this->getQuery();
 
         return $query->whereIn($this->recordKeyColumn($query), $recordKeys)->exists();
     }
@@ -121,10 +128,12 @@ trait InteractsWithRecords
     /**
      * The selected records, with the relations the columns read and in the order the table sorts them
      * by in $state: an export of the selection comes out the way it is seen on screen.
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
     public function selectedRecordsQuery(array $recordKeys, DataTableState $state): Builder
     {
-        $query = $this->withColumnRelations($this->query());
+        $query = $this->withColumnRelations($this->getQuery());
 
         $query->whereIn($this->recordKeyColumn($query), $this->normalizeRecordKeys($recordKeys));
 
@@ -136,6 +145,8 @@ trait InteractsWithRecords
     /**
      * The record key with its table ("posts.id"): a table built on a join has an "id" in more than one table.
      * A key name that already has a table is kept as it is.
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
     public function recordKeyColumn(Builder $query): string
     {
@@ -145,6 +156,8 @@ trait InteractsWithRecords
     /**
      * The keys come straight from the client: anything that isn't a plain key is dropped, and more than
      * maxSelection() of them is refused rather than trimmed, so an action never runs on a partial selection.
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
     public function normalizeRecordKeys(array $recordKeys): array
     {

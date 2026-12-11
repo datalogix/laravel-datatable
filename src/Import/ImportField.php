@@ -67,7 +67,7 @@ class ImportField
         return $this;
     }
 
-    public function name(): string
+    public function getName(): string
     {
         return $this->name;
     }
@@ -87,7 +87,7 @@ class ImportField
         return $this->required;
     }
 
-    public function validationRules(): array
+    public function getValidationRules(): array
     {
         return [
             $this->required ? 'required' : 'nullable',
@@ -97,12 +97,12 @@ class ImportField
 
     public function cast(mixed $rawValue): mixed
     {
-        if ($this->caster) {
+        if ($this->caster instanceof Closure) {
             return ($this->caster)($rawValue);
         }
 
         $value = $rawValue === '' ? null : $rawValue;
 
-        return $value !== null && $this->columnCaster ? ($this->columnCaster)($value) : $value;
+        return $value !== null && $this->columnCaster instanceof Closure ? ($this->columnCaster)($value) : $value;
     }
 }

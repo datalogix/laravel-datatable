@@ -30,14 +30,14 @@ trait InteractsWithExport
         return $this;
     }
 
-    public function exportConfiguration(): ?ExportConfiguration
+    public function getExportConfiguration(): ?ExportConfiguration
     {
         return $this->exportConfiguration;
     }
 
     public function isExportable(): bool
     {
-        return $this->exportConfiguration() !== null;
+        return $this->getExportConfiguration() !== null;
     }
 
     /**
@@ -46,6 +46,6 @@ trait InteractsWithExport
      */
     public function canExport(): bool
     {
-        return $this->isExportable() && $this->exportConfiguration()->authorized($this);
+        return $this->isExportable() && $this->getExportConfiguration()->isAuthorized($this);
     }
 }

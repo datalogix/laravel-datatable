@@ -8,8 +8,8 @@ use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Livewire\Component;
 
 /**
- * A data table that lets the user reorder its columns by dragging their handles,
- * used to prove the x-sort wiring and the client-side order state are rendered.
+ * A data table whose columns can be dragged (slug starts hidden), used to prove
+ * the table and its header cells are told so and the settings menu offers a reset.
  */
 class PostsTableWithDraggableColumns extends Component
 {
@@ -20,8 +20,8 @@ class PostsTableWithDraggableColumns extends Component
         return DataTableBuilder::make()
             ->for(Post::class)
             ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug')->hide())
-            ->columnDraggable();
+            ->column(TextColumn::make('slug')->hidden())
+            ->draggableColumns();
     }
 
     public function render()

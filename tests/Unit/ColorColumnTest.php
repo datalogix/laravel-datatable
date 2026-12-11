@@ -4,148 +4,143 @@ namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Columns\ColorColumn;
 use Datalogix\DataTable\Tests\TestCase;
-use ReflectionProperty;
 
 enum ColorName: string
 {
     case Red = 'red';
 }
 
-class ColorColumnTest extends TestCase
-{
-    public function test_configure_sets_the_color_view(): void
-    {
-        $column = ColorColumn::make('color');
+uses(TestCase::class);
 
-        $property = new ReflectionProperty($column, 'view');
+test('with text defaults to false', function () {
+    $column = ColorColumn::make('color');
 
-        $this->assertSame('datatable::columns.color', $property->getValue($column));
-    }
+    expect($column->hasText())->toBeFalse();
+});
 
-    public function test_with_text_defaults_to_false(): void
-    {
-        $column = ColorColumn::make('color');
+test('with text toggles on and off', function () {
+    $column = ColorColumn::make('color')->withText();
 
-        $this->assertFalse($column->hasText());
-    }
+    expect($column->hasText())->toBeTrue();
 
-    public function test_with_text_toggles_on_and_off(): void
-    {
-        $column = ColorColumn::make('color')->withText();
+    $column->withText(false);
 
-        $this->assertTrue($column->hasText());
+    expect($column->hasText())->toBeFalse();
+});
 
-        $column->withText(false);
+test('build renders a swatch for the value', function () {
+    $column = ColorColumn::make('color');
 
-        $this->assertFalse($column->hasText());
-    }
+    $html = $column->build(['color' => '#ff0000']);
 
-    public function test_build_renders_a_swatch_for_the_value(): void
-    {
-        $column = ColorColumn::make('color');
+    $this->assertStringContainsString('background-color: #ff0000', $html);
+    $this->assertStringNotContainsString('#ff0000<', $html);
+});
 
-        $html = $column->build(['color' => '#ff0000']);
+test('build also shows the raw value when with text is enabled', function () {
+    $column = ColorColumn::make('color')->withText();
 
-        $this->assertStringContainsString('background-color: #ff0000', $html);
-        $this->assertStringNotContainsString('#ff0000<', $html);
-    }
+    $html = $column->build(['color' => '#ff0000']);
 
-    public function test_build_also_shows_the_raw_value_when_with_text_is_enabled(): void
-    {
-        $column = ColorColumn::make('color')->withText();
+    $this->assertStringContainsString('background-color: #ff0000', $html);
+    $this->assertStringContainsString('>#ff0000<', $html);
+});
 
-        $html = $column->build(['color' => '#ff0000']);
+test('build renders nothing for a blank value', function () {
+    $column = ColorColumn::make('color');
 
-        $this->assertStringContainsString('background-color: #ff0000', $html);
-        $this->assertStringContainsString('>#ff0000<', $html);
-    }
+    expect(trim($column->build(['color' => null])))->toBe('');
+    expect(trim($column->build(['color' => ''])))->toBe('');
+});
 
-    public function test_build_renders_nothing_for_a_blank_value(): void
-    {
-        $column = ColorColumn::make('color');
+dataset('plainColors', fn () => [
+    'short hex' => ['#fff'],
+    'upper case hex' => ['#FFAA00'],
+    'hex with alpha' => ['#ffaa0080'],
+    'named' => ['red'],
+    'long name' => ['rebeccapurple'],
+    'rgb' => ['rgb(255, 0, 0)'],
+    'rgba' => ['rgba(255 0 0 / 50%)'],
+    'rgb with signs and an exponent' => ['rgb(1e2 +5 0)'],
+    'hsl' => ['hsl(120deg 50% 50%)'],
+    'hsla' => ['hsla(1,2%,3%,0.5)'],
+    'hwb' => ['hwb(1 2% 3%)'],
+    'lab' => ['lab(50% 40 59.5)'],
+    'lch' => ['lch(52% 40 30)'],
+    'oklab' => ['oklab(0.4 0.1 -0.1)'],
+    'oklch' => ['oklch(0.7 0.1 200)'],
+    'color' => ['color(display-p3 1 0 0)'],
+]);
 
-        $this->assertSame('', trim($column->build(['color' => null])));
-        $this->assertSame('', trim($column->build(['color' => ''])));
-    }
+test('css color accepts plain colors', function (string $color) {
+    expect(ColorColumn::make('color')->getCssColor($color))->toBe($color);
+})->with('plainColors');
 
-    public function test_css_color_accepts_plain_colors(): void
-    {
-        $column = ColorColumn::make('color');
+test('css color trims the value', function () {
+    expect(ColorColumn::make('color')->getCssColor('  #fff  '))->toBe('#fff');
+});
 
-        foreach (['#fff', '#FFAA00', '#ffaa0080', 'red', 'rebeccapurple', 'rgb(255, 0, 0)', 'rgba(255 0 0 / 50%)', 'hsl(120deg 50% 50%)', 'oklch(0.7 0.1 200)'] as $color) {
-            $this->assertSame($color, $column->cssColor($color), $color);
-        }
+dataset('unsafeColors', fn () => [
+    'extra declaration' => ['red; background-image: url(https://example.com/track)'],
+    'url' => ['url(https://example.com/x.png)'],
+    'declaration after a function' => ['rgb(0,0,0); position: fixed'],
+    'expression' => ['expression(alert(1))'],
+    'important' => ['red!important'],
+    'invalid hex' => ['#ggg'],
+    'hex too short' => ['#ff'],
+    'hex of one digit' => ['#f'],
+    'hex too long' => ['#fffffffff'],
+    'empty string' => [''],
+    'null' => [null],
+    'integer' => [42],
+    'array' => [['red']],
+]);
 
-        $this->assertSame('#fff', $column->cssColor('  #fff  '));
-    }
+test('css color rejects anything that could add a declaration', function (mixed $value) {
+    expect(ColorColumn::make('color')->getCssColor($value))->toBeNull();
+})->with('unsafeColors');
 
-    public function test_css_color_rejects_anything_that_could_add_a_declaration(): void
-    {
-        $column = ColorColumn::make('color');
+test('build shows no swatch for an unsafe value but still its text', function () {
+    $column = ColorColumn::make('color')->withText();
 
-        foreach ([
-            'red; background-image: url(https://example.com/track)',
-            'url(https://example.com/x.png)',
-            'rgb(0,0,0); position: fixed',
-            'expression(alert(1))',
-            'red!important',
-            '#ggg',
-            '',
-            null,
-            42,
-        ] as $value) {
-            $this->assertNull($column->cssColor($value), var_export($value, true));
-        }
-    }
+    $html = $column->build(['color' => 'red; background-image: url(https://example.com/track)']);
 
-    public function test_build_shows_no_swatch_for_an_unsafe_value_but_still_its_text(): void
-    {
-        $column = ColorColumn::make('color')->withText();
+    $this->assertStringNotContainsString('style=', $html);
+    $this->assertStringContainsString('background-image: url(https://example.com/track)', $html);
+});
 
-        $html = $column->build(['color' => 'red; background-image: url(https://example.com/track)']);
+test('the text of an enum or a list is the text it exports', function () {
+    $column = ColorColumn::make('color')->withText();
 
-        $this->assertStringNotContainsString('style=', $html);
-        $this->assertStringContainsString('background-image: url(https://example.com/track)', $html);
-    }
+    $this->assertStringContainsString('>red<', $column->build(['color' => ColorName::Red]));
+    $this->assertStringContainsString('>red, blue<', $column->build(['color' => ['red', 'blue']]));
+});
 
-    public function test_the_text_of_an_enum_or_a_list_is_the_text_it_exports(): void
-    {
-        $column = ColorColumn::make('color')->withText();
+test('build renders a swatch for an enum value', function () {
+    $column = ColorColumn::make('color');
 
-        $this->assertStringContainsString('>red<', $column->build(['color' => ColorName::Red]));
-        $this->assertStringContainsString('>red, blue<', $column->build(['color' => ['red', 'blue']]));
-    }
+    $this->assertStringContainsString('background-color: red', $column->build(['color' => ColorName::Red]));
+});
 
-    public function test_build_renders_a_swatch_for_an_enum_value(): void
-    {
-        $column = ColorColumn::make('color');
+test('build shows the text of a value without a swatch even without with text', function () {
+    $column = ColorColumn::make('color');
 
-        $this->assertStringContainsString('background-color: red', $column->build(['color' => ColorName::Red]));
-    }
+    $html = $column->build(['color' => 'not a color']);
 
-    public function test_build_shows_the_text_of_a_value_without_a_swatch_even_without_with_text(): void
-    {
-        $column = ColorColumn::make('color');
+    $this->assertStringNotContainsString('style=', $html);
+    $this->assertStringContainsString('<span>not a color</span>', $html);
+});
 
-        $html = $column->build(['color' => 'not a color']);
+test('a swatch without text is named after its color', function () {
+    $html = ColorColumn::make('color')->build(['color' => '#ff0000']);
 
-        $this->assertStringNotContainsString('style=', $html);
-        $this->assertStringContainsString('<span>not a color</span>', $html);
-    }
+    $this->assertStringContainsString('role="img"', $html);
+    $this->assertStringContainsString('aria-label="#ff0000"', $html);
+});
 
-    public function test_a_swatch_without_text_is_named_after_its_color(): void
-    {
-        $html = ColorColumn::make('color')->build(['color' => '#ff0000']);
+test('a swatch next to its text has no name of its own', function () {
+    $html = ColorColumn::make('color')->withText()->build(['color' => '#ff0000']);
 
-        $this->assertStringContainsString('role="img"', $html);
-        $this->assertStringContainsString('aria-label="#ff0000"', $html);
-    }
-
-    public function test_a_swatch_next_to_its_text_has_no_name_of_its_own(): void
-    {
-        $html = ColorColumn::make('color')->withText()->build(['color' => '#ff0000']);
-
-        $this->assertStringNotContainsString('role="img"', $html);
-        $this->assertStringNotContainsString('aria-label=', $html);
-    }
-}
+    $this->assertStringNotContainsString('role="img"', $html);
+    $this->assertStringNotContainsString('aria-label=', $html);
+});

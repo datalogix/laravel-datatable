@@ -11,44 +11,34 @@ use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Livewire\Livewire;
 
-/**
- * A table whose authorize() denies the current user doesn't offer the export or import at all: no menu item,
- * no modal. Clicking one would only answer 403.
- */
-class DataTableExportImportVisibilityTest extends TestCase
-{
-    use RendersTallKitStubs;
+uses(TestCase::class, RendersTallKitStubs::class);
 
-    public function test_an_export_the_user_may_not_run_is_neither_offered_nor_rendered(): void
-    {
-        $test = Livewire::test(PostsTableExportUnauthorized::class);
-        $component = $test->instance();
+test('an export the user may not run is neither offered nor rendered', function () {
+    $test = Livewire::test(PostsTableExportUnauthorized::class);
+    $component = $test->instance();
 
-        $this->assertFalse($component->posts()->canExport());
-        $this->assertStringNotContainsString($component->dataTableModalName('export', $component->posts()), $test->html());
-        $this->assertStringNotContainsString('prepareDataTableExport', $test->html());
-    }
+    expect($component->posts()->canExport())->toBeFalse();
+    $this->assertStringNotContainsString($component->dataTableModalName('export', $component->posts()), $test->html());
+    $this->assertStringNotContainsString('prepareDataTableExport', $test->html());
+});
 
-    public function test_an_import_the_user_may_not_run_is_neither_offered_nor_rendered(): void
-    {
-        $test = Livewire::test(PostsTableImportUnauthorized::class);
-        $component = $test->instance();
+test('an import the user may not run is neither offered nor rendered', function () {
+    $test = Livewire::test(PostsTableImportUnauthorized::class);
+    $component = $test->instance();
 
-        $this->assertFalse($component->posts()->canImport());
-        $this->assertStringNotContainsString($component->dataTableModalName('import', $component->posts()), $test->html());
-    }
+    expect($component->posts()->canImport())->toBeFalse();
+    $this->assertStringNotContainsString($component->dataTableModalName('import', $component->posts()), $test->html());
+});
 
-    public function test_an_authorized_export_and_import_are_offered(): void
-    {
-        $test = Livewire::test(VisibleExportImportPostsTable::class);
-        $component = $test->instance();
+test('an authorized export and import are offered', function () {
+    $test = Livewire::test(VisibleExportImportPostsTable::class);
+    $component = $test->instance();
 
-        $this->assertTrue($component->posts()->canExport());
-        $this->assertTrue($component->posts()->canImport());
-        $this->assertStringContainsString($component->dataTableModalName('export', $component->posts()), $test->html());
-        $this->assertStringContainsString($component->dataTableModalName('import', $component->posts()), $test->html());
-    }
-}
+    expect($component->posts()->canExport())->toBeTrue();
+    expect($component->posts()->canImport())->toBeTrue();
+    $this->assertStringContainsString($component->dataTableModalName('export', $component->posts()), $test->html());
+    $this->assertStringContainsString($component->dataTableModalName('import', $component->posts()), $test->html());
+});
 
 class VisibleExportImportPostsTable extends PostsTableExportUnauthorized
 {

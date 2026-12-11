@@ -5,25 +5,23 @@ namespace Datalogix\DataTable\Tests\Fixtures;
 use Illuminate\Contracts\Cache\Store;
 
 /**
- * A minimal cache store that deliberately does NOT implement
- * Illuminate\Contracts\Cache\LockProvider, so that Cache::store(...)->lock(...)
- * fails with an error, exercising DataTableStatusStore::claim()'s fallback
- * branch (its try/catch around the atomic lock).
+ * A minimal cache store that deliberately does NOT implement Illuminate\Contracts\Cache\LockProvider,
+ * so DataTableStatusStore::exclusively() runs its callback without a lock (its branch for stores with no locks).
  */
 class NonLockingCacheStore implements Store
 {
-    protected static array $items = [];
+    protected array $items = [];
 
     public function get($key)
     {
-        $item = static::$items[$key] ?? null;
+        $item = $this->items[$key] ?? null;
 
         if ($item === null) {
             return null;
         }
 
         if ($item['expiresAt'] !== null && $item['expiresAt'] < time()) {
-            unset(static::$items[$key]);
+            unset($this->items[$key]);
 
             return null;
         }
@@ -33,12 +31,12 @@ class NonLockingCacheStore implements Store
 
     public function many(array $keys)
     {
-        return array_combine($keys, array_map(fn ($key) => $this->get($key), $keys));
+        return array_combine($keys, array_map($this->get(...), $keys));
     }
 
     public function put($key, $value, $seconds)
     {
-        static::$items[$key] = [
+        $this->items[$key] = [
             'value' => $value,
             'expiresAt' => $seconds > 0 ? time() + $seconds : null,
         ];
@@ -80,14 +78,14 @@ class NonLockingCacheStore implements Store
 
     public function forget($key)
     {
-        unset(static::$items[$key]);
+        unset($this->items[$key]);
 
         return true;
     }
 
     public function flush()
     {
-        static::$items = [];
+        $this->items = [];
 
         return true;
     }

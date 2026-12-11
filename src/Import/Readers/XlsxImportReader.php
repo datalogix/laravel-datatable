@@ -20,9 +20,20 @@ use Throwable;
 
 class XlsxImportReader implements ImportReader
 {
+    /**
+     * The file, opened once for header() and the chunks() after it: opening it unzips and reads every string of
+     * the workbook, the slow part of reading a big one. Closed once chunks() is done with it.
+     */
+    protected ?XlsxReader $reader = null;
+
     public function __construct(protected string $path)
     {
         static::assertSupported();
+    }
+
+    public function __destruct()
+    {
+        $this->close();
     }
 
     public static function isSupported(): bool
@@ -37,8 +48,7 @@ class XlsxImportReader implements ImportReader
 
     public function header(): array
     {
-        $reader = $this->makeReader();
-        $reader->open($this->path);
+        $reader = $this->open();
 
         try {
             $header = [];
@@ -62,14 +72,33 @@ class XlsxImportReader implements ImportReader
 
             // Duplicates are refused where the file is prepared, under the file field.
             return $this->headerOf($header);
-        } finally {
-            $reader->close();
+        } catch (Throwable $exception) {
+            $this->close();
+
+            throw $exception;
         }
     }
 
     protected function makeReader(): XlsxReader
     {
         return new XlsxReader(OpenSpoutOptions::make(Options::class, ['SHOULD_PRESERVE_EMPTY_ROWS' => true]));
+    }
+
+    protected function open(): XlsxReader
+    {
+        if (! $this->reader instanceof XlsxReader) {
+            $reader = $this->makeReader();
+            $reader->open($this->path);
+            $this->reader = $reader;
+        }
+
+        return $this->reader;
+    }
+
+    protected function close(): void
+    {
+        $this->reader?->close();
+        $this->reader = null;
     }
 
     /**
@@ -128,9 +157,12 @@ class XlsxImportReader implements ImportReader
      */
     protected static function cellsOf(Row $row): array
     {
+        // openspout 4 hands the cells out through getCells(); 5 has them as a public property instead.
+        $cells = method_exists($row, 'getCells') ? $row->getCells() : $row->cells;
+
         return array_map(
             static fn (Cell $cell): mixed => $cell instanceof ErrorCell ? $cell->getRawValue() : $cell->getValue(),
-            $row->getCells(),
+            $cells,
         );
     }
 
@@ -180,8 +212,7 @@ class XlsxImportReader implements ImportReader
      */
     public function chunks(int $size): Generator
     {
-        $reader = $this->makeReader();
-        $reader->open($this->path);
+        $reader = $this->open();
 
         try {
             $header = null;
@@ -225,7 +256,7 @@ class XlsxImportReader implements ImportReader
                 yield $chunk;
             }
         } finally {
-            $reader->close();
+            $this->close();
         }
     }
 }

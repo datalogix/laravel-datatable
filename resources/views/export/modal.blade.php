@@ -2,9 +2,8 @@
     @php
         $exportKey = Js::from($builder->key);
         $modalName = $livewire->dataTableModalName('export', $builder);
-        // The method, then the modal closes: Close and Cancel leave nothing behind to show.
-        $andClose = fn (string $method) => "\$wire.{$method}({$exportKey}).then(() => \$dispatch('tallkit:modal-close', { name: "
-            .Js::from($modalName).' }))';
+        // The method, then the modal closes (the table's callAndClose()): Close and Cancel leave nothing behind to show.
+        $andClose = fn (string $method) => 'callAndClose('.Js::from($method).", 'export')";
         $hasJob = $livewire->hasDataTableExportJob($builder);
         $exportStatus = $hasJob ? $livewire->dataTableExportStatus($builder) : null;
         $status = $hasJob ? $exportStatus['status'] ?? 'processing' : null;
@@ -19,7 +18,11 @@
     <tk:modal
         name="{{ $modalName }}"
         title="Export"
-        :subtitle="$hasJob ? 'The export runs in the background.' : 'Choose which fields to export.'"
+        :subtitle="match (true) {
+            ! $hasJob => 'Choose which fields to export.',
+            $status === 'processing' => 'The export runs in the background.',
+            default => null,
+        }"
     >
         <div class="space-y-4">
             {{-- Always rendered, so a screen reader hears each change of the job's status: the alerts below don't
@@ -27,37 +30,36 @@
             <div role="status" class="sr-only">{{ $statusMessage }}</div>
 
             @if ($hasJob)
-                {{-- Polls only while the job runs: a finished or failed export has nothing more to report. --}}
-                <div
-                    @if ($status === 'processing') wire:poll.2s.visible="refreshDataTableExportStatus({{ $exportKey }})" @endif
-                >
+                <div>
                     @if ($status === 'processing')
-                        <tk:alert
-                            type="info"
-                            role="none"
-                            aria-live="off"
-                            :message="isset($exportStatus['processed'])
-                                ? __(':processed rows exported so far...', ['processed' => $exportStatus['processed']])
-                                : __('Preparing your export in the background...')"
-                        />
+                        {{-- Polls only while the job runs, for its progress alone: the table renders again once it stops. --}}
+                        <div
+                            wire:key="datatable-export-poll-{{ $builder->key }}"
+                            x-data="{{ \Datalogix\DataTable\Support\JobPoller::xData('pollDataTableExportStatus', $builder->key, \Datalogix\DataTable\Support\JobPoller::progressMessage('export', $exportStatus)) }}"
+                            class="space-y-4"
+                        >
+                            <tk:alert type="info" role="none" aria-live="off">
+                                <span x-text="jobMessage">{{ \Datalogix\DataTable\Support\JobPoller::progressMessage('export', $exportStatus) }}</span>
+                            </tk:alert>
 
-                        <div class="flex justify-between gap-2">
-                            {{-- Stops the job itself: it leaves no file behind. --}}
-                            <tk:button
-                                loading
-                                label="Cancel export"
-                                variant="danger"
-                                wire:target="cancelDataTableExport({{ $exportKey }})"
-                                x-on:click="{{ $andClose('cancelDataTableExport') }}"
-                            />
+                            <div class="flex justify-between gap-2">
+                                {{-- Stops the job itself: it leaves no file behind. --}}
+                                <tk:button
+                                    loading
+                                    label="Cancel export"
+                                    variant="danger"
+                                    wire:target="cancelDataTableExport({{ $exportKey }})"
+                                    x-on:click="{{ $andClose('cancelDataTableExport') }}"
+                                />
 
-                            {{-- Stops waiting, not the job: with no worker running, the modal would otherwise never let go. --}}
-                            <tk:button
-                                loading
-                                label="Close"
-                                wire:target="resetDataTableExport({{ $exportKey }})"
-                                x-on:click="{{ $andClose('resetDataTableExport') }}"
-                            />
+                                {{-- Stops waiting, not the job: with no worker running, the modal would otherwise never let go. --}}
+                                <tk:button
+                                    loading
+                                    label="Close"
+                                    wire:target="resetDataTableExport({{ $exportKey }})"
+                                    x-on:click="{{ $andClose('resetDataTableExport') }}"
+                                />
+                            </div>
                         </div>
                     @elseif ($status === 'finished')
                         <tk:alert type="success" role="none" aria-live="off" message="Your export is ready." />
@@ -107,7 +109,7 @@
                     wire:model="dataTableExportColumns"
                     label="Columns"
                     :options="collect($livewire->dataTableExportColumnsInOrder($builder))
-                        ->mapWithKeys(fn ($column) => [$column->name() => $column->getLabel()])
+                        ->mapWithKeys(fn ($column) => [$column->getName() => $column->getLabel()])
                         ->all()"
                 />
 
@@ -136,7 +138,8 @@
                     ])
                 @endif
 
-                {{-- A refused export (its error is under the columns) keeps the modal open. --}}
+                {{-- A refused export (its error is under the columns) keeps the modal open. $wire is kept first: a queued export
+                     removes this button, and $wire can't find the component from a removed element. --}}
                 <tk:button
                     variant="primary"
                     class="w-full"
@@ -145,8 +148,10 @@
                     x-bind:disabled="$wire.dataTableExportColumns.length === 0"
                     label="Export"
                     x-on:click="
-                        $wire.runDataTableExport({{ $exportKey }}).then(() => {
-                            if (! $wire.$errors.any() && ! $wire.dataTableExportJobs[{{ $exportKey }}]) {
+                        const wire = $wire
+
+                        wire.runDataTableExport({{ $exportKey }}).then(() => {
+                            if (! wire.$errors.any() && ! wire.dataTableExportJobs[{{ $exportKey }}]) {
                                 $dispatch('tallkit:modal-close', { name: {{ Js::from($modalName) }} })
                             }
                         })

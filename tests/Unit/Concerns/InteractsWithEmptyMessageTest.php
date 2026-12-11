@@ -6,28 +6,24 @@ use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 
-class InteractsWithEmptyMessageTest extends TestCase
-{
-    public function test_it_defaults_to_no_records_found(): void
-    {
-        $builder = DataTableBuilder::make(key: 'empty-message-default')->for(Post::class);
+uses(TestCase::class);
 
-        $this->assertSame('No records found.', $builder->getEmptyMessage());
-    }
+test('it defaults to no records found', function () {
+    $builder = DataTableBuilder::make(key: 'empty-message-default')->for(Post::class);
 
-    public function test_the_default_comes_from_config(): void
-    {
-        config(['datatable.empty_message' => 'Nothing yet.']);
+    expect($builder->getEmptyMessage())->toBe('No records found.');
+});
 
-        $this->assertSame('Nothing yet.', DataTableBuilder::make(key: 'empty-message-config')->getEmptyMessage());
-    }
+test('the default comes from config', function () {
+    config(['datatable.empty_message' => 'Nothing yet.']);
 
-    public function test_it_can_be_overridden(): void
-    {
-        $builder = DataTableBuilder::make(key: 'empty-message-custom')
-            ->for(Post::class)
-            ->emptyMessage('Nothing here.');
+    expect(DataTableBuilder::make(key: 'empty-message-config')->getEmptyMessage())->toBe('Nothing yet.');
+});
 
-        $this->assertSame('Nothing here.', $builder->getEmptyMessage());
-    }
-}
+test('it can be overridden', function () {
+    $builder = DataTableBuilder::make(key: 'empty-message-custom')
+        ->for(Post::class)
+        ->emptyMessage('Nothing here.');
+
+    expect($builder->getEmptyMessage())->toBe('Nothing here.');
+});

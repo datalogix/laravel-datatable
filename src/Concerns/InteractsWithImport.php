@@ -22,7 +22,7 @@ trait InteractsWithImport
 
         // The model straight from the base query: query() would run modifyQueryUsing() every time a field is read.
         $this->importConfiguration = new ImportConfiguration(
-            fn (): array => $this->columns(),
+            fn (): array => $this->getColumns(),
             fn (): ?string => $this->baseModel()?->getKeyName(),
             fn (): ?Model => $this->baseModel(),
         );
@@ -36,14 +36,14 @@ trait InteractsWithImport
         return $this;
     }
 
-    public function importConfiguration(): ?ImportConfiguration
+    public function getImportConfiguration(): ?ImportConfiguration
     {
         return $this->importConfiguration;
     }
 
     public function isImportable(): bool
     {
-        return $this->importConfiguration() !== null;
+        return $this->getImportConfiguration() !== null;
     }
 
     /**
@@ -52,6 +52,6 @@ trait InteractsWithImport
      */
     public function canImport(): bool
     {
-        return $this->isImportable() && $this->importConfiguration()->authorized($this);
+        return $this->isImportable() && $this->getImportConfiguration()->isAuthorized($this);
     }
 }

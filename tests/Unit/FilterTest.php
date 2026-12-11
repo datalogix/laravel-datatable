@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Tests\Unit;
 
+use Datalogix\DataTable\Columns\DateColumn;
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Filters\DateRangeFilter;
 use Datalogix\DataTable\Filters\FullTextMode;
@@ -10,477 +11,500 @@ use Datalogix\DataTable\Filters\LikeMode;
 use Datalogix\DataTable\Filters\NumberRangeFilter;
 use Datalogix\DataTable\Filters\SelectFilter;
 use Datalogix\DataTable\Tests\Fixtures\Post;
+use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Grammars\PostgresGrammar;
 use Illuminate\View\ComponentAttributeBag;
 use InvalidArgumentException;
-use PHPUnit\Framework\Attributes\DataProvider;
 use stdClass;
 
-/**
- * Covers Filter::apply()/render()/value() via the concrete InputFilter subclass
- * (Filter itself is abstract).
- */
-class FilterTest extends TestCase
+uses(TestCase::class, RendersTallKitStubs::class);
+
+test('a qualified column matches with like', function () {
+    Post::create(['title' => 'Ada Lovelace']);
+    Post::create(['title' => 'Grace Hopper']);
+
+    $query = Post::query();
+    InputFilter::make('title')->column('posts.title')->apply($query, DataTableState::fromArray(['filters' => ['title' => 'ada']]));
+
+    expect($query->pluck('title')->all())->toBe(['Ada Lovelace']);
+});
+
+test('apply is a no op when the value is null', function () {
+    $filter = InputFilter::make('title');
+    $state = DataTableState::fromArray(['filters' => ['title' => null]]);
+
+    $query = Post::query();
+    $sqlBefore = $query->toSql();
+    $filter->apply($query, $state);
+
+    expect($query->toSql())->toBe($sqlBefore);
+    expect($query->getBindings())->toBe([]);
+});
+
+test('apply is a no op when the value is an empty string', function () {
+    $filter = InputFilter::make('title');
+    $state = DataTableState::fromArray(['filters' => ['title' => '']]);
+
+    $query = Post::query();
+    $filter->apply($query, $state);
+
+    expect($query->getQuery()->wheres)->toBe([]);
+});
+
+test('apply is a no op when the value is an empty array', function () {
+    $filter = InputFilter::make('title');
+    $state = DataTableState::fromArray(['filters' => ['title' => []]]);
+
+    $query = Post::query();
+    $filter->apply($query, $state);
+
+    expect($query->getQuery()->wheres)->toBe([]);
+});
+
+test('apply invokes a custom query callback instead of the default logic', function () {
+    $seen = null;
+    $filter = InputFilter::make('title')->queryUsing(function ($query, $value, $filterArg) use (&$seen) {
+        $seen = [$query, $value, $filterArg];
+    });
+    $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
+
+    $query = Post::query();
+    $filter->apply($query, $state);
+
+    expect($seen)->not->toBeNull();
+    expect($seen[0])->toBe($query);
+    expect($seen[1])->toBe('foo');
+    expect($seen[2])->toBe($filter);
+
+    // The default logic must not have run alongside the callback.
+    expect($query->getQuery()->wheres)->toBe([]);
+});
+
+test('apply ignores an array sent to a single value filter', function () {
+    $filter = InputFilter::make('slug');
+    $state = DataTableState::fromArray(['filters' => ['slug' => ['a', 'b']]]);
+
+    $query = Post::query();
+    $filter->apply($query, $state);
+
+    expect($query->getQuery()->wheres)->toBe([]);
+});
+
+test('apply hands an array as is to a query callback', function () {
+    $received = null;
+    $filter = InputFilter::make('created_at')->queryUsing(function ($query, $value) use (&$received) {
+        $received = $value;
+    });
+
+    $filter->apply(Post::query(), DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-01', 'to' => '2026-12-31']]]));
+
+    expect($received)->toBe(['from' => '2026-01-01', 'to' => '2026-12-31']);
+});
+
+test('apply filters out non scalar items from an array value before where in', function () {
+    $filter = SelectFilter::make('slug')->options(['a' => 'A', 'b' => 'B'])->multiple();
+    $state = DataTableState::fromArray(['filters' => ['slug' => ['a', ['nested' => true], 'b', new stdClass]]]);
+
+    $query = Post::query();
+    $filter->apply($query, $state);
+
+    $this->assertStringContainsString('"slug" in (?, ?)', strtolower($query->toSql()));
+    expect($query->getBindings())->toBe(['a', 'b']);
+});
+
+test('apply adds no where in when every array item is non scalar', function () {
+    $filter = SelectFilter::make('slug')->options(['a' => 'A'])->multiple();
+    $state = new DataTableState(filters: ['slug' => [['nested' => true], new stdClass]]);
+
+    $query = Post::query();
+    $filter->apply($query, $state);
+
+    expect($query->getQuery()->wheres)->toBe([]);
+});
+
+test('apply is a no op for a non scalar non array value', function () {
+    $filter = InputFilter::make('title');
+    $state = new DataTableState(filters: ['title' => new stdClass]);
+
+    $query = Post::query();
+    $filter->apply($query, $state);
+
+    expect($query->getQuery()->wheres)->toBe([]);
+});
+
+test('apply uses where full text when full text mode is configured', function () {
+    $filter = InputFilter::make('title')->fullText(FullTextMode::Boolean);
+    $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
+
+    $query = Post::query();
+    $filter->apply($query, $state);
+
+    $wheres = $query->getQuery()->wheres;
+    expect($wheres)->toHaveCount(1);
+    expect($wheres[0]['type'])->toBe('Fulltext');
+    expect($wheres[0]['columns'])->toBe(['title']);
+    expect($wheres[0]['value'])->toBe('foo');
+    expect($wheres[0]['options'])->toBe(['mode' => 'boolean']);
+});
+
+test('like places the wildcards of its mode with an escape clause on sqlite', function (LikeMode $mode, string $pattern) {
+    $query = Post::query();
+
+    InputFilter::make('title')->like($mode)->apply($query, DataTableState::fromArray(['filters' => ['title' => 'foo']]));
+
+    $this->assertStringContainsString('like ? escape ?', strtolower($query->toSql()));
+    expect($query->getBindings())->toBe([$pattern, '\\']);
+})->with('likePatterns');
+
+dataset('likePatterns', fn () => [
+    'starts with' => [LikeMode::StartsWith, 'foo%'],
+    'ends with' => [LikeMode::EndsWith, '%foo'],
+    'any' => [LikeMode::Any, '%foo%'],
+]);
+
+test('apply trims the spaces around a typed value', function () {
+    $query = Post::query();
+
+    InputFilter::make('title')->apply($query, DataTableState::fromArray(['filters' => ['title' => '  foo  ']]));
+
+    expect($query->getBindings())->toBe(['%foo%', '\\']);
+});
+
+test('apply is a no op when the value is only spaces', function () {
+    $query = Post::query();
+
+    InputFilter::make('title')->apply($query, DataTableState::fromArray(['filters' => ['title' => '   ']]));
+
+    expect($query->getQuery()->wheres)->toBe([]);
+});
+
+test('apply cuts a typed value to the max search length', function (?int $maxLength, string $pattern) {
+    config(['datatable.max_search_length' => $maxLength]);
+    $query = Post::query();
+
+    InputFilter::make('title')->apply($query, DataTableState::fromArray(['filters' => ['title' => 'abcdef']]));
+
+    expect($query->getBindings())->toBe([$pattern, '\\']);
+})->with('maxSearchLengths');
+
+dataset('maxSearchLengths', fn () => [
+    'shorter than the value' => [3, '%abc%'],
+    'zero still keeps one character' => [0, '%a%'],
+    'null does not cut' => [null, '%abcdef%'],
+]);
+
+test('apply uses a plain where when neither like nor full text are configured', function (string $clearer) {
+    $filter = InputFilter::make('title')->{$clearer}(null);
+    $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
+
+    $query = Post::query();
+    $filter->apply($query, $state);
+
+    $wheres = $query->getQuery()->wheres;
+    expect($wheres)->toHaveCount(1);
+    expect($wheres[0]['type'])->toBe('Basic');
+    expect($wheres[0]['operator'])->toBe('=');
+    expect($query->getBindings())->toBe(['foo']);
+})->with('modeClearers');
+
+dataset('modeClearers', fn () => [
+    'like(null)' => ['like'],
+    'fullText(null), which also clears the default like' => ['fullText'],
+]);
+
+test('calling full text after like clears the like mode and full text wins', function () {
+    $filter = InputFilter::make('title')->like(LikeMode::Any)->fullText(FullTextMode::Natural);
+    $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
+
+    $query = Post::query();
+    $filter->apply($query, $state);
+
+    $wheres = $query->getQuery()->wheres;
+    expect($wheres)->toHaveCount(1);
+    expect($wheres[0]['type'])->toBe('Fulltext');
+});
+
+test('calling like after full text clears the full text mode and like wins', function () {
+    $filter = InputFilter::make('title')->fullText(FullTextMode::Natural)->like(LikeMode::Any);
+    $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
+
+    $query = Post::query();
+    $filter->apply($query, $state);
+
+    $wheres = $query->getQuery()->wheres;
+    expect($wheres)->toHaveCount(1);
+    expect($wheres[0]['type'])->toBe('raw');
+    $this->assertStringContainsString('like ? escape ?', $wheres[0]['sql']);
+});
+
+test('like runs without regard to case on postgres', function () {
+    $this->withQueryGrammar(PostgresGrammar::class, function () {
+        $query = Post::query();
+
+        InputFilter::make('title')->like(LikeMode::StartsWith)->apply($query, DataTableState::fromArray(['filters' => ['title' => 'Ada']]));
+
+        $this->assertStringContainsString('"title"::text ilike ?', $query->toSql());
+        expect($query->getBindings())->toBe(['Ada%']);
+        expect($query->getQuery()->wheres[0]['type'])->toBe('Like');
+    });
+});
+
+test('render exposes the expected view data without a builder name', function () {
+    $filter = InputFilter::make('title', label: 'Title Label', placeholder: 'Search title...');
+    $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
+
+    $view = $filter->render($state, null);
+    $data = $view->getData();
+
+    expect($data['filter'])->toBe($filter);
+    expect($data['model'])->toBe('dataTableStates.filters.title');
+    expect($data['value'])->toBe('foo');
+    expect($data['label'])->toBe('Title Label');
+    expect($data['placeholder'])->toBe('Search title...');
+    expect($data['attributes'])->toBeInstanceOf(ComponentAttributeBag::class);
+});
+
+test('render namespaces the model binding under the builder name when given', function () {
+    $filter = InputFilter::make('title');
+    $state = DataTableState::fromArray([]);
+
+    $view = $filter->render($state, 'posts');
+
+    expect($view->getData()['model'])->toBe('dataTableStates.posts.filters.title');
+});
+
+test('model falls back to the flat state without a builder name', function () {
+    $filter = InputFilter::make('title');
+
+    expect($filter->getWireModel(null))->toBe('dataTableStates.filters.title');
+    expect($filter->getWireModel(''))->toBe('dataTableStates.filters.title');
+});
+
+test('render lists the filters bag as a loading target next to the model', function () {
+    $filter = InputFilter::make('title');
+    $state = DataTableState::fromArray([]);
+
+    expect($filter->render($state, null)->getData()['loadingTarget'])->toBe('dataTableStates.filters.title,dataTableStates.filters');
+    expect($filter->render($state, 'posts')->getData()['loadingTarget'])->toBe('dataTableStates.posts.filters.title,dataTableStates.posts.filters');
+});
+
+test('value falls back to the default value when the state has no matching filter', function () {
+    $filter = InputFilter::make('title')->defaultValue('fallback');
+
+    expect($filter->value(DataTableState::fromArray([])))->toBe('fallback');
+});
+
+test('value prefers the states filter value over the default', function () {
+    $filter = InputFilter::make('title')->defaultValue('fallback');
+    $state = DataTableState::fromArray(['filters' => ['title' => 'explicit']]);
+
+    expect($filter->value($state))->toBe('explicit');
+});
+
+test('like refuses a string that names no like mode', function () {
+    $this->expectException(InvalidArgumentException::class);
+    $this->expectExceptionMessage('The like mode [anywhere] is not a valid LikeMode value.');
+
+    InputFilter::make('title')->like('anywhere');
+});
+
+test('full text refuses a string that names no full text mode', function () {
+    $this->expectException(InvalidArgumentException::class);
+    $this->expectExceptionMessage('The full text mode [fuzzy] is not a valid FullTextMode value.');
+
+    InputFilter::make('title')->fullText('fuzzy');
+});
+
+test('like and full text still take their modes by name', function () {
+    $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
+
+    $like = Post::query();
+    InputFilter::make('title')->like('startsWith')->apply($like, $state);
+
+    expect($like->getBindings())->toBe(['foo%', '\\']);
+
+    $fullText = Post::query();
+    InputFilter::make('title')->fullText('boolean')->apply($fullText, $state);
+
+    expect($fullText->getQuery()->wheres[0]['options'])->toBe(['mode' => 'boolean']);
+});
+
+test('label and placeholder set and their getters read', function () {
+    $filter = InputFilter::make('title')->label('Heading')->placeholder('Type...');
+
+    expect($filter->getLabel())->toBe('Heading');
+    expect($filter->getPlaceholder())->toBe('Type...');
+});
+
+test('a range query callback receives the value as it came', function () {
+    $received = null;
+    $filter = NumberRangeFilter::make('id')->queryUsing(function ($query, $value) use (&$received) {
+        $received = $value;
+    });
+
+    $filter->apply(Post::query(), DataTableState::fromArray(['filters' => ['id' => ['from' => ' 1 ', 'to' => 'x', 'step' => '2']]]));
+
+    expect($received)->toBe(['from' => ' 1 ', 'to' => 'x', 'step' => '2']);
+});
+
+test('a range bound is trimmed before it is validated', function () {
+    $query = Post::query();
+
+    DateRangeFilter::make('created_at')->apply($query, DataTableState::fromArray(['filters' => ['created_at' => ['from' => ' 2026-01-01 ']]]));
+
+    expect($query->getBindings())->toBe(['2026-01-01']);
+});
+
+test('a number range drops a bound that is no finite number', function (mixed $from) {
+    $query = Post::query();
+
+    NumberRangeFilter::make('id')->apply($query, DataTableState::fromArray(['filters' => ['id' => ['from' => $from, 'to' => '4']]]));
+
+    expect($query->getBindings())->toBe([4]);
+})->with('droppedNumberBounds');
+
+dataset('droppedNumberBounds', fn () => [
+    'an array' => [['2']],
+    'an infinite number' => ['1e999'],
+]);
+
+test('a number range binds its bounds as numbers', function () {
+    $query = Post::query();
+
+    NumberRangeFilter::make('id')->apply($query, DataTableState::fromArray(['filters' => ['id' => ['from' => '2', 'to' => '4.5']]]));
+
+    expect($query->getBindings())->toBe([2, 4.5]);
+});
+
+test('a date range matches the stored day without a display timezone', function () {
+    $query = Post::query();
+
+    DateRangeFilter::make('created_at')->apply($query, DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-01']]]));
+
+    expect($query->getQuery()->wheres[0]['type'])->toBe('Date');
+});
+
+test('a date range matches a date cast as stored whatever the timezone', function (string $cast) {
+    config(['datatable.date.timezone' => 'America/Sao_Paulo']);
+    $model = new class extends Model
+    {
+        protected $table = 'posts';
+    };
+    $model->mergeCasts(['created_at' => $cast]);
+    $query = $model->newQuery();
+
+    DateRangeFilter::make('created_at')->apply($query, DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-01']]]));
+
+    expect($query->getQuery()->wheres[0]['type'])->toBe('Date');
+})->with('dateCasts');
+
+dataset('dateCasts', fn () => [
+    'a date cast with a format' => ['date:Y-m-d'],
+    'an immutable date' => ['immutable_date'],
+    'a date cast in another case' => ['Date'],
+]);
+
+test('a range filter gives each input its own id', function () {
+    $html = NumberRangeFilter::make('id')->withAttribute('id', 'price')->render(DataTableState::fromArray([]), 'posts')->render();
+
+    $this->assertStringContainsString('id="price-from"', $html);
+    $this->assertStringContainsString('id="price-to"', $html);
+    $this->assertStringNotContainsString('id="price"', $html);
+});
+
+test('a range filter is tallkits range under its label', function () {
+    $html = NumberRangeFilter::make('created_at', 'Created')->render(DataTableState::fromArray([]), 'posts')->render();
+
+    $this->assertStringContainsString('<tk:range wire:model.live.debounce.300ms="dataTableStates.posts.filters.created_at" type="number" loading="loading" label="Created"', $html);
+    $this->assertStringContainsString('from:aria-label="Created (From)"', $html);
+    $this->assertStringContainsString('to:aria-label="Created (To)"', $html);
+    $this->assertStringNotContainsString('placeholder=', $html);
+    $this->assertStringNotContainsString(':id=', $html);
+    $this->assertStringContainsString('from:id="f-from"', NumberRangeFilter::make('created_at')->withAttribute('id', 'f')->render(DataTableState::fromArray([]), 'posts')->render());
+
+    app()->setLocale('pt_BR');
+
+    $this->assertStringContainsString('from:aria-label="Created (De)"', NumberRangeFilter::make('created_at', 'Created')->render(DataTableState::fromArray([]), 'posts')->render());
+});
+
+test('a date range filter subclass keeps the date picker without calling the parent configure', function () {
+    $html = UtcDateRangeFilter::make('created_at')->render(DataTableState::fromArray([]), 'posts')->render();
+
+    $this->assertStringContainsString('<tk:date-picker wire:model.live="dataTableStates.posts.filters.created_at"', $html);
+});
+
+test('a date range filter picks its range on tallkit date picker', function () {
+    $html = DateRangeFilter::make('created_at', 'Created')
+        ->render(DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-01', 'to' => '2026-01-31']]]), 'posts')
+        ->render();
+
+    $this->assertStringContainsString('range="range"', $html);
+    $this->assertStringContainsString('presets="presets"', $html);
+    $this->assertStringContainsString('label="Created"', $html);
+    $this->assertStringContainsString('value="2026-01-01/2026-01-31"', $html);
+});
+
+test('a date range filter reads the range the date picker sends', function () {
+    $filter = DateRangeFilter::make('created_at')->date();
+    $bindings = function (string $range) use ($filter): array {
+        $query = Post::query();
+        $filter->apply($query, DataTableState::fromArray(['filters' => ['created_at' => $range]]));
+
+        return $query->getBindings();
+    };
+
+    expect($bindings('2026-01-01/2026-01-31'))->toBe(['2026-01-01', '2026-01-31'])
+        ->and($bindings('2026-01-01/'))->toBe(['2026-01-01'])
+        ->and($bindings('/2026-01-31'))->toBe(['2026-01-31'])
+        ->and($bindings(''))->toBe([])
+        ->and($bindings('yesterday/today'))->toBe([]);
+});
+
+test('the date picker gets the range back as from and to', function () {
+    $filter = DateRangeFilter::make('created_at');
+
+    expect($filter->getPickerValue(['from' => '2026-01-01', 'to' => '2026-01-31']))->toBe('2026-01-01/2026-01-31')
+        ->and($filter->getPickerValue(['to' => '2026-01-31']))->toBe('/2026-01-31')
+        ->and($filter->getPickerValue('2026-01-01/'))->toBe('2026-01-01/')
+        ->and($filter->getPickerValue(''))->toBeNull()
+        ->and($filter->getPickerValue(null))->toBeNull()
+        ->and($filter->getPickerValue([]))->toBeNull();
+});
+
+test('an empty range is no change from the default', function () {
+    $filter = DateRangeFilter::make('created_at');
+
+    expect($filter->differsFromDefault(DataTableState::fromArray(['filters' => ['created_at' => ['from' => '', 'to' => '']]])))->toBeFalse();
+    expect($filter->differsFromDefault(DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-01', 'to' => '']]])))->toBeTrue();
+});
+
+test('each end of a range filter has its translated label and spins with the filters', function () {
+    app()->setLocale('pt_BR');
+
+    $html = html_entity_decode(NumberRangeFilter::make('created_at', 'Columns')
+        ->render(DataTableState::fromArray(['filters' => ['created_at' => ['from' => '10']]]), 'posts')
+        ->render(), ENT_QUOTES);
+
+    $this->assertStringContainsString('to:loading:wire:target="dataTableStates.posts.filters.created_at.to,dataTableStates.posts.filters.created_at,dataTableStates.posts.filters"', $html);
+    $this->assertStringContainsString('from:aria-label="Colunas (De)"', $html);
+});
+
+class UtcDateRangeFilter extends DateRangeFilter
 {
-    public function test_a_qualified_column_matches_with_like(): void
+    protected function configure(): static
     {
-        Post::create(['title' => 'Ada Lovelace']);
-        Post::create(['title' => 'Grace Hopper']);
-
-        $query = Post::query();
-        InputFilter::make('title')->column('posts.title')->apply($query, DataTableState::fromArray(['filters' => ['title' => 'ada']]));
-
-        $this->assertSame(['Ada Lovelace'], $query->pluck('title')->all());
-    }
-
-    public function test_apply_is_a_no_op_when_the_value_is_null(): void
-    {
-        $filter = InputFilter::make('title');
-        $state = DataTableState::fromArray(['filters' => ['title' => null]]);
-
-        $query = Post::query();
-        $sqlBefore = $query->toSql();
-        $filter->apply($query, $state);
-
-        $this->assertSame($sqlBefore, $query->toSql());
-        $this->assertSame([], $query->getBindings());
-    }
-
-    public function test_apply_is_a_no_op_when_the_value_is_an_empty_string(): void
-    {
-        $filter = InputFilter::make('title');
-        $state = DataTableState::fromArray(['filters' => ['title' => '']]);
-
-        $query = Post::query();
-        $filter->apply($query, $state);
-
-        $this->assertSame([], $query->getQuery()->wheres);
-    }
-
-    public function test_apply_is_a_no_op_when_the_value_is_an_empty_array(): void
-    {
-        $filter = InputFilter::make('title');
-        $state = DataTableState::fromArray(['filters' => ['title' => []]]);
-
-        $query = Post::query();
-        $filter->apply($query, $state);
-
-        $this->assertSame([], $query->getQuery()->wheres);
-    }
-
-    public function test_apply_invokes_a_custom_query_callback_instead_of_the_default_logic(): void
-    {
-        $seen = null;
-        $filter = InputFilter::make('title')->query(function ($query, $value, $filterArg) use (&$seen) {
-            $seen = [$query, $value, $filterArg];
-        });
-        $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
-
-        $query = Post::query();
-        $filter->apply($query, $state);
-
-        $this->assertNotNull($seen);
-        $this->assertSame($query, $seen[0]);
-        $this->assertSame('foo', $seen[1]);
-        $this->assertSame($filter, $seen[2]);
-        // The default logic must not have run alongside the callback.
-        $this->assertSame([], $query->getQuery()->wheres);
-    }
-
-    public function test_apply_ignores_an_array_sent_to_a_single_value_filter(): void
-    {
-        $filter = InputFilter::make('slug');
-        $state = DataTableState::fromArray(['filters' => ['slug' => ['a', 'b']]]);
-
-        $query = Post::query();
-        $filter->apply($query, $state);
-
-        $this->assertSame([], $query->getQuery()->wheres);
-    }
-
-    public function test_apply_hands_an_array_as_is_to_a_query_callback(): void
-    {
-        $received = null;
-        $filter = InputFilter::make('created_at')->query(function ($query, $value) use (&$received) {
-            $received = $value;
-        });
-
-        $filter->apply(Post::query(), DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-01', 'to' => '2026-12-31']]]));
-
-        $this->assertSame(['from' => '2026-01-01', 'to' => '2026-12-31'], $received);
-    }
-
-    public function test_apply_filters_out_non_scalar_items_from_an_array_value_before_where_in(): void
-    {
-        $filter = SelectFilter::make('slug')->options(['a' => 'A', 'b' => 'B'])->multiple();
-        $state = DataTableState::fromArray(['filters' => ['slug' => ['a', ['nested' => true], 'b', new stdClass]]]);
-
-        $query = Post::query();
-        $filter->apply($query, $state);
-
-        $this->assertStringContainsString('"slug" in (?, ?)', strtolower($query->toSql()));
-        $this->assertSame(['a', 'b'], $query->getBindings());
-    }
-
-    public function test_apply_adds_no_where_in_when_every_array_item_is_non_scalar(): void
-    {
-        $filter = SelectFilter::make('slug')->options(['a' => 'A'])->multiple();
-        $state = new DataTableState(filters: ['slug' => [['nested' => true], new stdClass]]);
-
-        $query = Post::query();
-        $filter->apply($query, $state);
-
-        $this->assertSame([], $query->getQuery()->wheres);
-    }
-
-    public function test_apply_is_a_no_op_for_a_non_scalar_non_array_value(): void
-    {
-        $filter = InputFilter::make('title');
-        $state = new DataTableState(filters: ['title' => new stdClass]);
-
-        $query = Post::query();
-        $filter->apply($query, $state);
-
-        $this->assertSame([], $query->getQuery()->wheres);
-    }
-
-    public function test_apply_uses_where_full_text_when_full_text_mode_is_configured(): void
-    {
-        $filter = InputFilter::make('title')->fullText(FullTextMode::Boolean);
-        $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
-
-        $query = Post::query();
-        $filter->apply($query, $state);
-
-        $wheres = $query->getQuery()->wheres;
-        $this->assertCount(1, $wheres);
-        $this->assertSame('Fulltext', $wheres[0]['type']);
-        $this->assertSame(['title'], $wheres[0]['columns']);
-        $this->assertSame('foo', $wheres[0]['value']);
-        $this->assertSame(['mode' => 'boolean'], $wheres[0]['options']);
-    }
-
-    #[DataProvider('likePatterns')]
-    public function test_like_places_the_wildcards_of_its_mode_with_an_escape_clause_on_sqlite(LikeMode $mode, string $pattern): void
-    {
-        $query = Post::query();
-
-        InputFilter::make('title')->like($mode)->apply($query, DataTableState::fromArray(['filters' => ['title' => 'foo']]));
-
-        $this->assertStringContainsString('like ? escape ?', strtolower($query->toSql()));
-        $this->assertSame([$pattern, '\\'], $query->getBindings());
-    }
-
-    public static function likePatterns(): array
-    {
-        return [
-            'starts with' => [LikeMode::StartsWith, 'foo%'],
-            'ends with' => [LikeMode::EndsWith, '%foo'],
-            'any' => [LikeMode::Any, '%foo%'],
-        ];
-    }
-
-    public function test_apply_trims_the_spaces_around_a_typed_value(): void
-    {
-        $query = Post::query();
-
-        InputFilter::make('title')->apply($query, DataTableState::fromArray(['filters' => ['title' => '  foo  ']]));
-
-        $this->assertSame(['%foo%', '\\'], $query->getBindings());
-    }
-
-    public function test_apply_is_a_no_op_when_the_value_is_only_spaces(): void
-    {
-        $query = Post::query();
-
-        InputFilter::make('title')->apply($query, DataTableState::fromArray(['filters' => ['title' => '   ']]));
-
-        $this->assertSame([], $query->getQuery()->wheres);
-    }
-
-    #[DataProvider('maxSearchLengths')]
-    public function test_apply_cuts_a_typed_value_to_the_max_search_length(?int $maxLength, string $pattern): void
-    {
-        config(['datatable.max_search_length' => $maxLength]);
-        $query = Post::query();
-
-        InputFilter::make('title')->apply($query, DataTableState::fromArray(['filters' => ['title' => 'abcdef']]));
-
-        $this->assertSame([$pattern, '\\'], $query->getBindings());
-    }
-
-    public static function maxSearchLengths(): array
-    {
-        return [
-            'shorter than the value' => [3, '%abc%'],
-            'zero still keeps one character' => [0, '%a%'],
-            'null does not cut' => [null, '%abcdef%'],
-        ];
-    }
-
-    public function test_an_input_filter_matches_what_contains_the_value_by_default_like_a_filterable_column(): void
-    {
-        $query = Post::query();
-
-        InputFilter::make('title')->apply($query, DataTableState::fromArray(['filters' => ['title' => 'foo']]));
-
-        $this->assertStringContainsString('like', strtolower($query->toSql()));
-        $this->assertContains('%foo%', $query->getBindings());
-    }
-
-    #[DataProvider('modeClearers')]
-    public function test_apply_uses_a_plain_where_when_neither_like_nor_full_text_are_configured(string $clearer): void
-    {
-        $filter = InputFilter::make('title')->{$clearer}(null);
-        $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
-
-        $query = Post::query();
-        $filter->apply($query, $state);
-
-        $wheres = $query->getQuery()->wheres;
-        $this->assertCount(1, $wheres);
-        $this->assertSame('Basic', $wheres[0]['type']);
-        $this->assertSame('=', $wheres[0]['operator']);
-        $this->assertSame(['foo'], $query->getBindings());
-    }
-
-    public static function modeClearers(): array
-    {
-        return [
-            'like(null)' => ['like'],
-            'fullText(null), which also clears the default like' => ['fullText'],
-        ];
-    }
-
-    public function test_calling_full_text_after_like_clears_the_like_mode_and_full_text_wins(): void
-    {
-        $filter = InputFilter::make('title')->like(LikeMode::Any)->fullText(FullTextMode::Natural);
-        $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
-
-        $query = Post::query();
-        $filter->apply($query, $state);
-
-        $wheres = $query->getQuery()->wheres;
-        $this->assertCount(1, $wheres);
-        $this->assertSame('Fulltext', $wheres[0]['type']);
-    }
-
-    public function test_calling_like_after_full_text_clears_the_full_text_mode_and_like_wins(): void
-    {
-        $filter = InputFilter::make('title')->fullText(FullTextMode::Natural)->like(LikeMode::Any);
-        $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
-
-        $query = Post::query();
-        $filter->apply($query, $state);
-
-        $wheres = $query->getQuery()->wheres;
-        $this->assertCount(1, $wheres);
-        $this->assertSame('raw', $wheres[0]['type']);
-        $this->assertStringContainsString('like ? escape ?', $wheres[0]['sql']);
-    }
-
-    public function test_like_runs_without_regard_to_case_on_postgres(): void
-    {
-        $this->withQueryGrammar(PostgresGrammar::class, function () {
-            $query = Post::query();
-
-            InputFilter::make('title')->like(LikeMode::StartsWith)->apply($query, DataTableState::fromArray(['filters' => ['title' => 'Ada']]));
-
-            $this->assertStringContainsString('"title"::text ilike ?', $query->toSql());
-            $this->assertSame(['Ada%'], $query->getBindings());
-            $this->assertSame('Like', $query->getQuery()->wheres[0]['type']);
-        });
-    }
-
-    public function test_render_exposes_the_expected_view_data_without_a_builder_name(): void
-    {
-        $filter = InputFilter::make('title', label: 'Title Label', placeholder: 'Search title...');
-        $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
-
-        $view = $filter->render($state, null);
-        $data = $view->getData();
-
-        $this->assertSame($filter, $data['filter']);
-        $this->assertSame('dataTableStates.filters.title', $data['model']);
-        $this->assertSame('foo', $data['value']);
-        $this->assertSame('Title Label', $data['label']);
-        $this->assertSame('Search title...', $data['placeholder']);
-        $this->assertInstanceOf(ComponentAttributeBag::class, $data['attributes']);
-    }
-
-    public function test_render_namespaces_the_model_binding_under_the_builder_name_when_given(): void
-    {
-        $filter = InputFilter::make('title');
-        $state = DataTableState::fromArray([]);
-
-        $view = $filter->render($state, 'posts');
-
-        $this->assertSame('dataTableStates.posts.filters.title', $view->getData()['model']);
-    }
-
-    public function test_model_points_at_the_filter_inside_the_named_tables_state(): void
-    {
-        $this->assertSame('dataTableStates.posts.filters.title', InputFilter::make('title')->model('posts'));
-    }
-
-    public function test_model_falls_back_to_the_flat_state_without_a_builder_name(): void
-    {
-        $filter = InputFilter::make('title');
-
-        $this->assertSame('dataTableStates.filters.title', $filter->model(null));
-        $this->assertSame('dataTableStates.filters.title', $filter->model(''));
-    }
-
-    public function test_render_lists_the_filters_bag_as_a_loading_target_next_to_the_model(): void
-    {
-        $filter = InputFilter::make('title');
-        $state = DataTableState::fromArray([]);
-
-        $this->assertSame(
-            'dataTableStates.filters.title,dataTableStates.filters',
-            $filter->render($state, null)->getData()['loadingTarget'],
-        );
-        $this->assertSame(
-            'dataTableStates.posts.filters.title,dataTableStates.posts.filters',
-            $filter->render($state, 'posts')->getData()['loadingTarget'],
-        );
-    }
-
-    public function test_value_falls_back_to_the_default_value_when_the_state_has_no_matching_filter(): void
-    {
-        $filter = InputFilter::make('title')->defaultValue('fallback');
-
-        $this->assertSame('fallback', $filter->value(DataTableState::fromArray([])));
-    }
-
-    public function test_value_prefers_the_states_filter_value_over_the_default(): void
-    {
-        $filter = InputFilter::make('title')->defaultValue('fallback');
-        $state = DataTableState::fromArray(['filters' => ['title' => 'explicit']]);
-
-        $this->assertSame('explicit', $filter->value($state));
-    }
-
-    public function test_like_refuses_a_string_that_names_no_like_mode(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The like mode [anywhere] is not a valid LikeMode value.');
-
-        InputFilter::make('title')->like('anywhere');
-    }
-
-    public function test_full_text_refuses_a_string_that_names_no_full_text_mode(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The full text mode [fuzzy] is not a valid FullTextMode value.');
-
-        InputFilter::make('title')->fullText('fuzzy');
-    }
-
-    public function test_like_and_full_text_still_take_their_modes_by_name(): void
-    {
-        $state = DataTableState::fromArray(['filters' => ['title' => 'foo']]);
-
-        $like = Post::query();
-        InputFilter::make('title')->like('startsWith')->apply($like, $state);
-
-        $this->assertSame(['foo%', '\\'], $like->getBindings());
-
-        $fullText = Post::query();
-        InputFilter::make('title')->fullText('boolean')->apply($fullText, $state);
-
-        $this->assertSame(['mode' => 'boolean'], $fullText->getQuery()->wheres[0]['options']);
-    }
-
-    public function test_label_and_placeholder_set_and_their_getters_read(): void
-    {
-        $filter = InputFilter::make('title')->label('Heading')->placeholder('Type...');
-
-        $this->assertSame('Heading', $filter->getLabel());
-        $this->assertSame('Type...', $filter->getPlaceholder());
-    }
-
-    public function test_a_range_query_callback_receives_the_value_as_it_came(): void
-    {
-        $received = null;
-        $filter = NumberRangeFilter::make('id')->query(function ($query, $value) use (&$received) {
-            $received = $value;
-        });
-
-        $filter->apply(Post::query(), DataTableState::fromArray(['filters' => ['id' => ['from' => ' 1 ', 'to' => 'x', 'step' => '2']]]));
-
-        $this->assertSame(['from' => ' 1 ', 'to' => 'x', 'step' => '2'], $received);
-    }
-
-    public function test_a_range_bound_is_trimmed_before_it_is_validated(): void
-    {
-        $query = Post::query();
-
-        DateRangeFilter::make('created_at')->apply($query, DataTableState::fromArray(['filters' => ['created_at' => ['from' => ' 2026-01-01 ']]]));
-
-        $this->assertSame(['2026-01-01'], $query->getBindings());
-    }
-
-    #[DataProvider('droppedNumberBounds')]
-    public function test_a_number_range_drops_a_bound_that_is_no_finite_number(mixed $from): void
-    {
-        $query = Post::query();
-
-        NumberRangeFilter::make('id')->apply($query, DataTableState::fromArray(['filters' => ['id' => ['from' => $from, 'to' => '4']]]));
-
-        $this->assertSame([4], $query->getBindings());
-    }
-
-    public static function droppedNumberBounds(): array
-    {
-        return [
-            'an array' => [['2']],
-            'an infinite number' => ['1e999'],
-        ];
-    }
-
-    public function test_a_number_range_binds_its_bounds_as_numbers(): void
-    {
-        $query = Post::query();
-
-        NumberRangeFilter::make('id')->apply($query, DataTableState::fromArray(['filters' => ['id' => ['from' => '2', 'to' => '4.5']]]));
-
-        $this->assertSame([2, 4.5], $query->getBindings());
-    }
-
-    public function test_a_date_range_matches_the_stored_day_without_a_display_timezone(): void
-    {
-        $query = Post::query();
-
-        DateRangeFilter::make('created_at')->apply($query, DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-01']]]));
-
-        $this->assertSame('Date', $query->getQuery()->wheres[0]['type']);
-    }
-
-    #[DataProvider('dateCasts')]
-    public function test_a_date_range_matches_a_date_cast_as_stored_whatever_the_timezone(string $cast): void
-    {
-        config(['datatable.date.timezone' => 'America/Sao_Paulo']);
-        $model = new class extends Model
-        {
-            protected $table = 'posts';
-        };
-        $model->mergeCasts(['created_at' => $cast]);
-        $query = $model->newQuery();
-
-        DateRangeFilter::make('created_at')->apply($query, DataTableState::fromArray(['filters' => ['created_at' => ['from' => '2026-01-01']]]));
-
-        $this->assertSame('Date', $query->getQuery()->wheres[0]['type']);
-    }
-
-    public static function dateCasts(): array
-    {
-        return [
-            'a date cast with a format' => ['date:Y-m-d'],
-            'an immutable date' => ['immutable_date'],
-            'a date cast in another case' => ['Date'],
-        ];
+        return $this->timezone('UTC');
     }
 }
+
+test('a date range filter follows its date column, set before or after filterable', function () {
+    $dateOnly = fn (DateColumn $column) => (new \ReflectionProperty(DateRangeFilter::class, 'dateOnly'))->getValue($column->getFilter());
+
+    expect($dateOnly(DateColumn::make('born_on')->date()->filterable()))->toBeTrue()
+        ->and($dateOnly(DateColumn::make('created_at')->dateTime()->filterable()))->toBeFalse()
+        ->and($dateOnly(DateColumn::make('created_at')->filterable()))->toBeNull()
+        ->and($dateOnly(DateColumn::make('created_at')->filterable()->dateTime()))->toBeFalse()
+        ->and(DateRangeFilter::make('created_at')->getInputType())->toBe('date');
+});

@@ -12,7 +12,8 @@ use Livewire\Component;
  * Exposes its data table builder as a Livewire #[Computed] property (accessed
  * as `$component->posts`, not called as `$component->posts()`), used to prove
  * that DataTableBuilderResolver correctly detects and reads computed
- * properties instead of attempting a direct method call.
+ * properties instead of attempting a direct method call. $builds counts how
+ * many times the builder is built; reset it around the assertion.
  */
 class ComputedPostsTable extends Component
 {
@@ -25,7 +26,7 @@ class ComputedPostsTable extends Component
     {
         static::$builds++;
 
-        return DataTableBuilder::make(key: 'posts')
+        return DataTableBuilder::make()
             ->for(Post::class)
             ->column(TextColumn::make('title')->sortable())
             ->exportable();

@@ -4,11 +4,11 @@ namespace Datalogix\DataTable\Livewire\Concerns;
 
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Http\DataTableDownloadController;
-use Datalogix\DataTable\Import\ColumnMapping;
 use Datalogix\DataTable\Import\ImportConfiguration;
 use Datalogix\DataTable\Import\ImportErrorReportWriter;
 use Datalogix\DataTable\Import\ImportField;
 use Datalogix\DataTable\Import\ImportFile;
+use Datalogix\DataTable\Import\ImportHeaderMapper;
 use Datalogix\DataTable\Import\Readers\ImportReaderFactory;
 use Datalogix\DataTable\Jobs\ImportDataTableJob;
 use Datalogix\DataTable\Support\AuthContext;
@@ -21,6 +21,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use League\Csv\Exception as CsvException;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Renderless;
 use Livewire\WithFileUploads;
 use LogicException;
 use OpenSpout\Common\Exception\OpenSpoutException;
@@ -31,7 +32,7 @@ trait InteractsWithDataTableImport
     use InteractsWithDataTableJobs;
     use WithFileUploads;
 
-    public $dataTableImportFile = null;
+    public $dataTableImportFile;
 
     /**
      * The table whose import modal was opened last (see openDataTableImport()): the one the file being sent
@@ -93,7 +94,7 @@ trait InteractsWithDataTableImport
     {
         $formats = $this->availableDataTableImportFormats();
 
-        return array_combine($formats, array_map('strtoupper', $formats));
+        return array_combine($formats, array_map(strtoupper(...), $formats));
     }
 
     /**
@@ -105,7 +106,7 @@ trait InteractsWithDataTableImport
         $builder = $this->resolveDataTableBuilder($key);
         $config = $this->requireImportConfiguration($builder);
 
-        if (! $config->authorized($builder)) {
+        if (! $config->isAuthorized($builder)) {
             abort(403);
         }
 
@@ -142,7 +143,7 @@ trait InteractsWithDataTableImport
         $builder = $this->resolveDataTableBuilder($key);
         $config = $this->requireImportConfiguration($builder);
 
-        if (! $config->authorized($builder)) {
+        if (! $config->isAuthorized($builder)) {
             abort(403);
         }
 
@@ -178,110 +179,25 @@ trait InteractsWithDataTableImport
         }
 
         // An empty, broken or header-less file: said under the file field, not as an error page.
-        if (array_filter($header, static fn (mixed $name): bool => trim((string) $name) !== '') === []) {
-            throw ValidationException::withMessages([
-                'dataTableImportFile' => __('The file could not be read as a valid :format file.', [
-                    'format' => strtoupper($extension),
-                ]),
-            ]);
+        if (($problem = ImportHeaderMapper::headerProblem($header, $extension)) !== null) {
+            throw ValidationException::withMessages(['dataTableImportFile' => $problem]);
         }
 
-        if (in_array('', array_map('trim', $header), true)) {
-            throw ValidationException::withMessages([
-                'dataTableImportFile' => __('Every column of the file needs a name in its first row.'),
-            ]);
-        }
-
-        // Rows are read by header name: two columns by one name can't both be read (the job would fail on it).
-        $duplicates = array_unique(array_diff_assoc($header, array_unique($header)));
-
-        if ($duplicates !== []) {
-            throw ValidationException::withMessages([
-                'dataTableImportFile' => __('The file has more than one column named :name.', ['name' => implode(', ', $duplicates)]),
-            ]);
-        }
-
-        $requiredFields = $config->requiredFields();
+        $requiredFields = $config->getRequiredFields();
 
         // A new file of this table: a finished, failed or cancelled import of it makes way for the new mapping.
         unset($this->dataTableImportJobs[$builder->key]);
         $this->dataTableImportTable = $builder->key;
-        $this->dataTableImportHeader = $this->filterDataTableImportHeader($header, $config);
+        $mapper = new ImportHeaderMapper($config);
+        $this->dataTableImportHeader = $mapper->importableHeader($header);
         $this->dataTableImportFields = array_map(
-            static fn (ImportField $field): array => ['name' => $field->name(), 'label' => $field->getLabel(), 'required' => isset($requiredFields[$field->name()])],
-            array_values($config->fields()),
+            static fn (ImportField $field): array => ['name' => $field->getName(), 'label' => $field->getLabel(), 'required' => isset($requiredFields[$field->getName()])],
+            array_values($config->getFields()),
         );
-        $this->dataTableImportMapping = $this->guessDataTableImportMapping($this->dataTableImportHeader, $config);
+        $this->dataTableImportMapping = $mapper->guess($this->dataTableImportHeader);
 
         // A field guessed for two columns is flagged under both selects right away, as when one is picked.
         $this->updatedDataTableImportMapping();
-    }
-
-    protected static function normalizeDataTableImportText(string $value): string
-    {
-        return Str::of($value)->ascii()->lower()->replace(['_', '-', '.'], ' ')->squish()->replace(' ', '')->value();
-    }
-
-    /**
-     * @param  array<int, string>  $headers
-     * @return array<int, string>
-     */
-    protected function filterDataTableImportHeader(array $headers, ImportConfiguration $config): array
-    {
-        $primaryKey = $config->primaryKey();
-
-        if ($primaryKey === null || $config->upsertsByPrimaryKey()) {
-            return $headers;
-        }
-
-        $normalizedPrimaryKey = static::normalizeDataTableImportText($primaryKey);
-
-        return array_values(array_filter(
-            $headers,
-            static fn (string $header): bool => static::normalizeDataTableImportText($header) !== $normalizedPrimaryKey,
-        ));
-    }
-
-    /**
-     * @param  array<int, string>  $headers
-     * @return array<int, string>
-     */
-    protected function guessDataTableImportMapping(array $headers, ImportConfiguration $config): array
-    {
-        $fieldsByNormalizedName = [];
-
-        foreach ($config->fields() as $field) {
-            $fieldsByNormalizedName[static::normalizeDataTableImportText($field->name())] ??= $field->name();
-            $fieldsByNormalizedName[static::normalizeDataTableImportText(__($field->name()))] ??= $field->name();
-            $fieldsByNormalizedName[static::normalizeDataTableImportText($field->getLabel())] ??= $field->name();
-            // As the export writes its header: translated.
-            $fieldsByNormalizedName[static::normalizeDataTableImportText(__($field->getLabel()))] ??= $field->name();
-        }
-
-        $mapping = [];
-
-        foreach ($headers as $position => $header) {
-            $mapping[$position] = $fieldsByNormalizedName[static::normalizeDataTableImportText($header)] ?? '';
-        }
-
-        return $mapping;
-    }
-
-    /**
-     * The mapping by header name, which is what the import reads rows by.
-     *
-     * @return array<string, string>
-     */
-    protected function dataTableImportMappingByHeader(): array
-    {
-        $mapping = [];
-
-        foreach ($this->dataTableImportMapping as $key => $field) {
-            $header = is_int($key) && array_key_exists($key, $this->dataTableImportHeader) ? $this->dataTableImportHeader[$key] : (string) $key;
-            $mapping[$header] = is_string($field) ? $field : '';
-        }
-
-        return $mapping;
     }
 
     public function runDataTableImport(string $key): void
@@ -289,7 +205,7 @@ trait InteractsWithDataTableImport
         $builder = $this->resolveDataTableBuilder($key);
         $config = $this->requireImportConfiguration($builder);
 
-        if (! $config->authorized($builder)) {
+        if (! $config->isAuthorized($builder)) {
             abort(403);
         }
 
@@ -311,8 +227,8 @@ trait InteractsWithDataTableImport
 
         $this->validateDataTableImportMapping($config);
 
-        $sync = $config->asyncThreshold() === null
-            || $this->countDataTableImportRows($extension, $config->asyncThreshold(), $config->getChunkSize()) < $config->asyncThreshold();
+        $sync = $config->getAsyncThreshold() === null
+            || $this->countDataTableImportRows($extension, $config->getAsyncThreshold(), $config->getChunkSize()) < $config->getAsyncThreshold();
 
         $disk = ImportFile::disk();
         $importId = (string) Str::uuid();
@@ -324,11 +240,11 @@ trait InteractsWithDataTableImport
         $job = new ImportDataTableJob(
             componentName: $this->getName(),
             dataTableKey: $builder->key,
-            mountState: MountStateSnapshot::capture($this, $config->mountStateProperties()),
+            mountState: MountStateSnapshot::capture($this, $config->getMountStateProperties()),
             disk: $disk,
             path: $path,
             format: $extension,
-            columnMapping: $this->dataTableImportMappingByHeader(),
+            columnMapping: ImportHeaderMapper::byHeader($this->dataTableImportMapping, $this->dataTableImportHeader),
             importId: $importId,
             auth: AuthContext::capture(),
             locale: app()->getLocale(),
@@ -386,7 +302,26 @@ trait InteractsWithDataTableImport
      */
     public function refreshDataTableImportStatus(?string $key = null): void
     {
-        $this->refreshDataTableJobStatus('import', $key, ['The import is no longer being tracked. Check the table before importing the file again.', []]);
+        $this->refreshDataTableJobStatus('import', $key, $this->dataTableImportGoneMessage());
+    }
+
+    /**
+     * Where $key's import is at, for its modal to show without rendering the table (see pollDataTableJob()).
+     *
+     * @return array{status: string|null, message: string}
+     */
+    #[Renderless]
+    public function pollDataTableImportStatus(string $key): array
+    {
+        return $this->pollDataTableJob('import', $key, $this->dataTableImportGoneMessage());
+    }
+
+    /**
+     * @return array{0: string, 1: array<string, mixed>}
+     */
+    protected function dataTableImportGoneMessage(): array
+    {
+        return ['The import is no longer being tracked. Check the table before importing the file again.', []];
     }
 
     /**
@@ -480,9 +415,9 @@ trait InteractsWithDataTableImport
 
     protected function requireImportConfiguration(DataTableBuilder $builder): ImportConfiguration
     {
-        $config = $builder->importConfiguration();
+        $config = $builder->getImportConfiguration();
 
-        if (! $config) {
+        if (! $config instanceof ImportConfiguration) {
             throw new LogicException("Data table [{$builder->key}] is not importable.");
         }
 
@@ -495,7 +430,7 @@ trait InteractsWithDataTableImport
      */
     protected function validateDataTableImportMapping(ImportConfiguration $config): void
     {
-        $messages = $this->dataTableImportMappingErrors($config, requireOne: true);
+        $messages = (new ImportHeaderMapper($config))->errors($this->dataTableImportMapping, $this->dataTableImportHeader, requireOne: true);
 
         if ($messages !== []) {
             throw ValidationException::withMessages($messages);
@@ -519,40 +454,9 @@ trait InteractsWithDataTableImport
             array_keys($this->dataTableImportMapping),
         )]);
 
-        foreach ($this->dataTableImportMappingErrors($config, requireOne: false) as $field => $message) {
+        foreach ((new ImportHeaderMapper($config))->errors($this->dataTableImportMapping, $this->dataTableImportHeader, requireOne: false) as $field => $message) {
             $this->addError($field, $message);
         }
-    }
-
-    /**
-     * @return array<string, string> The error of each select (by its model) that the mapping fails on.
-     */
-    protected function dataTableImportMappingErrors(ImportConfiguration $config, bool $requireOne): array
-    {
-        $mapping = new ColumnMapping($this->dataTableImportMappingByHeader(), array_keys($config->fields()));
-
-        if ($requireOne && $mapping->mappedFields() === []) {
-            return ['dataTableImportMapping' => __('Match at least one file column to a field.')];
-        }
-
-        $unmatched = $requireOne ? array_diff_key($config->requiredFields(), array_flip($mapping->mappedFields())) : [];
-
-        if ($unmatched !== []) {
-            return ['dataTableImportMapping' => __('Match a file column to each required field: :fields.', [
-                'fields' => implode(', ', array_map(static fn (ImportField $field): string => __($field->getLabel()), $unmatched)),
-            ])];
-        }
-
-        $duplicates = $mapping->duplicateTargets();
-        $messages = [];
-
-        foreach ($this->dataTableImportMapping as $position => $field) {
-            if (in_array($field, $duplicates, true)) {
-                $messages["dataTableImportMapping.{$position}"] = __('This field is already matched to another file column.');
-            }
-        }
-
-        return $messages;
     }
 
     protected function validateDataTableImportFile(): void

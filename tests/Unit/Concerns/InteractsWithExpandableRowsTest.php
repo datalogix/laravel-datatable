@@ -7,69 +7,62 @@ use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Contracts\Support\Htmlable;
 
-class InteractsWithExpandableRowsTest extends TestCase
-{
-    public function test_is_expandable_is_false_by_default(): void
+uses(TestCase::class);
+
+test('is expandable is false by default', function () {
+    $builder = DataTableBuilder::make(key: 'expandable-none')->for(Post::class);
+
+    expect($builder->isExpandable())->toBeFalse();
+});
+
+test('is expandable is true once configured', function () {
+    $builder = DataTableBuilder::make(key: 'expandable-configured')
+        ->for(Post::class)
+        ->expandable(fn ($row) => 'details');
+
+    expect($builder->isExpandable())->toBeTrue();
+});
+
+test('build row expansion renders a plain string return value', function () {
+    $post = Post::create(['title' => 'Hello']);
+
+    $builder = DataTableBuilder::make(key: 'expandable-string')
+        ->for(Post::class)
+        ->expandable(fn ($row) => "Details for {$row->title}");
+
+    expect($builder->buildRowExpansion($post))->toBe('Details for Hello');
+});
+
+test('build row expansion escapes a plain string return value', function () {
+    $builder = DataTableBuilder::make(key: 'expandable-escaped')
+        ->for(Post::class)
+        ->expandable(fn ($row) => '<b>bold</b>');
+
+    expect($builder->buildRowExpansion(null))->toBe('&lt;b&gt;bold&lt;/b&gt;');
+});
+
+test('build row expansion renders an htmlable return value as is', function () {
+    $html = new class implements Htmlable
     {
-        $builder = DataTableBuilder::make(key: 'expandable-none')->for(Post::class);
-
-        $this->assertFalse($builder->isExpandable());
-    }
-
-    public function test_is_expandable_is_true_once_configured(): void
-    {
-        $builder = DataTableBuilder::make(key: 'expandable-configured')
-            ->for(Post::class)
-            ->expandable(fn ($row) => 'details');
-
-        $this->assertTrue($builder->isExpandable());
-    }
-
-    public function test_build_row_expansion_renders_a_plain_string_return_value(): void
-    {
-        $post = Post::create(['title' => 'Hello']);
-
-        $builder = DataTableBuilder::make(key: 'expandable-string')
-            ->for(Post::class)
-            ->expandable(fn ($row) => "Details for {$row->title}");
-
-        $this->assertSame('Details for Hello', $builder->buildRowExpansion($post));
-    }
-
-    public function test_build_row_expansion_escapes_a_plain_string_return_value(): void
-    {
-        $builder = DataTableBuilder::make(key: 'expandable-escaped')
-            ->for(Post::class)
-            ->expandable(fn ($row) => '<b>bold</b>');
-
-        $this->assertSame('&lt;b&gt;bold&lt;/b&gt;', $builder->buildRowExpansion(null));
-    }
-
-    public function test_build_row_expansion_renders_an_htmlable_return_value_as_is(): void
-    {
-        $html = new class implements Htmlable
+        public function toHtml(): string
         {
-            public function toHtml(): string
-            {
-                return '<strong>raw</strong>';
-            }
-        };
+            return '<strong>raw</strong>';
+        }
+    };
 
-        $builder = DataTableBuilder::make(key: 'expandable-htmlable')
-            ->for(Post::class)
-            ->expandable(fn ($row) => $html);
+    $builder = DataTableBuilder::make(key: 'expandable-htmlable')
+        ->for(Post::class)
+        ->expandable(fn ($row) => $html);
 
-        $this->assertSame('<strong>raw</strong>', $builder->buildRowExpansion(null));
-    }
+    expect($builder->buildRowExpansion(null))->toBe('<strong>raw</strong>');
+});
 
-    public function test_build_row_expansion_renders_a_view_return_value(): void
-    {
-        $post = Post::create(['title' => 'Hello']);
+test('build row expansion renders a view return value', function () {
+    $post = Post::create(['title' => 'Hello']);
 
-        $builder = DataTableBuilder::make(key: 'expandable-view')
-            ->for(Post::class)
-            ->expandable(fn ($row) => view('fixtures::simple-view', ['row' => $row]));
+    $builder = DataTableBuilder::make(key: 'expandable-view')
+        ->for(Post::class)
+        ->expandable(fn ($row) => view('fixtures::simple-view', ['row' => $row]));
 
-        $this->assertSame('<p>Expanded Hello</p>', trim($builder->buildRowExpansion($post)));
-    }
-}
+    expect(trim($builder->buildRowExpansion($post)))->toBe('<p>Expanded Hello</p>');
+});

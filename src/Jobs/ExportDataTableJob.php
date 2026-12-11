@@ -6,6 +6,7 @@ use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Events\DataTableExportFinished;
 use Datalogix\DataTable\Exceptions\DataTableJobCancelledException;
 use Datalogix\DataTable\Exceptions\DataTableJobException;
+use Datalogix\DataTable\Export\ExportConfiguration;
 use Datalogix\DataTable\Export\ExportFile;
 use Datalogix\DataTable\Jobs\Concerns\HandlesDataTableJobFailure;
 use Datalogix\DataTable\Support\AuthContext;
@@ -70,13 +71,13 @@ class ExportDataTableJob implements ShouldQueue
         MountStateSnapshot::replay($component, $this->mountState);
 
         $builder = DataTableBuilderResolver::resolve($component, $this->dataTableKey);
-        $config = $builder->exportConfiguration();
+        $config = $builder->getExportConfiguration();
 
-        if (! $config) {
+        if (! $config instanceof ExportConfiguration) {
             throw new LogicException("Data table [{$this->dataTableKey}] is not exportable.");
         }
 
-        if (! $config->authorized($builder)) {
+        if (! $config->isAuthorized($builder)) {
             throw new DataTableJobException("Data table [{$this->dataTableKey}] export is no longer authorized.", 'You are no longer allowed to export this table.');
         }
 

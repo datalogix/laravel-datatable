@@ -4,76 +4,81 @@ namespace Datalogix\DataTable\Tests\Feature;
 
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
+use Datalogix\DataTable\Tests\Fixtures\PostsTableWithFilterableColumn;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithPinnableColumns;
 use Datalogix\DataTable\Tests\Support\ComparesTallKitColumnAttributes;
+use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Livewire\Livewire;
 
+uses(TestCase::class, ComparesTallKitColumnAttributes::class, RendersTallKitStubs::class);
+
+test('the table is told whether columns can be pinned', function () {
+    expect(columnPinnableHtml(PostsTableWithPinnableColumns::class))->toMatch('/<tk:table [^>]*\bpinnable="pinnable"/');
+    $this->assertDoesNotMatchRegularExpression('/<tk:table [^>]*\bpinnable=/', columnPinnableHtml(PostsTable::class));
+});
+
+test('each header and body cell is told whether its column can be pinned', function () {
+    Post::create(['title' => 'Hello', 'slug' => 'hello']);
+
+    $html = columnPinnableHtml(PostsTableWithPinnableColumns::class);
+
+    expect($html)->toMatch('/<tk:table.column name="slug"[^>]* pinnable="pinnable"/');
+    expect($html)->toMatch('/<tk:table.cell wire:key="cell-1-slug" column="slug" pinnable="pinnable"/');
+    $this->assertDoesNotMatchRegularExpression('/<tk:table.column name="is_admin"[^>]* pinnable=/', $html);
+    $this->assertDoesNotMatchRegularExpression('/<tk:table.cell wire:key="cell-1-is_admin"[^>]* pinnable=/', $html);
+});
+
+test('the user can not pin columns unless the table or a column says so', function () {
+    config(['datatable.pinnable_columns' => false, 'datatable.draggable_columns' => false, 'datatable.resizable_columns' => false, 'datatable.toggleable_columns' => false]);
+
+    $html = columnPinnableHtml(PostsTableWithFilterableColumn::class);
+
+    $this->assertStringNotContainsString('label="Reset columns"', $html);
+
+    // The filter row is there, its cells carry their column, and none of them can be pinned.
+    foreach (['title', 'slug'] as $column) {
+        $this->assertStringContainsString($this->filterCellHtml($this->tallKitColumnAttributes($column)), $html);
+    }
+
+    $this->assertStringNotContainsString($this->tallKitColumnAttributeName('column-pinned'), $html);
+    $this->assertStringNotContainsString($this->tallKitColumnAttributeName('column-sticky'), $html);
+});
+
+test('columns can be made pinnable through config', function () {
+    config(['datatable.pinnable_columns' => true, 'datatable.draggable_columns' => false, 'datatable.resizable_columns' => false]);
+
+    Livewire::test(PostsTable::class)
+        ->assertSeeHtml('label="Reset columns"');
+});
+
+test('the settings menu resets the pins too', function () {
+    config(['datatable.draggable_columns' => false, 'datatable.resizable_columns' => false]);
+
+    Livewire::test(PostsTableWithPinnableColumns::class)
+        ->assertSeeHtml('label="Reset columns"')
+        ->assertSeeHtml('x-on:click="columnReset()"');
+});
+
+test('the filter row cell of a pinnable column follows the pin of its column', function () {
+    Livewire::test(PostsTableWithPinnableColumns::class)
+        ->assertSeeHtml($this->filterCellHtml($this->tallKitColumnAttributes('slug', pinnable: true)));
+});
+
+test('the filter row cell of a column that starts pinned is pinned from the start and can be unpinned', function () {
+    Livewire::test(PostsTableWithPinnableColumns::class)
+        ->assertSeeHtml($this->filterCellHtml($this->tallKitColumnAttributes('title', sticky: 'left', pinnable: true)));
+});
+
+test('the filter row cell of a column that opts out of pinning is never pinned', function () {
+    Livewire::test(PostsTableWithPinnableColumns::class)
+        ->assertSeeHtml($this->filterCellHtml($this->tallKitColumnAttributes('is_admin')));
+});
+
 /**
- * Pinning itself (the pin button, the offsets, what is kept in the browser) is done by the table of tallkit; what
- * the data table decides is whether the user can pin, which columns, and which start pinned, and it hands that to
- * the table.
+ * The component as it renders, entities decoded.
  */
-class DataTableColumnPinnableTest extends TestCase
+function columnPinnableHtml(string $component): string
 {
-    use ComparesTallKitColumnAttributes;
-
-    public function test_the_table_is_told_whether_columns_can_be_pinned(): void
-    {
-        Livewire::test(PostsTableWithPinnableColumns::class)
-            ->assertSeeHtml(':pinnable="$builder->hasColumnPinnable()"');
-    }
-
-    public function test_each_header_and_body_cell_is_told_whether_its_column_can_be_pinned(): void
-    {
-        Post::create(['title' => 'Hello', 'slug' => 'hello']);
-
-        Livewire::test(PostsTableWithPinnableColumns::class)
-            ->assertSeeHtml(':pinnable="$pinnable && $builder->isColumnPinnable($column)"')
-            ->assertSeeHtml(':pinnable="$hasPinnableColumns && $builder->isColumnPinnable($column)"');
-    }
-
-    public function test_the_user_can_not_pin_columns_unless_the_table_or_a_column_says_so(): void
-    {
-        config(['datatable.column_pinnable' => false, 'datatable.column_draggable' => false, 'datatable.column_resizable' => false, 'datatable.column_toggle' => false]);
-
-        Livewire::test(PostsTable::class)
-            ->assertDontSeeHtml('label="Reset columns"')
-            ->assertDontSeeHtml('x-bind:'.$this->tallKitColumnAttributeName('column-pinned'));
-    }
-
-    public function test_columns_can_be_made_pinnable_through_config(): void
-    {
-        config(['datatable.column_pinnable' => true, 'datatable.column_draggable' => false, 'datatable.column_resizable' => false]);
-
-        Livewire::test(PostsTable::class)
-            ->assertSeeHtml('label="Reset columns"');
-    }
-
-    public function test_the_settings_menu_resets_the_pins_too(): void
-    {
-        config(['datatable.column_draggable' => false, 'datatable.column_resizable' => false]);
-
-        Livewire::test(PostsTableWithPinnableColumns::class)
-            ->assertSeeHtml('label="Reset columns"')
-            ->assertSeeHtml('x-on:click="columnReset()"');
-    }
-
-    public function test_the_filter_row_cell_of_a_pinnable_column_follows_the_pin_of_its_column(): void
-    {
-        Livewire::test(PostsTableWithPinnableColumns::class)
-            ->assertSeeHtml($this->filterCellHtml($this->tallKitColumnAttributes('slug', pinnable: true)));
-    }
-
-    public function test_the_filter_row_cell_of_a_column_that_starts_pinned_is_pinned_from_the_start_and_can_be_unpinned(): void
-    {
-        Livewire::test(PostsTableWithPinnableColumns::class)
-            ->assertSeeHtml($this->filterCellHtml($this->tallKitColumnAttributes('title', sticky: 'left', pinnable: true)));
-    }
-
-    public function test_the_filter_row_cell_of_a_column_that_opts_out_of_pinning_is_never_pinned(): void
-    {
-        Livewire::test(PostsTableWithPinnableColumns::class)
-            ->assertSeeHtml($this->filterCellHtml($this->tallKitColumnAttributes('is_admin')));
-    }
+    return html_entity_decode(Livewire::test($component)->html(), ENT_QUOTES);
 }

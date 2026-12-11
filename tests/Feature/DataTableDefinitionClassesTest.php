@@ -9,6 +9,8 @@ use Datalogix\DataTable\Export\ExportDefinition;
 use Datalogix\DataTable\Import\ImportDefinition;
 use Datalogix\DataTable\Import\UpsertStrategy;
 use Datalogix\DataTable\Jobs\ExportDataTableJob;
+use Datalogix\DataTable\Jobs\ImportDataTableJob;
+use Datalogix\DataTable\Support\DataTableStatusStore;
 use Datalogix\DataTable\Support\DefinitionResolver;
 use Datalogix\DataTable\Tests\Fixtures\ExportSettings;
 use Datalogix\DataTable\Tests\Fixtures\Post;
@@ -21,114 +23,143 @@ use InvalidArgumentException;
 use Livewire\Livewire;
 use TypeError;
 
-class DataTableDefinitionClassesTest extends TestCase
+uses(TestCase::class);
+
+function definitionClassesBuilder(): DataTableBuilder
 {
-    protected function builder(): DataTableBuilder
-    {
-        return DataTableBuilder::make(key: 'definitions')
-            ->for(Post::class)
-            ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'));
-    }
-
-    public function test_an_export_class_given_by_name_is_built_by_the_container_and_configures_the_export(): void
-    {
-        $config = $this->builder()->exportable(PostsExport::class)->exportConfiguration();
-
-        // PostsExport's constructor got ExportSettings from the container, which hides "slug".
-        $this->assertTrue($config->isColumnExportable('title'));
-        $this->assertFalse($config->isColumnExportable('slug'));
-        $this->assertSame(2, $config->getChunkSize());
-    }
-
-    public function test_the_container_can_hand_the_class_a_dependency_of_the_app(): void
-    {
-        $this->app->instance(ExportSettings::class, new ExportSettings(hiddenColumns: ['title']));
-
-        $config = $this->builder()->exportable(PostsExport::class)->exportConfiguration();
-
-        $this->assertFalse($config->isColumnExportable('title'));
-        $this->assertTrue($config->isColumnExportable('slug'));
-    }
-
-    public function test_an_export_class_can_be_given_already_made(): void
-    {
-        $config = $this->builder()->exportable(new PostsExport(new ExportSettings([])))->exportConfiguration();
-
-        $this->assertTrue($config->isColumnExportable('slug'));
-    }
-
-    public function test_an_anonymous_class_works_too(): void
-    {
-        $config = $this->builder()->exportable(new class implements ExportDefinition
-        {
-            public function configure(ExportConfiguration $config): void
-            {
-                $config->async(10);
-            }
-        })->exportConfiguration();
-
-        $this->assertSame(10, $config->asyncThreshold());
-    }
-
-    public function test_an_import_class_configures_the_import(): void
-    {
-        $config = $this->builder()->importable(PostsImport::class)->importConfiguration();
-
-        $this->assertSame(UpsertStrategy::Upsert, $config->strategy());
-        $this->assertSame(['slug'], $config->upsertKeys());
-        $this->assertTrue($config->findField('title')->isRequired());
-        $this->assertSame('Título', $config->findField('title')->getLabel());
-    }
-
-    public function test_a_closure_and_nothing_at_all_still_work(): void
-    {
-        $this->assertFalse($this->builder()->exportable(fn ($config) => $config->except(['slug']))->exportConfiguration()->isColumnExportable('slug'));
-        $this->assertTrue($this->builder()->exportable()->isExportable());
-        $this->assertTrue($this->builder()->importable()->isImportable());
-    }
-
-    public function test_a_class_that_is_not_a_definition_is_refused(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('['.PostsImport::class.'] must implement ['.ExportDefinition::class.'].');
-
-        $this->builder()->exportable(PostsImport::class);
-    }
-
-    public function test_an_object_that_is_not_a_definition_is_refused_by_the_signature(): void
-    {
-        $this->expectException(TypeError::class);
-
-        $this->builder()->importable(new PostsExport(new ExportSettings));
-    }
-
-    public function test_the_resolver_names_what_an_object_is_missing(): void
-    {
-        $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('['.PostsExport::class.'] must implement ['.ImportDefinition::class.'].');
-
-        DefinitionResolver::resolve(new PostsExport(new ExportSettings), ImportDefinition::class);
-    }
-
-    public function test_a_background_export_rebuilds_the_class_based_export_in_the_worker(): void
-    {
-        Storage::fake('local');
-        Post::create(['title' => 'Hello', 'slug' => 'hello']);
-
-        (new ExportDataTableJob(
-            componentName: Livewire::test(PostsTableWithDefinitionClasses::class)->instance()->getName(),
-            dataTableKey: 'posts',
-            mountState: [],
-            format: 'csv',
-            state: null,
-            columns: null,
-            exportId: 'definitions',
-        ))->handle();
-
-        $content = Storage::disk('local')->get('datatable-exports/definitions.csv');
-
-        $this->assertStringContainsString('Hello', $content);
-        $this->assertStringNotContainsString('hello', $content);
-    }
+    return DataTableBuilder::make(key: 'definitions')
+        ->for(Post::class)
+        ->column(TextColumn::make('title'))
+        ->column(TextColumn::make('slug'));
 }
+
+test('an export class given by name is built by the container and configures the export', function () {
+    $config = definitionClassesBuilder()->exportable(PostsExport::class)->getExportConfiguration();
+
+    // PostsExport's constructor got ExportSettings from the container, which hides "slug".
+    expect($config->isColumnExportable('title'))->toBeTrue();
+    expect($config->isColumnExportable('slug'))->toBeFalse();
+    expect($config->getChunkSize())->toBe(2);
+});
+
+test('the container can hand the class a dependency of the app', function () {
+    $this->app->instance(ExportSettings::class, new ExportSettings(hiddenColumns: ['title']));
+
+    $config = definitionClassesBuilder()->exportable(PostsExport::class)->getExportConfiguration();
+
+    expect($config->isColumnExportable('title'))->toBeFalse();
+    expect($config->isColumnExportable('slug'))->toBeTrue();
+});
+
+test('an export class can be given already made', function () {
+    $config = definitionClassesBuilder()->exportable(new PostsExport(new ExportSettings([])))->getExportConfiguration();
+
+    expect($config->isColumnExportable('slug'))->toBeTrue();
+});
+
+test('an anonymous class works too', function () {
+    $config = definitionClassesBuilder()->exportable(new class implements ExportDefinition
+    {
+        public function configure(ExportConfiguration $config): void
+        {
+            $config->async(10);
+        }
+    })->getExportConfiguration();
+
+    expect($config->getAsyncThreshold())->toBe(10);
+});
+
+test('an import class configures the import', function () {
+    $config = definitionClassesBuilder()->importable(PostsImport::class)->getImportConfiguration();
+
+    expect($config->getStrategy())->toBe(UpsertStrategy::Upsert);
+    expect($config->getUpsertKeys())->toBe(['slug']);
+    expect($config->findField('title')->isRequired())->toBeTrue();
+    expect($config->findField('title')->getLabel())->toBe('Título');
+});
+
+test('a closure and nothing at all still work', function () {
+    expect(definitionClassesBuilder()->exportable(fn ($config) => $config->except(['slug']))->getExportConfiguration()->isColumnExportable('slug'))->toBeFalse();
+    expect(definitionClassesBuilder()->exportable()->isExportable())->toBeTrue();
+    expect(definitionClassesBuilder()->importable()->isImportable())->toBeTrue();
+});
+
+test('a class that is not a definition is refused', function () {
+    $this->expectException(InvalidArgumentException::class);
+    $this->expectExceptionMessage('['.PostsImport::class.'] must implement ['.ExportDefinition::class.'].');
+
+    definitionClassesBuilder()->exportable(PostsImport::class);
+});
+
+test('an object that is not a definition is refused by the signature', function () {
+    $this->expectException(TypeError::class);
+
+    definitionClassesBuilder()->importable(new PostsExport(new ExportSettings));
+});
+
+test('the resolver names what an object is missing', function () {
+    $this->expectException(InvalidArgumentException::class);
+    $this->expectExceptionMessage('['.PostsExport::class.'] must implement ['.ImportDefinition::class.'].');
+
+    DefinitionResolver::resolve(new PostsExport(new ExportSettings), ImportDefinition::class);
+});
+
+test('a background export rebuilds the class based export in the worker', function () {
+    Post::create(['title' => 'Hello', 'slug' => 'hello']);
+
+    (new ExportDataTableJob(
+        componentName: Livewire::test(PostsTableWithDefinitionClasses::class)->instance()->getName(),
+        dataTableKey: 'posts',
+        mountState: [],
+        format: 'csv',
+        state: null,
+        columns: null,
+        exportId: 'definitions',
+    ))->handle();
+
+    $content = Storage::disk('local')->get('datatable-exports/definitions.csv');
+
+    $this->assertStringContainsString('Hello', $content);
+    $this->assertStringNotContainsString('hello', $content);
+});
+
+test('a background export builds the class with the apps dependency in the worker', function () {
+    Post::create(['title' => 'Hello', 'slug' => 'hello']);
+    $this->app->instance(ExportSettings::class, new ExportSettings(hiddenColumns: ['title']));
+
+    (new ExportDataTableJob(
+        componentName: Livewire::test(PostsTableWithDefinitionClasses::class)->instance()->getName(),
+        dataTableKey: 'posts',
+        mountState: [],
+        format: 'csv',
+        state: null,
+        columns: null,
+        exportId: 'definitions',
+    ))->handle();
+
+    $content = Storage::disk('local')->get('datatable-exports/definitions.csv');
+
+    $this->assertStringContainsString('hello', $content);
+    $this->assertStringNotContainsString('Hello', $content);
+});
+
+test('a background import rebuilds the class based import in the worker', function () {
+    Post::create(['title' => 'Old', 'slug' => 'hello']);
+    Storage::disk('local')->put('datatable-imports/definitions.csv', "Title,Slug\nHello,hello\nNew,new\n");
+    DataTableStatusStore::start('import', 'definitions');
+
+    (new ImportDataTableJob(
+        componentName: Livewire::test(PostsTableWithDefinitionClasses::class)->instance()->getName(),
+        dataTableKey: 'posts',
+        mountState: [],
+        disk: 'local',
+        path: 'datatable-imports/definitions.csv',
+        format: 'csv',
+        columnMapping: ['Title' => 'title', 'Slug' => 'slug'],
+        importId: 'definitions',
+    ))->handle();
+
+    // PostsImport upserts by slug: "hello" is updated in place, "new" is created.
+    expect(Post::count())->toBe(2);
+    expect(Post::orderBy('slug')->pluck('title', 'slug')->all())->toBe(['hello' => 'Hello', 'new' => 'New']);
+});

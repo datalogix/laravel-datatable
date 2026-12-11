@@ -5,113 +5,96 @@ namespace Datalogix\DataTable\Tests\Unit;
 use Datalogix\DataTable\Columns\ImageColumn;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Facades\Storage;
-use ReflectionProperty;
 
-class ImageColumnTest extends TestCase
-{
-    public function test_configure_sets_the_image_view(): void
-    {
-        $column = ImageColumn::make('avatar');
+uses(TestCase::class);
 
-        $property = new ReflectionProperty($column, 'view');
+test('get url returns null for a blank value', function () {
+    $column = ImageColumn::make('avatar');
 
-        $this->assertSame('datatable::columns.image', $property->getValue($column));
-    }
+    expect($column->getUrl(null))->toBeNull();
+    expect($column->getUrl(''))->toBeNull();
+});
 
-    public function test_resolve_url_returns_null_for_a_blank_value(): void
-    {
-        $column = ImageColumn::make('avatar');
+test('get url passes through absolute and data urls untouched', function () {
+    $column = ImageColumn::make('avatar');
 
-        $this->assertNull($column->resolveUrl(null));
-        $this->assertNull($column->resolveUrl(''));
-    }
+    expect($column->getUrl('http://example.com/a.png'))->toBe('http://example.com/a.png');
+    expect($column->getUrl('https://example.com/a.png'))->toBe('https://example.com/a.png');
+    expect($column->getUrl('//example.com/a.png'))->toBe('//example.com/a.png');
+    expect($column->getUrl('data:image/png;base64,abc'))->toBe('data:image/png;base64,abc');
+});
 
-    public function test_resolve_url_passes_through_absolute_and_data_urls_untouched(): void
-    {
-        $column = ImageColumn::make('avatar');
+test('get url drops a data url that is not an image', function () {
+    $column = ImageColumn::make('avatar');
 
-        $this->assertSame('http://example.com/a.png', $column->resolveUrl('http://example.com/a.png'));
-        $this->assertSame('https://example.com/a.png', $column->resolveUrl('https://example.com/a.png'));
-        $this->assertSame('//example.com/a.png', $column->resolveUrl('//example.com/a.png'));
-        $this->assertSame('data:image/png;base64,abc', $column->resolveUrl('data:image/png;base64,abc'));
-    }
+    expect($column->getUrl('data:text/html,<script>alert(1)</script>'))->toBeNull();
+    expect($column->getUrl('DATA:text/html;base64,PHNjcmlwdD4='))->toBeNull();
+});
 
-    public function test_resolve_url_drops_a_data_url_that_is_not_an_image(): void
-    {
-        $column = ImageColumn::make('avatar');
+test('get url resolves a relative path through the configured disk', function () {
+    Storage::fake('public');
 
-        $this->assertNull($column->resolveUrl('data:text/html,<script>alert(1)</script>'));
-        $this->assertNull($column->resolveUrl('DATA:text/html;base64,PHNjcmlwdD4='));
-    }
+    $column = ImageColumn::make('avatar');
 
-    public function test_resolve_url_resolves_a_relative_path_through_the_configured_disk(): void
-    {
-        Storage::fake('public');
+    expect($column->getUrl('avatars/1.png'))->toBe(Storage::disk('public')->url('avatars/1.png'));
+});
 
-        $column = ImageColumn::make('avatar');
+test('disk changes which disk is used to resolve the url', function () {
+    Storage::fake('other');
 
-        $this->assertSame(Storage::disk('public')->url('avatars/1.png'), $column->resolveUrl('avatars/1.png'));
-    }
+    $column = ImageColumn::make('avatar')->disk('other');
 
-    public function test_disk_changes_which_disk_is_used_to_resolve_the_url(): void
-    {
-        Storage::fake('other');
+    expect($column->getUrl('avatars/1.png'))->toBe(Storage::disk('other')->url('avatars/1.png'));
+});
 
-        $column = ImageColumn::make('avatar')->disk('other');
+test('classes round trip', function () {
+    $column = ImageColumn::make('avatar');
 
-        $this->assertSame(Storage::disk('other')->url('avatars/1.png'), $column->resolveUrl('avatars/1.png'));
-    }
+    expect($column->getClasses())->toBe('h-16 w-16');
 
-    public function test_size_and_get_size_round_trip(): void
-    {
-        $column = ImageColumn::make('avatar');
+    $column->classes('h-8 w-8');
 
-        $this->assertSame('h-16 w-16', $column->getSize());
+    expect($column->getClasses())->toBe('h-8 w-8');
+});
 
-        $column->size('h-8 w-8');
+test('build renders the image tag when a url resolves', function () {
+    $column = ImageColumn::make('avatar');
 
-        $this->assertSame('h-8 w-8', $column->getSize());
-    }
+    $html = $column->build(['avatar' => 'http://example.com/a.png']);
 
-    public function test_build_renders_the_image_tag_when_a_url_resolves(): void
-    {
-        $column = ImageColumn::make('avatar');
+    $this->assertStringContainsString('src="http://example.com/a.png"', $html);
+    $this->assertStringContainsString('alt="Avatar"', $html);
+    $this->assertStringContainsString('h-16 w-16', $html);
+    $this->assertStringContainsString('loading="lazy"', $html);
+});
 
-        $html = $column->build(['avatar' => 'http://example.com/a.png']);
+test('build renders nothing when the value is blank', function () {
+    $column = ImageColumn::make('avatar');
 
-        $this->assertStringContainsString('src="http://example.com/a.png"', $html);
-        $this->assertStringContainsString('alt="Avatar"', $html);
-        $this->assertStringContainsString('h-16 w-16', $html);
-        $this->assertStringContainsString('loading="lazy"', $html);
-    }
+    expect(trim($column->build(['avatar' => null])))->toBe('');
+});
 
-    public function test_build_renders_nothing_when_the_value_is_blank(): void
-    {
-        $column = ImageColumn::make('avatar');
+test('build renders no image for a data url that is not an image', function () {
+    $this->assertStringNotContainsString('<img', ImageColumn::make('avatar')->build(['avatar' => 'data:text/html,x']));
+});
 
-        $this->assertSame('', trim($column->build(['avatar' => null])));
-    }
+test('a list of images shows each one', function () {
+    $html = ImageColumn::make('photos')->build(['photos' => ['http://example.com/a.png', '', 'http://example.com/b.png']]);
 
-    public function test_a_list_of_images_shows_each_one(): void
-    {
-        $html = ImageColumn::make('photos')->build(['photos' => ['http://example.com/a.png', '', 'http://example.com/b.png']]);
+    $this->assertStringContainsString('src="http://example.com/a.png"', $html);
+    $this->assertStringContainsString('src="http://example.com/b.png"', $html);
+    expect(substr_count($html, '<img'))->toBe(2);
+});
 
-        $this->assertStringContainsString('src="http://example.com/a.png"', $html);
-        $this->assertStringContainsString('src="http://example.com/b.png"', $html);
-        $this->assertSame(2, substr_count($html, '<img'));
-    }
+test('a subclass can build the url from the row', function () {
+    $column = TenantImageColumn::make('avatar');
 
-    public function test_a_subclass_can_build_the_url_from_the_row(): void
-    {
-        $column = TenantImageColumn::make('avatar');
-
-        $this->assertStringContainsString('src="https://cdn.example.com/acme/a.png"', $column->build(['avatar' => 'a.png', 'tenant' => 'acme']));
-    }
-}
+    $this->assertStringContainsString('src="https://cdn.example.com/acme/a.png"', $column->build(['avatar' => 'a.png', 'tenant' => 'acme']));
+});
 
 class TenantImageColumn extends ImageColumn
 {
-    public function resolveUrl(mixed $value, mixed $row = null): ?string
+    public function getUrl(mixed $value, mixed $row = null): ?string
     {
         return "https://cdn.example.com/{$row['tenant']}/{$value}";
     }

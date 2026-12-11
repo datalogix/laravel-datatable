@@ -72,6 +72,9 @@ class PostWithRelations extends Model
         return $this->morphTo();
     }
 
+    /**
+     * Not a relation: it takes a parameter (RelationPath must leave "titled.x" alone).
+     */
     public function titled(string $prefix): string
     {
         return $prefix.$this->title;
@@ -79,6 +82,9 @@ class PostWithRelations extends Model
 
     public static int $summaryCalls = 0;
 
+    /**
+     * Not a relation: its return type says so, and RelationPath must not call it to find out ($summaryCalls counts).
+     */
     public function summary(): string
     {
         self::$summaryCalls++;

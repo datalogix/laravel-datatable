@@ -38,7 +38,7 @@ trait InteractsWithSort
         return $this;
     }
 
-    public function sorts(): array
+    public function getSorts(): array
     {
         return $this->sorts;
     }
@@ -49,6 +49,8 @@ trait InteractsWithSort
      *
      * @param  array<string, string>  $sorts
      * @return array<string, string>
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
     public function allowedSorts(array $sorts): array
     {
@@ -62,8 +64,8 @@ trait InteractsWithSort
 
     protected function canSortBy(string $sortColumn): bool
     {
-        foreach ($this->columns() as $column) {
-            if ($column->sortColumn() === $sortColumn) {
+        foreach ($this->getColumns() as $column) {
+            if ($column->getSortColumn() === $sortColumn) {
                 return true;
             }
         }
@@ -76,7 +78,7 @@ trait InteractsWithSort
         $this->assertDefaultSortsAreSortable();
         $this->assertSortableColumnsCanSort($query);
 
-        $sorts = $this->allowedSorts($state->sorts) ?: $this->sorts();
+        $sorts = $this->allowedSorts($state->sorts) ?: $this->getSorts();
 
         // Searched through Scout with no sort to follow: the most relevant hits first, as the engine ranked them.
         $byRelevance = $sorts === [] && $scoutKeys !== null && $scoutKeys !== [];
@@ -95,7 +97,7 @@ trait InteractsWithSort
             $relationPath = RelationPath::resolve($query->getModel(), $sortColumn);
 
             $query->orderBy(
-                $relationPath ? $this->relationSortQuery($query, $relationPath, $sortColumn) : $sortColumn,
+                $relationPath instanceof RelationPath ? $this->relationSortQuery($query, $relationPath, $sortColumn) : $sortColumn,
                 $sortDirection,
             );
         }
@@ -165,18 +167,18 @@ trait InteractsWithSort
      */
     protected function assertSortableColumnsCanSort(Builder $query): void
     {
-        foreach ($this->columns() as $column) {
-            $relationPath = $column->sortColumn() === null ? null : RelationPath::resolve($query->getModel(), $column->sortColumn());
+        foreach ($this->getColumns() as $column) {
+            $relationPath = $column->getSortColumn() === null ? null : RelationPath::resolve($query->getModel(), $column->getSortColumn());
 
-            if ($relationPath !== null && ! $relationPath->isSingle()) {
-                throw new LogicException("The data table can't sort by [{$column->sortColumn()}]: [{$relationPath->relation}] doesn't hold a single record per row. Remove ->sortable() from the [{$column->name()}] column.");
+            if ($relationPath instanceof RelationPath && ! $relationPath->isSingle()) {
+                throw new LogicException("The data table can't sort by [{$column->getSortColumn()}]: [{$relationPath->relation}] doesn't hold a single record per row. Remove ->sortable() from the [{$column->getName()}] column.");
             }
         }
     }
 
     protected function assertDefaultSortsAreSortable(): void
     {
-        foreach ($this->sorts() as $sortColumn => $direction) {
+        foreach ($this->getSorts() as $sortColumn => $direction) {
             if (! $this->canSortBy($sortColumn)) {
                 throw new LogicException(
                     "The default sort column [{$sortColumn}] is not registered as sortable on any column. Mark it with ->sortable() on the matching Column, or remove it from ->sort()."

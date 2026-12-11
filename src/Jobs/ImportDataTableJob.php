@@ -7,6 +7,7 @@ use Datalogix\DataTable\Exceptions\DataTableJobCancelledException;
 use Datalogix\DataTable\Exceptions\DataTableJobException;
 use Datalogix\DataTable\Import\ColumnMapping;
 use Datalogix\DataTable\Import\DataTableImporter;
+use Datalogix\DataTable\Import\ImportConfiguration;
 use Datalogix\DataTable\Import\ImportErrorReportWriter;
 use Datalogix\DataTable\Import\ImportFile;
 use Datalogix\DataTable\Import\ImportResult;
@@ -78,13 +79,13 @@ class ImportDataTableJob implements ShouldQueue
         MountStateSnapshot::replay($component, $this->mountState);
 
         $builder = DataTableBuilderResolver::resolve($component, $this->dataTableKey);
-        $config = $builder->importConfiguration();
+        $config = $builder->getImportConfiguration();
 
-        if (! $config) {
+        if (! $config instanceof ImportConfiguration) {
             throw new LogicException("Data table [{$this->dataTableKey}] is not importable.");
         }
 
-        if (! $config->authorized($builder)) {
+        if (! $config->isAuthorized($builder)) {
             throw new DataTableJobException("Data table [{$this->dataTableKey}] import is no longer authorized.", 'You are no longer allowed to import this table.');
         }
 
@@ -97,7 +98,7 @@ class ImportDataTableJob implements ShouldQueue
             return;
         }
 
-        $mapping = new ColumnMapping($this->columnMapping, array_keys($config->fields()));
+        $mapping = new ColumnMapping($this->columnMapping, array_keys($config->getFields()));
 
         $storage = Storage::disk($this->disk);
         $isLocalDisk = LocalPath::isLocalDisk($this->disk);
@@ -164,7 +165,7 @@ class ImportDataTableJob implements ShouldQueue
             // the import never finished is no report: removed rather than left for the prune.
             $errorWriter?->close();
 
-            if ($result === null && $isLocalDisk) {
+            if (! $result instanceof ImportResult && $isLocalDisk) {
                 $storage->delete($errorReportPath);
             }
 
@@ -176,7 +177,7 @@ class ImportDataTableJob implements ShouldQueue
             $storage->delete($this->path);
         }
 
-        if ($result === null) {
+        if (! $result instanceof ImportResult) {
             return;
         }
 

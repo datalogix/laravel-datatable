@@ -21,7 +21,7 @@ class NumberRangeFilter extends RangeFilter
         $query->where($column, $operator, filter_var($bound, FILTER_VALIDATE_INT) !== false ? (int) $bound : (float) $bound);
     }
 
-    public function inputType(): string
+    public function getInputType(): string
     {
         return 'number';
     }

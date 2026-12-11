@@ -2,8 +2,9 @@
 
 .DS_Store
 Thumbs.db
+*.swp
+*.tsbuildinfo
 
-/.claude/
 /.codex/
 /.cursor/
 /.fleet/
@@ -12,19 +13,25 @@ Thumbs.db
 /.vscode/
 /.zed/
 
-/.env
-/.php-cs-fixer.cache
 /.phpunit.cache/
 /.phpunit.result.cache
 
-/build/
-/coverage/
-/node_modules/
 /vendor/
+/node_modules/
+/bun.lock
+/bun.lockb
+/pnpm-lock.yaml
+/yarn.lock
 
-/composer.lock
 /composer.phar
 /clover.xml
+/build/
+/coverage/
+
+/.env
 
 /phpstan.neon
 /phpunit.xml
+/tests/Browser/Screenshots
+/composer.browser.json
+/composer.browser.lock

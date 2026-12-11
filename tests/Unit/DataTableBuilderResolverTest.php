@@ -8,9 +8,10 @@ use Datalogix\DataTable\Tests\Fixtures\ComputedPostsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Contracts\Container\BindingResolutionException;
+use Illuminate\Support\Collection;
 use Livewire\Livewire;
 use LogicException;
-use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
 
 class DataTableBuilderResolverSubBuilder extends DataTableBuilder {}
 
@@ -63,132 +64,121 @@ class DataTableBuilderResolverNotABuilder
         return DataTableBuilderResolverSubBuilder::make(key: 'subclass');
     }
 
+    public function other(): Collection
+    {
+        throw new RuntimeException('other() must never run.');
+    }
+
     protected function hidden(): DataTableBuilder
     {
         return DataTableBuilder::make(key: 'hidden');
     }
 }
 
-class DataTableBuilderResolverTest extends TestCase
-{
-    public function test_it_resolves_the_builder_returned_by_a_plain_public_method_matching_the_key(): void
-    {
-        $builder = DataTableBuilderResolver::resolve(new PostsTable, 'posts');
+uses(TestCase::class);
 
-        $this->assertInstanceOf(DataTableBuilder::class, $builder);
-        $this->assertSame('posts', $builder->key);
+test('it resolves the builder returned by a plain public method matching the key', function () {
+    $builder = DataTableBuilderResolver::resolve(new PostsTable, 'posts');
+
+    expect($builder)->toBeInstanceOf(DataTableBuilder::class);
+    expect($builder->key)->toBe('posts');
+});
+
+test('it throws when the key names a method that does not exist on the component', function () {
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('Data table [missing] is not defined on the component.');
+
+    DataTableBuilderResolver::resolve(new PostsTable, 'missing');
+});
+
+test('a key spelled in another case than the method is refused', function () {
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('Data table [POSTS] is not defined on the component.');
+
+    DataTableBuilderResolver::resolve(new PostsTable, 'POSTS');
+});
+
+test('a key spelled in another case than a computed method is refused', function () {
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('Data table [POSTS] is not defined on the component.');
+
+    DataTableBuilderResolver::resolve(new ComputedPostsTable, 'POSTS');
+});
+
+test('the browser cant call a method taking a builder', function () {
+    $this->expectException(BindingResolutionException::class);
+
+    Livewire::test(PostsTable::class)->call('resolveDataTableState');
+});
+
+test('it throws when the method exists but does not return a data table builder', function () {
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage('Data table [posts] must be a public method without required parameters declaring a DataTableBuilder return type.');
+
+    DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, 'posts');
+});
+
+test('a key naming another method never runs it', function () {
+    $component = new DataTableBuilderResolverNotABuilder;
+
+    try {
+        DataTableBuilderResolver::resolve($component, 'mount');
+        $this->fail('mount() should have been refused.');
+    } catch (LogicException) {
+        expect($component->mounted)->toBeFalse();
     }
+});
 
-    public function test_it_throws_when_the_key_names_a_method_that_does_not_exist_on_the_component(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Data table [missing] is not defined on the component.');
+test('only a public instance method declaring a builder return type is accepted', function (string $key) {
+    $this->expectException(LogicException::class);
+    $this->expectExceptionMessage("Data table [{$key}] must be a public method without required parameters declaring a DataTableBuilder return type.");
 
-        DataTableBuilderResolver::resolve(new PostsTable, 'missing');
-    }
+    DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, $key);
+})->with('refusedMethods');
 
-    public function test_a_key_spelled_in_another_case_than_the_method_is_refused(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Data table [POSTS] is not defined on the component.');
+dataset('refusedMethods', fn () => [
+    'no return type' => ['untyped'],
+    'a union return type' => ['union'],
+    'a nullable return type' => ['nullable'],
+    'a static method' => ['staticTable'],
+    'a protected method' => ['hidden'],
+    'a required parameter' => ['withParameter'],
+    'another class return type' => ['other'],
+]);
 
-        DataTableBuilderResolver::resolve(new PostsTable, 'POSTS');
-    }
+test('a method declaring a subclass of the builder is accepted', function () {
+    $builder = DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, 'subclass');
 
-    public function test_a_key_spelled_in_another_case_than_a_computed_method_is_refused(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Data table [POSTS] is not defined on the component.');
+    expect($builder)->toBeInstanceOf(DataTableBuilderResolverSubBuilder::class);
+    expect($builder->key)->toBe('subclass');
+});
 
-        DataTableBuilderResolver::resolve(new ComputedPostsTable, 'POSTS');
-    }
+test('a method whose parameters are all optional is accepted', function () {
+    $builder = DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, 'withOptionalParameter');
 
-    public function test_the_browser_cant_call_a_method_taking_a_builder(): void
-    {
-        $this->expectException(BindingResolutionException::class);
+    expect($builder->key)->toBe('withOptionalParameter');
+});
 
-        Livewire::test(PostsTable::class)->call('resolveDataTableState');
-    }
+test('it reads a computed method as a property instead of calling it directly', function () {
+    $component = Livewire::test(ComputedPostsTable::class)->instance();
 
-    public function test_it_throws_when_the_method_exists_but_does_not_return_a_data_table_builder(): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage('Data table [posts] must be a public method without required parameters declaring a DataTableBuilder return type.');
+    $builder = DataTableBuilderResolver::resolve($component, 'posts');
 
-        DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, 'posts');
-    }
+    expect($builder)->toBeInstanceOf(DataTableBuilder::class);
+    expect($builder->key)->toBe('posts');
+});
 
-    public function test_a_key_naming_another_method_never_runs_it(): void
-    {
-        $component = new DataTableBuilderResolverNotABuilder;
+test('a computed builder is built once per request even when an action resolves it too', function () {
+    $test = Livewire::test(ComputedPostsTable::class);
 
-        try {
-            DataTableBuilderResolver::resolve($component, 'mount');
-            $this->fail('mount() should have been refused.');
-        } catch (LogicException) {
-            $this->assertFalse($component->mounted);
-        }
-    }
+    ComputedPostsTable::$builds = 0;
 
-    #[DataProvider('refusedMethods')]
-    public function test_only_a_public_instance_method_declaring_a_builder_return_type_is_accepted(string $key): void
-    {
-        $this->expectException(LogicException::class);
-        $this->expectExceptionMessage("Data table [{$key}] must be a public method without required parameters declaring a DataTableBuilder return type.");
+    try {
+        // The action resolves the table, then the render reads it again: both get the same computed builder.
+        $test->call('sortDataTableBy', 'posts', 'title');
 
-        DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, $key);
-    }
-
-    public static function refusedMethods(): array
-    {
-        return [
-            'no return type' => ['untyped'],
-            'a union return type' => ['union'],
-            'a nullable return type' => ['nullable'],
-            'a static method' => ['staticTable'],
-            'a protected method' => ['hidden'],
-            'a required parameter' => ['withParameter'],
-        ];
-    }
-
-    public function test_a_method_declaring_a_subclass_of_the_builder_is_accepted(): void
-    {
-        $builder = DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, 'subclass');
-
-        $this->assertInstanceOf(DataTableBuilderResolverSubBuilder::class, $builder);
-        $this->assertSame('subclass', $builder->key);
-    }
-
-    public function test_a_method_whose_parameters_are_all_optional_is_accepted(): void
-    {
-        $builder = DataTableBuilderResolver::resolve(new DataTableBuilderResolverNotABuilder, 'withOptionalParameter');
-
-        $this->assertSame('withOptionalParameter', $builder->key);
-    }
-
-    public function test_it_reads_a_computed_method_as_a_property_instead_of_calling_it_directly(): void
-    {
-        $component = Livewire::test(ComputedPostsTable::class)->instance();
-
-        $builder = DataTableBuilderResolver::resolve($component, 'posts');
-
-        $this->assertInstanceOf(DataTableBuilder::class, $builder);
-        $this->assertSame('posts', $builder->key);
-    }
-
-    public function test_a_computed_builder_is_built_once_per_request_even_when_an_action_resolves_it_too(): void
-    {
-        $test = Livewire::test(ComputedPostsTable::class);
-
+        expect(ComputedPostsTable::$builds)->toBe(1);
+    } finally {
         ComputedPostsTable::$builds = 0;
-
-        try {
-            // The action resolves the table, then the render reads it again: both get the same computed builder.
-            $test->call('sortDataTableBy', 'posts', 'title');
-
-            $this->assertSame(1, ComputedPostsTable::$builds);
-        } finally {
-            ComputedPostsTable::$builds = 0;
-        }
     }
-}
+});

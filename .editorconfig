@@ -11,8 +11,5 @@ trim_trailing_whitespace = true
 [*.md]
 trim_trailing_whitespace = false
 
-[*.{yml,yaml}]
-indent_size = 2
-
-[{package.json,package-lock.json}]
+[{*.cjs,*.css,*.js,*.jsx,*.mjs,*.ts,*.tsx,*.vue,*.yml,*.yaml}]
 indent_size = 2

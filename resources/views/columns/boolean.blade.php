@@ -1,9 +1,11 @@
-@if ($value === null)
-    <tk:icon name="minus" class="text-zinc-400" />
-@else
-    <tk:icon
-        name="{{ $value ? 'check' : 'close' }}"
-        class="{{ $value ? 'text-green-500' : 'text-red-500' }}"
-        aria-label="{{ $value ? __('Yes') : __('No') }}"
-    />
+@php
+    $state = $value === null ? null : (bool) $value;
+    $label = match ($state) {
+        true => __('Yes'),
+        false => __('No'),
+        null => null,
+    };
+@endphp
+@if (($icon = $column->getIcon($state)) !== null)
+    <tk:icon :name="$icon" :class="$column->getIconClass($state)" :aria-label="$label" />
 @endif

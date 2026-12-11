@@ -5,145 +5,143 @@ namespace Datalogix\DataTable\Tests\Unit;
 use Datalogix\DataTable\Export\ExportConfiguration;
 use Datalogix\DataTable\Tests\TestCase;
 
-class ExportConfigurationTest extends TestCase
-{
-    public function test_it_allows_every_column_when_neither_only_nor_except_are_set(): void
-    {
-        $config = new ExportConfiguration;
+uses(TestCase::class);
 
-        $this->assertTrue($config->isColumnExportable('title'));
-        $this->assertTrue($config->isColumnExportable('anything'));
-    }
+test('it allows every column when neither only nor except are set', function () {
+    $config = new ExportConfiguration;
 
-    public function test_only_restricts_exportable_columns_to_the_given_list(): void
-    {
-        $config = (new ExportConfiguration)->only(['title']);
+    expect($config->isColumnExportable('title'))->toBeTrue();
+    expect($config->isColumnExportable('anything'))->toBeTrue();
+});
 
-        $this->assertTrue($config->isColumnExportable('title'));
-        $this->assertFalse($config->isColumnExportable('slug'));
-    }
+test('only restricts exportable columns to the given list', function () {
+    $config = (new ExportConfiguration)->only(['title']);
 
-    public function test_except_excludes_the_given_columns(): void
-    {
-        $config = (new ExportConfiguration)->except(['slug']);
+    expect($config->isColumnExportable('title'))->toBeTrue();
+    expect($config->isColumnExportable('slug'))->toBeFalse();
+});
 
-        $this->assertTrue($config->isColumnExportable('title'));
-        $this->assertFalse($config->isColumnExportable('slug'));
-    }
+test('except excludes the given columns', function () {
+    $config = (new ExportConfiguration)->except(['slug']);
 
-    public function test_when_both_only_and_except_are_set_except_wins_for_overlapping_columns(): void
-    {
-        // Source checks `only` first (returns false early if not in `only`), but for a
-        // column that IS in `only`, it then falls through to the `except` check, so
-        // `except` has the final say for any column present in both lists.
-        $config = (new ExportConfiguration)->only(['title', 'slug'])->except(['slug']);
+    expect($config->isColumnExportable('title'))->toBeTrue();
+    expect($config->isColumnExportable('slug'))->toBeFalse();
+});
 
-        $this->assertTrue($config->isColumnExportable('title'));
-        $this->assertFalse($config->isColumnExportable('slug'));
-        $this->assertFalse($config->isColumnExportable('other'));
-    }
+test('when both only and except are set except wins for overlapping columns', function () {
+    // Source checks `only` first (returns false early if not in `only`), but for a
+    // column that IS in `only`, it then falls through to the `except` check, so
+    // `except` has the final say for any column present in both lists.
+    $config = (new ExportConfiguration)->only(['title', 'slug'])->except(['slug']);
 
-    public function test_chunk_size_clamps_to_a_minimum_of_one(): void
-    {
-        $config = new ExportConfiguration;
+    expect($config->isColumnExportable('title'))->toBeTrue();
+    expect($config->isColumnExportable('slug'))->toBeFalse();
+    expect($config->isColumnExportable('other'))->toBeFalse();
+});
 
-        $config->chunkSize(0);
-        $this->assertSame(1, $config->getChunkSize());
+test('column names are compared strictly', function () {
+    // Loosely, "1e1" == "10": both are numeric strings.
+    expect((new ExportConfiguration)->only(['10'])->isColumnExportable('1e1'))->toBeFalse();
+    expect((new ExportConfiguration)->except(['10'])->isColumnExportable('1e1'))->toBeTrue();
+});
 
-        $config->chunkSize(-5);
-        $this->assertSame(1, $config->getChunkSize());
+test('chunk size clamps to a minimum of one', function () {
+    $config = new ExportConfiguration;
 
-        $config->chunkSize(10);
-        $this->assertSame(10, $config->getChunkSize());
-    }
+    $config->chunkSize(0);
+    expect($config->getChunkSize())->toBe(1);
 
-    public function test_chunk_size_defaults_from_config_and_is_clamped_there_too(): void
-    {
-        config(['datatable.export.chunk_size' => 0]);
+    $config->chunkSize(-5);
+    expect($config->getChunkSize())->toBe(1);
 
-        $config = new ExportConfiguration;
+    $config->chunkSize(10);
+    expect($config->getChunkSize())->toBe(10);
+});
 
-        $this->assertSame(1, $config->getChunkSize());
-    }
+test('chunk size defaults from config and is clamped there too', function () {
+    config(['datatable.export.chunk_size' => 0]);
 
-    public function test_chunk_size_defaults_to_the_configured_value_when_positive(): void
-    {
-        config(['datatable.export.chunk_size' => 250]);
+    $config = new ExportConfiguration;
 
-        $config = new ExportConfiguration;
+    expect($config->getChunkSize())->toBe(1);
+});
 
-        $this->assertSame(250, $config->getChunkSize());
-    }
+test('chunk size defaults to the configured value when positive', function () {
+    config(['datatable.export.chunk_size' => 250]);
 
-    public function test_async_clamps_the_threshold_to_a_minimum_of_one(): void
-    {
-        $config = new ExportConfiguration;
+    $config = new ExportConfiguration;
 
-        $config->async(0);
-        $this->assertSame(1, $config->asyncThreshold());
+    expect($config->getChunkSize())->toBe(250);
+});
 
-        $config->async(-100);
-        $this->assertSame(1, $config->asyncThreshold());
+test('async clamps the threshold to a minimum of one', function () {
+    $config = new ExportConfiguration;
 
-        $config->async(500);
-        $this->assertSame(500, $config->asyncThreshold());
-    }
+    $config->async(0);
+    expect($config->getAsyncThreshold())->toBe(1);
 
-    public function test_async_threshold_is_null_until_async_is_called(): void
-    {
-        $config = new ExportConfiguration;
+    $config->async(-100);
+    expect($config->getAsyncThreshold())->toBe(1);
 
-        $this->assertNull($config->asyncThreshold());
-    }
+    $config->async(500);
+    expect($config->getAsyncThreshold())->toBe(500);
+});
 
-    public function test_authorized_is_true_by_default_when_no_callback_is_configured(): void
-    {
-        $config = new ExportConfiguration;
+test('async threshold defaults to the config', function () {
+    expect((new ExportConfiguration)->getAsyncThreshold())->toBeNull();
 
-        $this->assertTrue($config->authorized());
-        $this->assertTrue($config->authorized('anything', 'goes'));
-    }
+    config(['datatable.export.async_threshold' => '0']);
+    expect((new ExportConfiguration)->getAsyncThreshold())->toBe(1);
 
-    public function test_authorize_casts_the_callbacks_return_value_to_bool(): void
-    {
-        $config = (new ExportConfiguration)->authorize(fn () => 1);
-        $this->assertTrue($config->authorized());
+    config(['datatable.export.async_threshold' => 5000]);
+    expect((new ExportConfiguration)->getAsyncThreshold())->toBe(5000);
+});
 
-        $config = (new ExportConfiguration)->authorize(fn () => 0);
-        $this->assertFalse($config->authorized());
+test('async null runs every export in the request', function () {
+    expect((new ExportConfiguration)->async(null)->getAsyncThreshold())->toBeNull();
+});
 
-        $config = (new ExportConfiguration)->authorize(fn () => null);
-        $this->assertFalse($config->authorized());
+test('authorized is true by default when no callback is configured', function () {
+    $config = new ExportConfiguration;
 
-        $config = (new ExportConfiguration)->authorize(fn () => 'non-empty');
-        $this->assertTrue($config->authorized());
-    }
+    expect($config->isAuthorized())->toBeTrue();
+    expect($config->isAuthorized('anything', 'goes'))->toBeTrue();
+});
 
-    public function test_authorized_passes_through_whatever_arguments_it_receives_to_the_callback(): void
-    {
-        $seen = null;
-        $config = (new ExportConfiguration)->authorize(function (...$args) use (&$seen) {
-            $seen = $args;
+dataset('authorizeResults', fn () => [
+    'one' => [1, true],
+    'zero' => [0, false],
+    'null' => [null, false],
+    'non-empty string' => ['non-empty', true],
+]);
 
-            return true;
-        });
+test('authorize casts the callbacks return value to bool', function (mixed $result, bool $authorized) {
+    $config = (new ExportConfiguration)->authorize(fn () => $result);
 
-        $config->authorized('user', ['role' => 'admin'], 42);
+    expect($config->isAuthorized())->toBe($authorized);
+})->with('authorizeResults');
 
-        $this->assertSame(['user', ['role' => 'admin'], 42], $seen);
-    }
+test('authorized passes through whatever arguments it receives to the callback', function () {
+    $seen = null;
+    $config = (new ExportConfiguration)->authorize(function (...$args) use (&$seen) {
+        $seen = $args;
 
-    public function test_mount_state_properties_defaults_to_an_empty_array(): void
-    {
-        $config = new ExportConfiguration;
+        return true;
+    });
 
-        $this->assertSame([], $config->mountStateProperties());
-    }
+    $config->isAuthorized('user', ['role' => 'admin'], 42);
 
-    public function test_with_mount_state_stores_the_given_properties(): void
-    {
-        $config = (new ExportConfiguration)->withMountState(['perPage' => 25, 'search' => 'foo']);
+    expect($seen)->toBe(['user', ['role' => 'admin'], 42]);
+});
 
-        $this->assertSame(['perPage' => 25, 'search' => 'foo'], $config->mountStateProperties());
-    }
-}
+test('mount state properties defaults to an empty array', function () {
+    $config = new ExportConfiguration;
+
+    expect($config->getMountStateProperties())->toBe([]);
+});
+
+test('with mount state stores the given properties', function () {
+    $config = (new ExportConfiguration)->withMountState(['perPage' => 25, 'search' => 'foo']);
+
+    expect($config->getMountStateProperties())->toBe(['perPage' => 25, 'search' => 'foo']);
+});

@@ -12,13 +12,23 @@ trait InteractsWithFilters
 {
     protected array $filters = [];
 
-    public function filter(Filter $filter): static
+    /**
+     * Adds filters, in order: ->filter(SelectFilter::make('status'), BooleanFilter::make('active')).
+     */
+    public function filter(Filter ...$filters): static
     {
-        $this->assertFilterNameIsFree($filter->name());
-
-        $this->filters[] = $filter;
+        foreach ($filters as $filter) {
+            $this->addFilter($filter);
+        }
 
         return $this;
+    }
+
+    protected function addFilter(Filter $filter): void
+    {
+        $this->assertFilterNameIsFree($filter->getName());
+
+        $this->filters[] = $filter;
     }
 
     /**
@@ -27,14 +37,14 @@ trait InteractsWithFilters
      */
     protected function assertFilterNameIsFree(string $name): void
     {
-        foreach ($this->allFilters() as $existing) {
-            if ($existing->name() === $name) {
+        foreach ($this->getAllFilters() as $existing) {
+            if ($existing->getName() === $name) {
                 throw new LogicException("The data table already has a filter named [{$name}]. Give each filter its own name.");
             }
         }
     }
 
-    public function filters(): array
+    public function getFilters(): array
     {
         return $this->filters;
     }
@@ -44,17 +54,17 @@ trait InteractsWithFilters
      *
      * @return list<Filter>
      */
-    public function allFilters(): array
+    public function getAllFilters(): array
     {
-        return [...$this->filters(), ...array_values(array_map(
-            static fn (Column $column): Filter => $column->filter(),
+        return [...$this->getFilters(), ...array_values(array_map(
+            static fn (Column $column): Filter => $column->getFilter(),
             $this->resolvedFilterableColumns(),
         ))];
     }
 
     public function hasFilters(): bool
     {
-        return $this->filters() !== [];
+        return $this->getFilters() !== [];
     }
 
     public function hasFilterableColumns(): bool
@@ -80,16 +90,18 @@ trait InteractsWithFilters
      * The Livewire state path of each filterable column's filter, keyed by column name.
      *
      * @return array<string, string>
+     *
+     * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
     public function columnFilterModels(): array
     {
         $models = [];
 
         foreach ($this->resolvedFilterableColumns() as $column) {
-            $filter = $column->filter();
+            $filter = $column->getFilter();
 
             if ($filter !== null) {
-                $models[$column->name()] = $filter->model($this->name);
+                $models[$column->getName()] = $filter->getWireModel($this->name);
             }
         }
 
@@ -99,19 +111,19 @@ trait InteractsWithFilters
     protected function resolvedFilterableColumns(): array
     {
         return array_filter(
-            $this->columns(),
+            $this->getColumns(),
             static fn (Column $column) => $column->isFilterable(),
         );
     }
 
     protected function applyFilters(Builder $query, DataTableState $state): void
     {
-        foreach ($this->filters() as $filter) {
+        foreach ($this->getFilters() as $filter) {
             $filter->apply($query, $state);
         }
 
         foreach ($this->resolvedFilterableColumns() as $column) {
-            $column->filter()?->apply($query, $state);
+            $column->getFilter()?->apply($query, $state);
         }
     }
 }

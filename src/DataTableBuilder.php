@@ -2,7 +2,9 @@
 
 namespace Datalogix\DataTable;
 
+use Datalogix\DataTable\Concerns\Configurable;
 use Datalogix\DataTable\Concerns\InteractsWithActions;
+use Datalogix\DataTable\Concerns\InteractsWithAppearance;
 use Datalogix\DataTable\Concerns\InteractsWithAttributes;
 use Datalogix\DataTable\Concerns\InteractsWithBulkActions;
 use Datalogix\DataTable\Concerns\InteractsWithColumns;
@@ -15,6 +17,7 @@ use Datalogix\DataTable\Concerns\InteractsWithLoading;
 use Datalogix\DataTable\Concerns\InteractsWithPagination;
 use Datalogix\DataTable\Concerns\InteractsWithQuery;
 use Datalogix\DataTable\Concerns\InteractsWithRecords;
+use Datalogix\DataTable\Concerns\InteractsWithRowAttributes;
 use Datalogix\DataTable\Concerns\InteractsWithSearch;
 use Datalogix\DataTable\Concerns\InteractsWithSessionPersistence;
 use Datalogix\DataTable\Concerns\InteractsWithSort;
@@ -26,7 +29,9 @@ use Stringable;
 
 class DataTableBuilder implements Htmlable, Stringable
 {
+    use Configurable;
     use InteractsWithActions;
+    use InteractsWithAppearance;
     use InteractsWithAttributes;
     use InteractsWithBulkActions;
     use InteractsWithColumns;
@@ -39,6 +44,7 @@ class DataTableBuilder implements Htmlable, Stringable
     use InteractsWithPagination;
     use InteractsWithQuery;
     use InteractsWithRecords;
+    use InteractsWithRowAttributes;
     use InteractsWithSearch;
     use InteractsWithSessionPersistence;
     use InteractsWithSort;
@@ -78,24 +84,25 @@ class DataTableBuilder implements Htmlable, Stringable
         $this->perPage((int) config('datatable.per_page', 15));
         $this->perPageOptions(array_values((array) config('datatable.per_page_options', [5, 10, 15, 20, 30, 50, 100])));
         $this->emptyMessage((string) config('datatable.empty_message', 'No records found.'));
+        $this->emptySearchMessage((string) config('datatable.empty_search_message', 'No records match the search or filters.'));
         $this->loading(config('datatable.loading', true));
-        $this->columnToggle((bool) config('datatable.column_toggle', false));
-        $this->columnDraggable((bool) config('datatable.column_draggable', false));
-        $this->columnResizable((bool) config('datatable.column_resizable', false));
-        $this->columnPinnable((bool) config('datatable.column_pinnable', false));
+        $this->toggleableColumns((bool) config('datatable.toggleable_columns', false));
+        $this->draggableColumns((bool) config('datatable.draggable_columns', false));
+        $this->resizableColumns((bool) config('datatable.resizable_columns', false));
+        $this->pinnableColumns((bool) config('datatable.pinnable_columns', false));
         $this->persistState((bool) config('datatable.persist_state', true));
 
         $maxSelection = config('datatable.max_selection', 1000);
         $this->maxSelection($maxSelection === null ? null : (int) $maxSelection);
 
-        $maxMinWidth = config('datatable.column_max_min_width', 400);
-        $this->columnMaxMinWidth($maxMinWidth === null ? null : (int) $maxMinWidth);
-        $this->setAttributes((array) config('datatable.table', []));
+        $minWidthCap = config('datatable.column_min_width_cap', 400);
+        $this->columnMinWidthCap($minWidthCap === null ? null : (int) $minWidthCap);
+        $this->attributes((array) config('datatable.table', []));
     }
 
     public static function make(?string $name = null, ?string $key = null): static
     {
-        return new static($name, $key);
+        return (new static($name, $key))->applyConfigurations();
     }
 
     protected function resolveCallingFunction(): ?string
@@ -130,20 +137,10 @@ class DataTableBuilder implements Htmlable, Stringable
     public function hasNonDefaultState(DataTableState $state): bool
     {
         // Compared as the table applies them: a per-page or a sort it wouldn't accept from the URL changes nothing.
-        if ($state->page !== 1
+        return $state->page !== 1
             || $this->allowedPerPage($state->perPage) !== $this->getPerPage()
-            || $state->search !== ''
-            || ($this->allowedSorts($state->sorts) ?: $this->sorts()) !== $this->sorts()) {
-            return true;
-        }
-
-        foreach ($this->allFilters() as $filter) {
-            if ($filter->differsFromDefault($state)) {
-                return true;
-            }
-        }
-
-        return false;
+            || ($this->allowedSorts($state->sorts) ?: $this->getSorts()) !== $this->getSorts()
+            || $this->isFiltered($state);
     }
 
     public function toHtml(): string

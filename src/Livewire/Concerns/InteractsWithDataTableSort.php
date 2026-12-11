@@ -41,8 +41,9 @@ trait InteractsWithDataTableSort
         // What the table shows now, a sort restored from the session included: the URL only has what was clicked.
         $current = $this->normalizeSorts((array) data_get($this->dataTableStates, $this->dataTableStatePath($name, 'sorts'), []));
 
+        // A URL can name any column: one the table can't sort by stays out of the click's sorts.
         if ($current === []) {
-            $current = $this->parseSortQuery($name) ?: $builder->sorts();
+            $current = $builder->allowedSorts($this->parseSortQuery($name)) ?: $builder->getSorts();
         }
 
         $sorts = $multiple ? $current : array_intersect_key($current, [$column => true]);
@@ -56,7 +57,7 @@ trait InteractsWithDataTableSort
         // No sort at all means the builder's default, so taking the last one off the default itself would
         // bring it straight back: a default "title desc" could never become "title asc". The column flips
         // instead; taken off any other sort, the table goes back to its default.
-        if ($sorts === [] && $current === $builder->sorts() && $current !== []) {
+        if ($sorts === [] && $current === $builder->getSorts() && $current !== []) {
             $sorts = [$column => $current[$column] === 'asc' ? 'desc' : 'asc'];
         }
 
@@ -156,7 +157,7 @@ trait InteractsWithDataTableSort
                 continue;
             }
 
-            $normalized[$column] = strtolower((string) $direction) === 'desc' ? 'desc' : 'asc';
+            $normalized[$column] = strtolower($direction) === 'desc' ? 'desc' : 'asc';
         }
 
         return $normalized;

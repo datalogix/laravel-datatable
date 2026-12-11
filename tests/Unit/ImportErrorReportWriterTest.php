@@ -5,156 +5,157 @@ namespace Datalogix\DataTable\Tests\Unit;
 use Datalogix\DataTable\Import\ImportErrorReportWriter;
 use Datalogix\DataTable\Import\ImportRowError;
 use Datalogix\DataTable\Support\CsvDialect;
+use Datalogix\DataTable\Tests\Support\OverrideFlags;
 use Datalogix\DataTable\Tests\TestCase;
 use DateTimeImmutable;
 use Illuminate\Support\HtmlString;
 use League\Csv\Reader;
+use League\Csv\Writer;
+use LogicException;
 
-class ImportErrorReportWriterTest extends TestCase
-{
-    protected string $destination;
+uses(TestCase::class);
 
-    protected function setUp(): void
-    {
-        parent::setUp();
+beforeEach(function () {
+    $this->destination = tempnam(sys_get_temp_dir(), 'import-error-report-');
+    unlink($this->destination);
+});
 
-        $this->destination = tempnam(sys_get_temp_dir(), 'import-error-report-');
+afterEach(function () {
+    if (file_exists($this->destination)) {
         unlink($this->destination);
     }
 
-    protected function tearDown(): void
-    {
-        if (file_exists($this->destination)) {
-            unlink($this->destination);
-        }
+});
 
-        parent::tearDown();
-    }
+test('assert supported does not throw when league csv is installed', function () {
+    ImportErrorReportWriter::assertSupported();
 
-    public function test_assert_supported_does_not_throw_when_league_csv_is_installed(): void
-    {
+    $this->addToAssertionCount(1);
+});
+
+test('assert supported throws without league csv', function () {
+    OverrideFlags::$unavailableClasses = [Writer::class];
+
+    try {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The [league/csv] package is required');
+
         ImportErrorReportWriter::assertSupported();
-
-        $this->addToAssertionCount(1);
+    } finally {
+        OverrideFlags::$unavailableClasses = [];
     }
+});
 
-    public function test_it_has_not_written_anything_before_the_first_error(): void
-    {
-        new ImportErrorReportWriter($this->destination, ['Name']);
+test('several messages and a sheet row number are written as they are', function () {
+    $writer = new ImportErrorReportWriter($this->destination, ['Name']);
 
-        $this->assertFileDoesNotExist($this->destination);
-    }
+    $writer->writeError(new ImportRowError('More!2', ['Name' => 'x'], ['First.', 'Second.']));
+    $writer->close();
 
-    public function test_the_first_write_error_call_lazily_opens_the_writer_and_writes_the_header_row(): void
-    {
-        $writer = new ImportErrorReportWriter($this->destination, ['Name', 'Slug']);
+    $rows = array_values(iterator_to_array(Reader::from($this->destination)->setHeaderOffset(0)->getRecords()));
 
-        $writer->writeError(new ImportRowError(2, ['Name' => 'Hello', 'Slug' => 'hello'], ['Some error.']));
-        $writer->close();
+    expect($rows)->toBe([['row' => 'More!2', 'errors' => 'First. | Second.', 'Name' => 'x']]);
+});
 
-        $reader = Reader::from($this->destination, 'r');
-        $reader->setHeaderOffset(0);
+test('the first write error call lazily opens the writer and writes the header row', function () {
+    $writer = new ImportErrorReportWriter($this->destination, ['Name', 'Slug']);
 
-        $this->assertSame(['row', 'errors', 'Name', 'Slug'], $reader->getHeader());
+    $writer->writeError(new ImportRowError(2, ['Name' => 'Hello', 'Slug' => 'hello'], ['Some error.']));
+    $writer->close();
 
-        $records = array_values(iterator_to_array($reader->getRecords()));
-        $this->assertCount(1, $records);
-        $this->assertSame([
-            'row' => '2',
-            'errors' => 'Some error.',
-            'Name' => 'Hello',
-            'Slug' => 'hello',
-        ], $records[0]);
-    }
+    $reader = Reader::from($this->destination, 'r');
+    $reader->setHeaderOffset(0);
 
-    public function test_a_second_write_error_call_does_not_repeat_the_header_row(): void
-    {
-        $writer = new ImportErrorReportWriter($this->destination, ['Name']);
+    expect($reader->getHeader())->toBe(['row', 'errors', 'Name', 'Slug']);
 
-        $writer->writeError(new ImportRowError(2, ['Name' => 'First'], ['Error one.']));
-        $writer->writeError(new ImportRowError(3, ['Name' => 'Second'], ['Error two.']));
-        $writer->close();
+    $records = array_values(iterator_to_array($reader->getRecords()));
+    expect($records)->toHaveCount(1);
+    expect($records[0])->toBe([
+        'row' => '2',
+        'errors' => 'Some error.',
+        'Name' => 'Hello',
+        'Slug' => 'hello',
+    ]);
+});
 
-        $contents = file_get_contents($this->destination);
-        $lines = array_values(array_filter(preg_split('/\r\n|\r|\n/', $contents), fn ($line) => $line !== ''));
+test('a second write error call does not repeat the header row', function () {
+    $writer = new ImportErrorReportWriter($this->destination, ['Name']);
 
-        // One header line + two data lines, never a repeated header.
-        $this->assertCount(3, $lines);
-        $this->assertSame(CsvDialect::BOM.'row,errors,Name', $lines[0]);
-    }
+    $writer->writeError(new ImportRowError(2, ['Name' => 'First'], ['Error one.']));
+    $writer->writeError(new ImportRowError(3, ['Name' => 'Second'], ['Error two.']));
+    $writer->close();
 
-    public function test_the_report_columns_never_repeat_a_column_of_the_file(): void
-    {
-        $writer = new ImportErrorReportWriter($this->destination, ['row', '_row', 'errors']);
+    $contents = file_get_contents($this->destination);
+    $lines = array_values(array_filter(preg_split('/\r\n|\r|\n/', $contents), fn ($line) => $line !== ''));
 
-        $writer->writeError(new ImportRowError(2, ['row' => 'a', '_row' => 'b', 'errors' => 'c'], ['Some error.']));
-        $writer->close();
+    // One header line + two data lines, never a repeated header.
+    expect($lines)->toHaveCount(3);
+    expect($lines[0])->toBe(CsvDialect::BOM.'row,errors,Name');
+});
 
-        $reader = Reader::from($this->destination, 'r');
-        $reader->setHeaderOffset(0);
+test('the report columns never repeat a column of the file', function () {
+    $writer = new ImportErrorReportWriter($this->destination, ['row', '_row', 'errors']);
 
-        $this->assertSame(['__row', '_errors', 'row', '_row', 'errors'], $reader->getHeader());
-    }
+    $writer->writeError(new ImportRowError(2, ['row' => 'a', '_row' => 'b', 'errors' => 'c'], ['Some error.']));
+    $writer->close();
 
-    public function test_close_without_any_prior_write_error_call_is_a_safe_no_op(): void
-    {
-        $writer = new ImportErrorReportWriter($this->destination, ['Name']);
+    $reader = Reader::from($this->destination, 'r');
+    $reader->setHeaderOffset(0);
 
-        $writer->close();
+    expect($reader->getHeader())->toBe(['__row', '_errors', 'row', '_row', 'errors']);
+});
 
-        $this->assertFileDoesNotExist($this->destination);
-    }
+test('close without any prior write error call is a safe no op', function () {
+    $writer = new ImportErrorReportWriter($this->destination, ['Name']);
 
-    public function test_raw_data_values_that_look_like_csv_formulas_are_sanitized_on_write(): void
-    {
-        $writer = new ImportErrorReportWriter($this->destination, ['Name']);
+    $writer->close();
 
-        $writer->writeError(new ImportRowError(2, [
-            'Name' => '=cmd|somefunction()',
-        ], ['Some error.']));
-        $writer->close();
+    $this->assertFileDoesNotExist($this->destination);
+});
 
-        $reader = Reader::from($this->destination, 'r');
-        $reader->setHeaderOffset(0);
+test('raw data values that look like csv formulas are sanitized on write', function () {
+    $writer = new ImportErrorReportWriter($this->destination, ['Name']);
 
-        $records = array_values(iterator_to_array($reader->getRecords()));
-        $this->assertSame("'=cmd|somefunction()", $records[0]['Name']);
-    }
+    $writer->writeError(new ImportRowError(2, [
+        'Name' => '=cmd|somefunction()',
+    ], ['Some error.']));
+    $writer->close();
 
-    public function test_missing_raw_data_columns_are_written_as_an_empty_string(): void
-    {
-        $writer = new ImportErrorReportWriter($this->destination, ['Name', 'Slug']);
+    $reader = Reader::from($this->destination, 'r');
+    $reader->setHeaderOffset(0);
 
-        $writer->writeError(new ImportRowError(2, ['Name' => 'Hello'], ['Some error.']));
-        $writer->close();
+    $records = array_values(iterator_to_array($reader->getRecords()));
+    expect($records[0]['Name'])->toBe("'=cmd|somefunction()");
+});
 
-        $reader = Reader::from($this->destination, 'r');
-        $reader->setHeaderOffset(0);
+test('missing raw data columns are written as an empty string', function () {
+    $writer = new ImportErrorReportWriter($this->destination, ['Name', 'Slug']);
 
-        $records = array_values(iterator_to_array($reader->getRecords()));
-        $this->assertSame('', $records[0]['Slug']);
-    }
+    $writer->writeError(new ImportRowError(2, ['Name' => 'Hello'], ['Some error.']));
+    $writer->close();
 
-    public function test_values_that_are_not_strings_are_written_as_text_instead_of_failing_the_report(): void
-    {
-        $writer = new ImportErrorReportWriter($this->destination, ['Date', 'Flag', 'Off', 'Empty', 'Count', 'List', 'Text']);
+    $reader = Reader::from($this->destination, 'r');
+    $reader->setHeaderOffset(0);
 
-        $writer->writeError(new ImportRowError(2, [
-            'Date' => new DateTimeImmutable('2026-01-02 03:04:05'),
-            'Flag' => true,
-            'Off' => false,
-            'Empty' => null,
-            'Count' => 7,
-            'List' => ['a', 'b'],
-            'Text' => new HtmlString('plain'),
-        ], ['Broken.']));
-        $writer->close();
+    $records = array_values(iterator_to_array($reader->getRecords()));
+    expect($records[0]['Slug'])->toBe('');
+});
 
-        $rows = array_values(iterator_to_array(Reader::from($this->destination)->setHeaderOffset(0)->getRecords()));
+test('values that are not strings are written as text instead of failing the report', function () {
+    $writer = new ImportErrorReportWriter($this->destination, ['Date', 'Flag', 'Off', 'Empty', 'Count', 'List', 'Text']);
 
-        $this->assertSame(
-            ['row' => '2', 'errors' => 'Broken.', 'Date' => '2026-01-02 03:04:05', 'Flag' => '1', 'Off' => '0', 'Empty' => '', 'Count' => '7', 'List' => '["a","b"]', 'Text' => 'plain'],
-            $rows[0],
-        );
-    }
-}
+    $writer->writeError(new ImportRowError(2, [
+        'Date' => new DateTimeImmutable('2026-01-02 03:04:05'),
+        'Flag' => true,
+        'Off' => false,
+        'Empty' => null,
+        'Count' => 7,
+        'List' => ['a', 'b'],
+        'Text' => new HtmlString('plain'),
+    ], ['Broken.']));
+    $writer->close();
+
+    $rows = array_values(iterator_to_array(Reader::from($this->destination)->setHeaderOffset(0)->getRecords()));
+
+    expect($rows[0])->toBe(['row' => '2', 'errors' => 'Broken.', 'Date' => '2026-01-02 03:04:05', 'Flag' => '1', 'Off' => '0', 'Empty' => '', 'Count' => '7', 'List' => '["a","b"]', 'Text' => 'plain']);
+});

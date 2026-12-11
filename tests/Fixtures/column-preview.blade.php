@@ -1,1 +1,1 @@
-Value: {{ $value }} | Column: {{ $column->name() }} | Extra: {{ $extra ?? '' }}
+Value: {{ $value }} | Column: {{ $column->getName() }} | Extra: {{ $extra ?? '' }}

@@ -30,7 +30,7 @@ class BooleanFilter extends SelectFilter
 
     public function getOptions(): array
     {
-        return array_map(static fn (string $label): string => __($label), $this->options);
+        return array_map(static fn (string $label): string => __($label), parent::getOptions());
     }
 
     protected function acceptedValue(mixed $value): mixed

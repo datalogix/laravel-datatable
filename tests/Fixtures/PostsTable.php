@@ -6,12 +6,10 @@ use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Livewire\Component;
-use Livewire\WithFileUploads;
 
 class PostsTable extends Component
 {
     use InteractsWithDataTable;
-    use WithFileUploads;
 
     public function posts(): DataTableBuilder
     {

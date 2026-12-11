@@ -4,8 +4,8 @@ namespace Datalogix\DataTable\Columns;
 
 use Datalogix\DataTable\Filters\Filter;
 use Datalogix\DataTable\Filters\NumberRangeFilter;
-use Datalogix\DataTable\Support\NumberFormat;
 use NumberFormatter;
+use TALLKit\TALLKit;
 
 use function Illuminate\Support\enum_value;
 
@@ -18,6 +18,14 @@ class NumberColumn extends Column
     protected string $prefix = '';
 
     protected string $suffix = '';
+
+    /**
+     * Numbers line up on the right, so their digits do.
+     */
+    protected function defaultAlign(): ?string
+    {
+        return 'right';
+    }
 
     public function decimals(int $decimals): static
     {
@@ -87,11 +95,10 @@ class NumberColumn extends Column
     {
         preg_match('/^([+-]?)(\d+)(?:\.(\d*))?$/', $value, $matches);
 
-        [$decimalSeparator, $thousandsSeparator] = NumberFormat::separators();
-        $formatter = $this->currency !== null ? NumberFormat::formatter(NumberFormatter::CURRENCY) : null;
-        $formatter?->setTextAttribute(NumberFormatter::CURRENCY_CODE, (string) $this->currency);
+        [$decimalSeparator, $thousandsSeparator] = app(TALLKit::class)->numberSeparators();
+        $formatter = $this->currency !== null ? app(TALLKit::class)->numberFormatter(NumberFormatter::CURRENCY, currency: $this->currency) : null;
         $decimals = $this->decimals ?? match (true) {
-            $formatter !== null => (int) $formatter->getAttribute(NumberFormatter::FRACTION_DIGITS),
+            $formatter instanceof NumberFormatter => (int) $formatter->getAttribute(NumberFormatter::FRACTION_DIGITS),
             $this->currency !== null => 2,
             default => null,
         };
@@ -104,7 +111,7 @@ class NumberColumn extends Column
             return $sign.$number;
         }
 
-        if ($formatter === null) {
+        if (! $formatter instanceof NumberFormatter) {
             return $sign."{$this->currency} {$number}";
         }
 
@@ -147,13 +154,13 @@ class NumberColumn extends Column
     }
 
     /**
-     * In the app's locale, like a DateColumn: "1.234,5" in pt_BR, "1,234.5" in en. The `number.*_separator`
+     * In the app's locale, like a DateColumn: "1.234,5" in pt_BR, "1,234.5" in en. The `tallkit.number.*_separator`
      * config, when set, wins over the locale's separators, with intl or without it.
      */
     protected function formatNumber(float $value): string
     {
         if ($this->decimals === null && $this->currency === null) {
-            return NumberFormat::decimal($value, 3);
+            return app(TALLKit::class)->formatNumber($value, 3);
         }
 
         // A tiny negative number rounds to zero, which would show as "-0" or "-0,00".
@@ -161,15 +168,11 @@ class NumberColumn extends Column
             $value = 0.0;
         }
 
-        if ($formatter = NumberFormat::formatter($this->currency !== null ? NumberFormatter::CURRENCY : NumberFormatter::DECIMAL)) {
-            if ($this->decimals !== null) {
-                $formatter->setAttribute(NumberFormatter::FRACTION_DIGITS, $this->decimals);
-            }
-
+        if (($formatter = app(TALLKit::class)->numberFormatter($this->currency !== null ? NumberFormatter::CURRENCY : NumberFormatter::DECIMAL, fractionDigits: $this->decimals)) instanceof NumberFormatter) {
             return (string) ($this->currency !== null ? $formatter->formatCurrency($value, $this->currency) : $formatter->format($value));
         }
 
-        [$decimalSeparator, $thousandsSeparator] = NumberFormat::separators();
+        [$decimalSeparator, $thousandsSeparator] = app(TALLKit::class)->numberSeparators();
 
         // Without intl: number_format(), a currency with 2 decimals unless told otherwise.
         $number = number_format($value, $this->decimals ?? 2, $decimalSeparator, $thousandsSeparator);
@@ -185,7 +188,7 @@ class NumberColumn extends Column
     {
         $value = parent::exportValue($row);
 
-        return is_string($value) && $this->exporter === null ? static::exactNumber($value) : $value;
+        return is_string($value) && ! $this->exporter instanceof \Closure ? static::exactNumber($value) : $value;
     }
 
     /**

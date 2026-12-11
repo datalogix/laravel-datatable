@@ -3,10 +3,10 @@
 namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Columns\UserColumn;
+use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use ReflectionProperty;
 
 class UserColumnPost extends Model
 {
@@ -18,48 +18,50 @@ class UserColumnPost extends Model
     }
 }
 
-class UserColumnTest extends TestCase
-{
-    public function test_configure_sets_the_user_view(): void
-    {
-        $column = UserColumn::make('name');
+uses(TestCase::class, RendersTallKitStubs::class);
 
-        $property = new ReflectionProperty($column, 'view');
+test('a relation without a user is nobody not the row', function () {
+    $column = UserColumn::make('author');
+    $row = (new UserColumnPost)->setRelation('author', null);
 
-        $this->assertSame('datatable::columns.user', $property->getValue($column));
-    }
+    expect($column->getUser(null, $row))->toBeNull();
+    expect(trim($column->build($row)))->toBe('');
+});
 
-    public function test_build_renders_without_throwing(): void
-    {
-        $column = UserColumn::make('name');
+test('a user given as an array is the user', function () {
+    $user = ['name' => 'Ana'];
 
-        $html = $column->build(['name' => 'Bob']);
+    expect(UserColumn::make('author')->getUser($user, ['author' => $user, 'title' => 'Hello']))->toBe($user);
+});
 
-        $this->assertStringContainsString('tk:avatar.profile', $html);
-    }
+test('a related user model exports its name', function () {
+    $column = UserColumn::make('author');
 
-    public function test_the_row_is_the_user_when_the_column_names_one_of_its_attributes(): void
-    {
-        $column = UserColumn::make('name');
-        $row = new UserColumnPost(['name' => 'Ada']);
+    expect($column->exportValue(['author' => new UserColumnPost(['name' => 'Ada'])]))->toBe('Ada');
+});
 
-        $this->assertSame($row, $column->user('Ada', $row));
-    }
+test('a user given as an array exports only its name', function () {
+    $column = UserColumn::make('author');
+    $row = ['author' => ['id' => 1, 'name' => 'Ana', 'email' => 'ana@example.com', 'api_token' => 'secret']];
 
-    public function test_a_relation_without_a_user_is_nobody_not_the_row(): void
-    {
-        $column = UserColumn::make('author');
-        $row = (new UserColumnPost)->setRelation('author', null);
+    expect($column->exportValue($row))->toBe('Ana');
+});
 
-        $this->assertNull($column->user(null, $row));
-        $this->assertSame('', trim($column->build($row)));
-    }
+test('size and subtitle reach the profile', function () {
+    $column = UserColumn::make('name')->size('sm')->subtitle(fn ($user, $row) => 'Role: '.$user['role']);
+    $user = ['name' => 'Ada', 'role' => 'admin'];
 
-    public function test_a_user_given_as_an_array_exports_only_its_name(): void
-    {
-        $column = UserColumn::make('author');
-        $row = ['author' => ['id' => 1, 'name' => 'Ana', 'email' => 'ana@example.com', 'api_token' => 'secret']];
+    expect($column->getSize())->toBe('sm')
+        ->and($column->getSubtitleProps($user, []))->toBe(['description' => 'Role: admin']);
 
-        $this->assertSame('Ana', $column->exportValue($row));
-    }
-}
+    $html = $column->build(['author' => null, 'name' => 'Ada', 'role' => 'admin']);
+
+    $this->assertStringContainsString('size="sm"', $html);
+    $this->assertStringContainsString('description="Role: admin"', $html);
+});
+
+test('no subtitle leaves the email out too', function () {
+    expect(UserColumn::make('name')->subtitle(false)->getSubtitleProps([], []))->toBe(['description' => '', 'show-email' => false])
+        ->and(UserColumn::make('name')->getSubtitleProps([], []))->toBe([])
+        ->and(UserColumn::make('name')->getSize())->toBeNull();
+});

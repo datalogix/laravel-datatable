@@ -6,116 +6,90 @@ use Datalogix\DataTable\Actions\Action;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
+use Datalogix\DataTable\Support\DataTableScript;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Livewire\Component;
 use Livewire\Livewire;
 
-class DataTableActionLinksTest extends TestCase
-{
-    use RendersTallKitStubs;
+uses(TestCase::class, RendersTallKitStubs::class);
 
-    public function test_a_confirmed_link_follows_its_own_target_instead_of_always_navigating(): void
-    {
-        Post::create(['title' => 'A']);
+afterEach(function () {
+    ConfiguredActionsPostsTable::$actions = [];
 
-        ConfiguredActionsPostsTable::$actions = [Action::make('invoice')->url('/invoices/1.pdf')->confirm('Download?')];
+});
 
-        $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
+test('an action whose route is not registered is left out', function () {
+    config(['app.debug' => false]);
+    Post::create(['title' => 'A']);
 
-        $this->assertStringContainsString("el.target === '_blank' ? window.open(el.href, '_blank', 'noopener')", $html);
-        $this->assertStringContainsString('window.location.assign(el.href)', $html);
-        $this->assertStringNotContainsString('Livewire.navigate(&quot;/invoices', $html);
-        $this->assertStringNotContainsString("Livewire.navigate('/invoices", $html);
-    }
+    ConfiguredActionsPostsTable::$actions = [Action::make('show')->route('posts.missing'), Action::make('approve')->call('approve')];
 
-    public function test_a_link_waiting_for_its_confirmation_gets_no_wire_navigate(): void
-    {
-        Post::create(['title' => 'A']);
+    $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
 
-        ConfiguredActionsPostsTable::$actions = [Action::make('archive')->url('/posts/1/archive')->confirm('Archive?')];
+    $this->assertStringNotContainsString('label="Show"', $html);
+    $this->assertStringContainsString('label="Approve"', $html);
+});
 
-        $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
+test('a link action shows no loading state and a call action does', function () {
+    $post = Post::create(['title' => 'A']);
 
-        // Livewire runs wire:navigate on mousedown, before the click could ask: the confirmed callback navigates.
-        // (navigate: false itself is left out by the stub, which drops false attributes.)
-        $this->assertStringContainsString('(true && el.origin === window.location.origin ? Livewire.navigate(el.href)', $html);
-    }
+    ConfiguredActionsPostsTable::$actions = [Action::make('open')->url(fn (Post $post) => "/posts/{$post->id}"), Action::make('approve')->call('approve')];
 
-    public function test_an_action_whose_route_is_not_registered_is_left_out(): void
-    {
-        config(['app.debug' => false]);
-        Post::create(['title' => 'A']);
+    $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
 
-        ConfiguredActionsPostsTable::$actions = [Action::make('show')->route('posts.missing'), Action::make('approve')->call('approve')];
+    $this->assertStringContainsString('<tk:button size="sm" href="/posts/'.$post->id.'" label="Open"', $html);
+    $this->assertStringContainsString('<tk:button size="sm" loading="loading" label="Approve"', $html);
+});
 
-        $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
+test('a bulk confirmation asks through tallkit and runs the action once confirmed', function () {
+    $this->assertStringContainsString('window.tallkit.confirm({ message, danger }).then((confirmed) => confirmed && run())', DataTableScript::contents());
+    $this->assertStringNotContainsString('confirmMessage', DataTableScript::contents());
+    $this->assertStringNotContainsString("'confirm'", Livewire::test(ConfiguredActionsPostsTable::class)->html());
+});
 
-        $this->assertStringNotContainsString('label="Show"', $html);
-        $this->assertStringContainsString('label="Approve"', $html);
-    }
+test('a confirmed action runs on the component through tallkit confirm', function () {
+    Post::create(['title' => 'A']);
 
-    public function test_the_confirm_modal_shows_the_message_and_is_opened_by_tallkit_event(): void
-    {
-        Post::create(['title' => 'A']);
+    ConfiguredActionsPostsTable::$actions = [Action::delete()->call('delete'), Action::make('archive')->call('archive')->confirm('Archive?')];
 
-        ConfiguredActionsPostsTable::$actions = [Action::delete()->call('delete')];
+    $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
 
-        $test = Livewire::test(ConfiguredActionsPostsTable::class);
-        $html = $test->html();
-        $message = $test->instance()->dataTableModalName('confirm', $test->instance()->posts()).'-message';
+    // The question itself is tallkit's (the array `confirm` the stub leaves out): the click is the plain call.
+    $this->assertStringContainsString("x-on:click=\"\$wire.runDataTableAction('posts', 'delete', 1)\"", html_entity_decode($html, ENT_QUOTES));
+    $this->assertStringNotContainsString('askConfirm', $html);
+});
 
-        // tk:text renders nothing without content of its own: the message needs an element in its slot.
-        $this->assertStringContainsString('<span id="'.$message.'" x-text="confirmMessage"></span>', $html);
-        $this->assertStringContainsString('aria-describedby="'.$message.'"', $html);
-        $this->assertStringContainsString("this.\$dispatch('tallkit:modal-show'", $html);
-    }
+test('an action with nothing to do is left out', function () {
+    config(['app.debug' => false]);
+    Post::create(['title' => 'A']);
 
-    public function test_a_danger_action_asks_its_confirmation_with_a_danger_look(): void
-    {
-        Post::create(['title' => 'A']);
+    ConfiguredActionsPostsTable::$actions = [Action::show(), Action::make('approve')->call('approve')];
 
-        ConfiguredActionsPostsTable::$actions = [Action::delete()->call('delete'), Action::make('archive')->call('archive')->confirm('Archive?')];
+    $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
 
-        $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
+    $this->assertStringNotContainsString('label="Show"', $html);
+    $this->assertStringContainsString('label="Approve"', $html);
+});
 
-        $this->assertStringContainsString("askConfirm('This action can\\u0027t be undone.', () => \$wire.runDataTableAction('posts', 'delete', 1), true)", $html);
-        $this->assertStringContainsString("askConfirm('Archive?', () => \$wire.runDataTableAction('posts', 'archive', 1), false)", $html);
-    }
+test('an action label and icon follow the row', function () {
+    Post::create(['title' => 'Draft']);
+    Post::create(['title' => 'Live']);
 
-    public function test_an_action_with_nothing_to_do_is_left_out(): void
-    {
-        config(['app.debug' => false]);
-        Post::create(['title' => 'A']);
+    ConfiguredActionsPostsTable::$actions = [
+        Action::make('toggle')
+            ->call('toggle')
+            ->label(fn (Post $post) => $post->title === 'Live' ? 'Unpublish' : 'Publish')
+            ->icon(fn (Post $post) => $post->title === 'Live' ? 'eye-off' : 'eye'),
+    ];
 
-        ConfiguredActionsPostsTable::$actions = [Action::show(), Action::make('approve')->call('approve')];
+    $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
 
-        $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
-
-        $this->assertStringNotContainsString('label="Show"', $html);
-        $this->assertStringContainsString('label="Approve"', $html);
-    }
-
-    public function test_an_action_label_and_icon_follow_the_row(): void
-    {
-        Post::create(['title' => 'Draft']);
-        Post::create(['title' => 'Live']);
-
-        ConfiguredActionsPostsTable::$actions = [
-            Action::make('toggle')
-                ->call('toggle')
-                ->label(fn (Post $post) => $post->title === 'Live' ? 'Unpublish' : 'Publish')
-                ->icon(fn (Post $post) => $post->title === 'Live' ? 'eye-off' : 'eye'),
-        ];
-
-        $html = Livewire::test(ConfiguredActionsPostsTable::class)->html();
-
-        $this->assertStringContainsString('label="Publish"', $html);
-        $this->assertStringContainsString('label="Unpublish"', $html);
-        $this->assertStringContainsString('icon="eye-off"', $html);
-    }
-}
+    $this->assertStringContainsString('label="Publish"', $html);
+    $this->assertStringContainsString('label="Unpublish"', $html);
+    $this->assertStringContainsString('icon="eye-off"', $html);
+});
 
 class ConfiguredActionsPostsTable extends Component
 {

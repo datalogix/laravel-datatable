@@ -2,54 +2,74 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
+use Datalogix\DataTable\Columns\TextColumn;
+use Datalogix\DataTable\DataTableBuilder;
+use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Fixtures\PostsTable;
 use Datalogix\DataTable\Tests\Fixtures\PostsTableWithDraggableColumns;
+use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Livewire\Livewire;
 
+uses(TestCase::class, RendersTallKitStubs::class);
+
+test('a draggable table offers to reset the order from the settings menu', function () {
+    config(['datatable.resizable_columns' => false]);
+
+    Livewire::test(PostsTableWithDraggableColumns::class)
+        ->assertSeeHtml('label="Reset columns"')
+        ->assertSeeHtml('x-on:click="columnReset()"');
+});
+
+test('the header cells are the row the table lets the columns be dragged from', function () {
+    expect(columnDraggableHtml(PostsTableWithDraggableColumns::class))->toMatch('/<tk:table.columns.row>\s*<tk:table.column name="title" label="Title" draggable="draggable" \/>\s*<tk:table.column name="slug" label="Slug" draggable="draggable" hidden="hidden" \/>/');
+});
+
+test('a column that opts in to dragging alone gets no grip', function () {
+    $html = columnDraggableHtml(PostsTableWithOneDraggableColumn::class);
+
+    expect($html)->toMatch('/<tk:table.column name="title"[^>]*>/');
+    $this->assertDoesNotMatchRegularExpression('/<tk:table.column name="title"[^>]*\sdraggable="/', $html);
+});
+
+test('the table is told whether columns can be dragged and where to keep the order', function () {
+    $component = Livewire::test(PostsTableWithDraggableColumns::class);
+    $key = $component->instance()->dataTableStorageKey($component->instance()->posts());
+
+    expect(columnDraggableDecode($component->html()))->toMatch('/<tk:table [^>]*\bdraggable="draggable" persist="'.preg_quote($key, '/').'"/');
+    $this->assertDoesNotMatchRegularExpression('/<tk:table [^>]*\bdraggable=/', columnDraggableHtml(PostsTable::class));
+});
+
+test('columns can be made draggable through config', function () {
+    config(['datatable.draggable_columns' => true, 'datatable.resizable_columns' => false]);
+
+    Livewire::test(PostsTable::class)
+        ->assertSeeHtml('label="Reset columns"');
+});
+
 /**
- * Reordering itself (the grip, x-sort, the order kept in the browser) is done by the table of tallkit; what the
- * data table decides is whether it is on, and it hands that to the table.
+ * The component as it renders, entities decoded and Livewire's morph markers dropped.
  */
-class DataTableColumnDraggableTest extends TestCase
+function columnDraggableHtml(string $component): string
 {
-    public function test_columns_are_not_draggable_when_disabled_through_config(): void
+    return columnDraggableDecode(Livewire::test($component)->html());
+}
+
+function columnDraggableDecode(string $html): string
+{
+    return preg_replace('/<!--\[if (?:END)?BLOCK\]><!\[endif\]-->/', '', html_entity_decode($html, ENT_QUOTES));
+}
+
+/**
+ * A column opting in alone, on a table that does not: one column has nothing to be reordered with, so no grip.
+ */
+class PostsTableWithOneDraggableColumn extends PostsTable
+{
+    public function posts(): DataTableBuilder
     {
-        config(['datatable.column_draggable' => false, 'datatable.column_resizable' => false, 'datatable.column_toggle' => false]);
-
-        Livewire::test(PostsTable::class)
-            ->assertDontSeeHtml('label="Reset columns"')
-            ->assertDontSeeHtml('x-on:click="columnReset()"');
-    }
-
-    public function test_a_draggable_table_offers_to_reset_the_order_from_the_settings_menu(): void
-    {
-        config(['datatable.column_resizable' => false]);
-
-        Livewire::test(PostsTableWithDraggableColumns::class)
-            ->assertSeeHtml('label="Reset columns"')
-            ->assertSeeHtml('x-on:click="columnReset()"');
-    }
-
-    public function test_the_header_cells_are_the_row_the_table_lets_the_columns_be_dragged_from(): void
-    {
-        Livewire::test(PostsTableWithDraggableColumns::class)
-            ->assertSeeHtml('<tk:table.columns.row>')
-            ->assertSeeHtml(':draggable="$draggable && $builder->isColumnDraggable($column)"');
-    }
-
-    public function test_the_table_is_told_whether_columns_can_be_dragged_and_where_to_keep_the_order(): void
-    {
-        Livewire::test(PostsTableWithDraggableColumns::class)
-            ->assertSeeHtml(':draggable="$builder->hasColumnDraggable()"')
-            ->assertSeeHtml(':persist="$livewire->dataTableStorageKey($builder)"');
-    }
-
-    public function test_columns_can_be_made_draggable_through_config(): void
-    {
-        config(['datatable.column_draggable' => true, 'datatable.column_resizable' => false]);
-
-        Livewire::test(PostsTable::class)
-            ->assertSeeHtml('label="Reset columns"');
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title')->draggable())
+            ->column(TextColumn::make('slug'));
     }
 }

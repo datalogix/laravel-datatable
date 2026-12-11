@@ -6,25 +6,19 @@ use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Livewire\Component;
-use Livewire\WithFileUploads;
 
 /**
- * A data table that never calls ->importable(), used to prove that
- * ImportDataTableJob throws a friendly LogicException (instead of a fatal
- * "call to a member function on null") when it targets a non-importable
- * data table.
+ * A posts table that is exportable but never importable.
  */
 class PostsTableWithoutImport extends Component
 {
     use InteractsWithDataTable;
-    use WithFileUploads;
 
     public function posts(): DataTableBuilder
     {
         return DataTableBuilder::make()
             ->for(Post::class)
             ->column(TextColumn::make('title'))
-            ->column(TextColumn::make('slug'))
             ->exportable();
     }
 

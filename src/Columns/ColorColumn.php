@@ -30,7 +30,7 @@ class ColorColumn extends Column
      * from adding declarations ("red; background-image: url(...)"). Only a plain color gets through:
      * hex, a named color, or a color function with nothing but numbers, units and separators inside.
      */
-    public function cssColor(mixed $value): ?string
+    public function getCssColor(mixed $value): ?string
     {
         $value = enum_value($value);
 

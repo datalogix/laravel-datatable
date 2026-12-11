@@ -3,7 +3,7 @@
     <tr {{
         TALLKit::attributesMerge([
             'hidden' => $builder->hasVisibleFilters() ? null : true,
-            'x-bind:hidden' => $builder->hasColumnToggle() ? '! '.Js::from(array_keys($builder->columnFilterModels())).'.some((name) => ! isColumnHidden(name))' : null,
+            'x-bind:hidden' => $builder->hasToggleableColumns() ? '! '.Js::from(array_keys($builder->columnFilterModels())).'.some((name) => ! isColumnHidden(name))' : null,
         ])
     }}>
         @if ($builder->isExpandable())
@@ -14,10 +14,10 @@
             <td>&nbsp;</td>
         @endif
 
-        @foreach ($builder->columns() as $column)
-            <td {{ TALLKit::attributesMerge(['class' => 'p-3 **:data-tallkit-label:sr-only'], $builder->columnCellAttributes($column)) }}>
+        @foreach ($builder->getColumns() as $column)
+            <td {{ TALLKit::attributesMerge(['class' => 'p-3 **:data-tallkit-label:sr-only **:data-tallkit-legend:sr-only'], $builder->columnCellAttributes($column)) }}>
                 @if ($column->isFilterable())
-                    {!! $column->filter()?->render($state, $builder->name) !!}
+                    {!! $column->getFilter()?->render($state, $builder->name) !!}
                 @endif
             </td>
         @endforeach

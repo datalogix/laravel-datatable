@@ -8,9 +8,8 @@ use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Livewire\Component;
 
 /**
- * A data table with a column filter row, used to prove that every cell of that
- * row (filterable or not) is bound to its column's visibility and key, so the
- * row hides and reorders together with the header and the body.
+ * A data table with one filterable column (slug) next to one that is not (title), the plain case for filter
+ * state, its row and its cells.
  */
 class PostsTableWithFilterableColumn extends Component
 {

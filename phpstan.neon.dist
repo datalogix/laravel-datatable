@@ -8,3 +8,17 @@ parameters:
         - routes
         # The Livewire traits are only used by apps; the fixtures use them so they get analysed
         - tests/Fixtures
+    ignoreErrors:
+        # openspout 4 and 5 both stay supported (CI's matrix installs each), but PHPStan only sees the installed one:
+        # the getCells()/->cells check reads as always true on 4 and always false on 5, and on 4 the ->cells branch
+        # (only taken on 5) reads a property that is private there.
+        -
+            messages:
+                - '#^Call to function method_exists\(\) with OpenSpout\\Common\\Entity\\Row and ''getCells'' will always evaluate to (true|false)\.$#'
+                - '#^Access to private property OpenSpout\\Common\\Entity\\Row::\$cells\.$#'
+            identifiers:
+                - function.impossibleType
+                - function.alreadyNarrowedType
+                - property.private
+            path: src/Import/Readers/XlsxImportReader.php
+            reportUnmatched: false

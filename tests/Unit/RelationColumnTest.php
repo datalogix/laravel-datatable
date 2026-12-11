@@ -6,7 +6,6 @@ use Datalogix\DataTable\Columns\RelationColumn;
 use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\View;
 use Illuminate\Support\HtmlString;
 use Stringable;
 
@@ -20,157 +19,131 @@ enum RelationTagKind
     case Pinned;
 }
 
-class RelationColumnTest extends TestCase
-{
-    use RendersTallKitStubs;
+uses(TestCase::class, RendersTallKitStubs::class);
 
-    public function test_cells_render_with_the_relation_view(): void
+test('items wraps a plain array and stringifies each entry', function () {
+    $column = RelationColumn::make('tags');
+
+    expect($column->getItems(['a', 'b'])->all())->toBe(['a', 'b']);
+});
+
+test('items accepts a collection', function () {
+    $column = RelationColumn::make('tags');
+
+    expect($column->getItems(new Collection(['a', 'b']))->all())->toBe(['a', 'b']);
+});
+
+test('items stringifies stringable objects', function () {
+    $column = RelationColumn::make('tags');
+
+    $tag = new class implements Stringable
     {
-        $rendered = false;
-        View::composer('datatable::columns.relation', function () use (&$rendered) {
-            $rendered = true;
-        });
-
-        RelationColumn::make('tags')->build(['tags' => ['a']]);
-
-        $this->assertTrue($rendered);
-    }
-
-    public function test_items_wraps_a_plain_array_and_stringifies_each_entry(): void
-    {
-        $column = RelationColumn::make('tags');
-
-        $this->assertSame(['a', 'b'], $column->items(['a', 'b'])->all());
-    }
-
-    public function test_items_accepts_a_collection(): void
-    {
-        $column = RelationColumn::make('tags');
-
-        $this->assertSame(['a', 'b'], $column->items(new Collection(['a', 'b']))->all());
-    }
-
-    public function test_items_stringifies_stringable_objects(): void
-    {
-        $column = RelationColumn::make('tags');
-
-        $tag = new class implements Stringable
+        public function __toString(): string
         {
-            public function __toString(): string
-            {
-                return 'php';
-            }
-        };
+            return 'php';
+        }
+    };
 
-        $this->assertSame(['php'], $column->items([$tag])->all());
-    }
+    expect($column->getItems([$tag])->all())->toBe(['php']);
+});
 
-    public function test_items_wraps_a_single_scalar(): void
-    {
-        $column = RelationColumn::make('tags');
+test('items wraps a single scalar', function () {
+    $column = RelationColumn::make('tags');
 
-        $this->assertSame(['solo'], $column->items('solo')->all());
-    }
+    expect($column->getItems('solo')->all())->toBe(['solo']);
+});
 
-    public function test_visible_items_shows_everything_by_default(): void
-    {
-        $column = RelationColumn::make('tags');
+test('visible items shows everything by default', function () {
+    $column = RelationColumn::make('tags');
 
-        $this->assertSame(['a', 'b', 'c'], $column->visibleItems(['a', 'b', 'c'])->all());
-        $this->assertSame(0, $column->remainingCount(['a', 'b', 'c']));
-    }
+    expect($column->getVisibleItems(['a', 'b', 'c'])->all())->toBe(['a', 'b', 'c']);
+    expect($column->getRemainingCount(['a', 'b', 'c']))->toBe(0);
+});
 
-    public function test_max_truncates_the_visible_items_and_counts_the_remainder(): void
-    {
-        $column = RelationColumn::make('tags')->max(2);
+test('limit truncates the visible items and counts the remainder', function () {
+    $column = RelationColumn::make('tags')->limit(2);
 
-        $this->assertSame(['a', 'b'], $column->visibleItems(['a', 'b', 'c', 'd'])->all());
-        $this->assertSame(2, $column->remainingCount(['a', 'b', 'c', 'd']));
-    }
+    expect($column->getVisibleItems(['a', 'b', 'c', 'd'])->all())->toBe(['a', 'b']);
+    expect($column->getRemainingCount(['a', 'b', 'c', 'd']))->toBe(2);
+});
 
-    public function test_a_max_below_one_shows_one(): void
-    {
-        $column = RelationColumn::make('tags')->max(-1);
+test('a limit below one shows one', function () {
+    $column = RelationColumn::make('tags')->limit(-1);
 
-        $this->assertSame(['a'], $column->visibleItems(['a', 'b', 'c'])->all());
-        $this->assertSame(2, $column->remainingCount(['a', 'b', 'c']));
-    }
+    expect($column->getVisibleItems(['a', 'b', 'c'])->all())->toBe(['a']);
+    expect($column->getRemainingCount(['a', 'b', 'c']))->toBe(2);
+});
 
-    public function test_a_null_max_shows_every_item_again(): void
-    {
-        $column = RelationColumn::make('tags')->max(1)->max(null);
+test('a null limit shows every item again', function () {
+    $column = RelationColumn::make('tags')->limit(1)->limit(null);
 
-        $this->assertSame(['a', 'b'], $column->visibleItems(['a', 'b'])->all());
-    }
+    expect($column->getVisibleItems(['a', 'b'])->all())->toBe(['a', 'b']);
+});
 
-    public function test_filterable_matches_the_attribute_of_the_related_records(): void
-    {
-        $this->assertSame('tags.name', RelationColumn::make('tags')->attribute('name')->filterable()->filter()->getColumn());
-    }
+test('filterable matches the attribute of the related records', function () {
+    expect(RelationColumn::make('tags')->attribute('name')->filterable()->getFilter()->getColumn())->toBe('tags.name');
+});
 
-    public function test_remaining_count_is_zero_when_max_is_not_exceeded(): void
-    {
-        $column = RelationColumn::make('tags')->max(5);
+test('remaining count is zero when the limit is not exceeded', function () {
+    $column = RelationColumn::make('tags')->limit(5);
 
-        $this->assertSame(0, $column->remainingCount(['a', 'b']));
-    }
+    expect($column->getRemainingCount(['a', 'b']))->toBe(0);
+});
 
-    public function test_build_renders_a_badge_per_item(): void
-    {
-        $column = RelationColumn::make('tags');
+test('build renders tallkits badge group', function () {
+    $column = RelationColumn::make('tags');
 
-        $html = $column->build(['tags' => ['a', 'b']]);
+    $this->assertStringContainsString('<tk:badge.group items="[&quot;a&quot;,&quot;b&quot;]" />', $column->build(['tags' => ['a', 'b']]));
+});
 
-        $this->assertSame(2, substr_count($html, '<tk:badge'));
-        $this->assertStringContainsString('<tk:badge>a</tk:badge>', $html);
-        $this->assertStringContainsString('<tk:badge>b</tk:badge>', $html);
-    }
+test('markup from format using is kept in the items', function () {
+    $column = RelationColumn::make('tags')->formatUsing(fn (array $tags) => [new HtmlString('<b>'.implode(',', $tags).'</b>')]);
 
-    public function test_markup_from_format_using_is_kept_in_the_badges(): void
-    {
-        $column = RelationColumn::make('tags')->formatUsing(fn (array $tags) => [new HtmlString('<b>'.implode(',', $tags).'</b>')]);
+    expect($column->getItems(new HtmlString('<i>x</i>'))->first())->toBeInstanceOf(HtmlString::class);
+});
 
-        $this->assertStringContainsString('<tk:badge><b>a,b</b></tk:badge>', $column->build(['tags' => ['a', 'b']]));
-        $this->assertInstanceOf(HtmlString::class, $column->items(new HtmlString('<i>x</i>'))->first());
-    }
+test('build gives the limit to the badge group', function () {
+    $this->assertStringContainsString('max="1" />', RelationColumn::make('tags')->limit(1)->build(['tags' => ['a', 'b', 'c']]));
+});
 
-    public function test_build_adds_a_remainder_badge_when_max_is_exceeded(): void
-    {
-        $column = RelationColumn::make('tags')->max(1);
+test('build renders nothing for an empty list', function () {
+    $column = RelationColumn::make('tags');
 
-        $html = $column->build(['tags' => ['a', 'b', 'c']]);
+    expect(trim($column->build(['tags' => []])))->toBe('');
+});
 
-        $this->assertSame(2, substr_count($html, '<tk:badge'));
-        $this->assertStringContainsString('<tk:badge>a</tk:badge>', $html);
-        $this->assertStringContainsString('<span aria-hidden="true">+2</span>', $html);
-        $this->assertStringContainsString('<span class="sr-only">2 more</span>', $html);
+test('an enum attribute is listed by its value and blank items are dropped', function () {
+    $column = RelationColumn::make('tags')->attribute('status');
 
-        app()->setLocale('pt_BR');
+    $row = ['tags' => [['status' => RelationTagStatus::Open], ['status' => null], ['status' => ''], ['status' => RelationTagKind::Pinned]]];
 
-        $this->assertStringContainsString('<span class="sr-only">2 a mais</span>', $column->build(['tags' => ['a', 'b', 'c']]));
-    }
+    expect($column->value($row))->toBe(['open', 'Pinned']);
+    expect($column->getItems($column->value($row))->all())->toBe(['open', 'Pinned']);
+});
 
-    public function test_build_renders_nothing_for_an_empty_list(): void
-    {
-        $column = RelationColumn::make('tags');
+test('a list of only blank items renders nothing', function () {
+    $column = RelationColumn::make('tags')->attribute('name');
 
-        $this->assertSame('', trim($column->build(['tags' => []])));
-    }
+    expect(trim($column->build(['tags' => [['name' => null], ['name' => ' ']]])))->toBe('');
+});
 
-    public function test_an_enum_attribute_is_listed_by_its_value_and_blank_items_are_dropped(): void
-    {
-        $column = RelationColumn::make('tags')->attribute('status');
+test('avatars shows the items as an avatar group up to the limit', function () {
+    $column = RelationColumn::make('tags')->avatars()->limit(2);
 
-        $row = ['tags' => [['status' => RelationTagStatus::Open], ['status' => null], ['status' => ''], ['status' => RelationTagKind::Pinned]]];
+    expect($column->hasAvatars())->toBeTrue()
+        ->and($column->getLimit())->toBe(2)
+        ->and(RelationColumn::make('tags')->hasAvatars())->toBeFalse();
 
-        $this->assertSame(['open', 'Pinned'], $column->value($row));
-        $this->assertSame(2, substr_count($column->build($row), '<tk:badge'));
-    }
+    $html = $column->build(['tags' => ['Ada', 'Grace', 'Linus']]);
 
-    public function test_a_list_of_only_blank_items_renders_nothing(): void
-    {
-        $column = RelationColumn::make('tags')->attribute('name');
+    $this->assertStringContainsString('<tk:avatar.group', $html);
+    $this->assertStringContainsString('max="2"', $html);
+    expect(trim($column->build(['tags' => []])))->toBe('');
+});
 
-        $this->assertSame('', trim($column->build(['tags' => [['name' => null], ['name' => ' ']]])));
-    }
-}
+test('color paints every badge, the more one included', function () {
+    $column = RelationColumn::make('tags')->color('blue')->limit(1);
+
+    expect($column->getColor())->toBe('blue');
+    $this->assertStringContainsString('max="1" color="blue" />', $column->build(['tags' => ['php', 'laravel']]));
+});
