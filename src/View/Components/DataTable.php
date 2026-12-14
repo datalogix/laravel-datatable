@@ -5,7 +5,7 @@ namespace Datalogix\DataTable\View\Components;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\Livewire\Concerns\InteractsWithDataTable;
 use Illuminate\Contracts\View\View;
-use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\AbstractPaginator;
 use Illuminate\View\Component;
 use Illuminate\View\ComponentAttributeBag;
 use Livewire\Livewire;
@@ -44,7 +44,7 @@ class DataTable extends Component
         $rows = $livewire->resolveDataTableRows($builder, $state);
 
         // A page past the last one was clamped: the view shows the page the rows are from.
-        if ($rows instanceof LengthAwarePaginator && $rows->currentPage() !== $state->page) {
+        if ($rows instanceof AbstractPaginator && $rows->currentPage() !== $state->page) {
             $state = $state->withPage($rows->currentPage());
         }
 

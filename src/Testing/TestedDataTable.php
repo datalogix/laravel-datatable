@@ -7,7 +7,7 @@ use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
 use Datalogix\DataTable\Support\DataTableBuilderResolver;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\AbstractPaginator;
 use Illuminate\Support\Collection;
 use Livewire\Features\SupportTesting\Testable;
 use LogicException;
@@ -66,7 +66,7 @@ class TestedDataTable
     {
         [$builder, $state] = static::table($test, $key);
         $rows = $builder->paginate($state);
-        $rows = $rows instanceof LengthAwarePaginator ? $rows->items() : $rows;
+        $rows = $rows instanceof AbstractPaginator ? $rows->items() : $rows;
 
         return array_map(static fn (mixed $row): int|string => static::key($builder->recordKey($row)), Collection::wrap($rows)->all());
     }

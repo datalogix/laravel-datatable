@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Tests\Feature;
 
+use Datalogix\DataTable\Actions\BulkAction;
 use Datalogix\DataTable\Columns\NumberColumn;
 use Datalogix\DataTable\Columns\TextColumn;
 use Datalogix\DataTable\DataTableBuilder;
@@ -59,6 +60,33 @@ test('a table without pagination has no footer', function () {
     $this->assertStringNotContainsString('<tk:pagination', paginationViewHtml(UnpaginatedPostsTable::class));
 });
 
+test('a simple pagination shows the page and the page size, without a total or a way to select every row', function () {
+    $this->createPosts(3);
+
+    $html = paginationViewHtml(SimplePaginatedPostsTable::class);
+
+    $this->assertStringContainsString('<tk:text label="Page 1"', $html);
+    $this->assertMatchesRegularExpression('/<tk:pagination\.per-page .*name="dataTableStates\.posts\.perPage"/s', $html);
+    $this->assertStringNotContainsString('total="count"', $html);
+    $this->assertStringNotContainsString('Select all', $html);
+});
+
+test('a simple pagination goes to the next page and counts its rows for a test that asks', function () {
+    $this->createPosts(3);
+
+    Livewire::test(SimplePaginatedPostsTable::class)
+        ->pageDataTable('posts', 2)
+        ->assertDataTableSees('posts', 3)
+        ->assertDataTableDoesntSee('posts', 1)
+        ->assertDataTableCount('posts', 3)
+        ->pageDataTable('posts', 9)
+        ->assertSet('dataTableStates.posts.page', 2);
+});
+
+test('a simple pagination has no footer on an empty table', function () {
+    $this->assertStringNotContainsString('<tk:pagination', paginationViewHtml(SimplePaginatedPostsTable::class));
+});
+
 /**
  * The component as it renders, entities decoded and Livewire's morph markers dropped.
  */
@@ -105,5 +133,18 @@ class UnpaginatedPostsTable extends PaginatedPostsTable
     public function posts(): DataTableBuilder
     {
         return DataTableBuilder::make()->for(Post::class)->column(TextColumn::make('title'))->paginated(false);
+    }
+}
+
+class SimplePaginatedPostsTable extends PaginatedPostsTable
+{
+    public function posts(): DataTableBuilder
+    {
+        return DataTableBuilder::make()
+            ->for(Post::class)
+            ->column(TextColumn::make('title'))
+            ->bulkAction(BulkAction::make('touch')->handleUsing(fn () => null))
+            ->perPage(2)
+            ->simplePagination();
     }
 }

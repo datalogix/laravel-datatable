@@ -5,6 +5,7 @@ namespace Datalogix\DataTable\Testing;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Livewire\Features\SupportTesting\Testable;
 use PHPUnit\Framework\Assert as PHPUnit;
 
@@ -116,7 +117,12 @@ class DataTableTestingMixin
 
             [$builder, $state] = TestedDataTable::table($test, $key);
             $rows = $builder->paginate($state);
-            $total = $rows instanceof LengthAwarePaginator ? $rows->total() : count($rows);
+            $total = match (true) {
+                $rows instanceof LengthAwarePaginator => $rows->total(),
+                // simplePagination() doesn't count the rows itself.
+                $rows instanceof Paginator => $builder->apply($state)->toBase()->getCountForPagination(),
+                default => count($rows),
+            };
 
             PHPUnit::assertSame($count, $total, "Data table [{$key}] lists {$total} records, not {$count}.");
 

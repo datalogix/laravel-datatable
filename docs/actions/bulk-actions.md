@@ -69,7 +69,7 @@ The `authorize()` and `confirm()` closures get the same. Type-hint `Illuminate\S
 
 **Selection limit.** A bulk action or a selected-rows export takes at most 1000 records at once: `'max_selection'` in the config, or `->maxSelection(...)` per table, `null` for no limit. A bigger selection is refused with a 422, never trimmed, so an action never runs on part of what the user selected.
 
-**Select all.** Once every row of the page is selected and more rows match, the bulk bar offers to select all of them: the bulk action then gets every record the table lists with its current search and filters, across all pages. When more rows match than the selection limit allows, the bar says so instead of offering it.
+**Select all.** Once every row of the page is selected and more rows match, the bulk bar offers to select all of them: the bulk action then gets every record the table lists with its current search and filters, across all pages. When more rows match than the selection limit allows, the bar says so instead of offering it. A table with [`simplePagination()`](../tables/tables.md#big-tables) doesn't know how many rows match, so it never offers it.
 
 **Export selected.** On an exportable table the bar also has an "Export selected" button. It opens the export modal (format, columns and separator as usual) for the selected rows, or with "select all" for everything the table lists. The bar only exists on a table with a visible bulk action. See [Export selected](../export-and-import/export.md#export-selected).
 

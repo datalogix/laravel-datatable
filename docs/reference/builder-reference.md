@@ -61,6 +61,7 @@ Each method returns the builder, so the calls chain: `DataTableBuilder::make()->
 | `perPage(int $perPage)` | Rows on a page until the user picks another size. See [Pagination](../tables/tables.md#pagination). |
 | `perPageOptions(?array $options)` | The sizes the footer's select offers; `[]` hides it. See [Pagination](../tables/tables.md#pagination). |
 | `paginated(bool $paginated = true)` | `false` shows every row on one page, with no pagination. See [Pagination](../tables/tables.md#pagination). |
+| `simplePagination(bool $simplePagination = true)` | Previous and next only, without counting the rows. See [Big tables](../tables/tables.md#big-tables). |
 
 ## Actions and selection
 

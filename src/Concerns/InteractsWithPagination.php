@@ -17,6 +17,8 @@ trait InteractsWithPagination
 
     protected bool $paginated = true;
 
+    protected bool $simplePagination = false;
+
     public function perPage(int $perPage): static
     {
         $this->perPage = max(1, $perPage);
@@ -79,13 +81,29 @@ trait InteractsWithPagination
     }
 
     /**
+     * Previous and next only, without a total: the rows aren't counted, which is slow on a big table.
+     */
+    public function simplePagination(bool $simplePagination = true): static
+    {
+        $this->simplePagination = $simplePagination;
+
+        return $this;
+    }
+
+    public function hasSimplePagination(): bool
+    {
+        return $this->simplePagination;
+    }
+
+    /**
      * The page of rows $state asks for, clamped to the last page. The page is read first: when it isn't full, it
      * is the last one, and how many rows there are follows from it without a COUNT. A table with summaries takes
-     * the count from their query, which goes over every row anyway (see summaries()).
+     * the count from their query, which goes over every row anyway (see summaries()). With simplePagination(), one row more
+     * than the page says whether there is a next one, and only a page past the last one takes a COUNT, to find the last.
      *
      * @internal Used by the package itself (views, Livewire traits, jobs): not part of the public API.
      */
-    public function paginate(DataTableState $state): LengthAwarePaginator|EloquentCollection|Collection|array
+    public function paginate(DataTableState $state): LengthAwarePaginator|Paginator|EloquentCollection|Collection|array
     {
         if (! $this->isPaginated()) {
             return $this->apply($state)->get();
@@ -94,12 +112,17 @@ trait InteractsWithPagination
         $perPage = $this->allowedPerPage($state->perPage);
         $page = max(1, $state->page);
         $query = $this->apply($state);
+        $limit = $this->simplePagination ? $perPage + 1 : $perPage;
 
         // A page whose offset doesn't fit in an integer (a URL can carry any number) is past the last one: read
         // as it is, the offset would wrap around to the first rows.
         $items = $page > intdiv(PHP_INT_MAX, $perPage)
             ? $query->getModel()->newCollection()
-            : (clone $query)->forPage($page, $perPage)->get();
+            : (clone $query)->offset(($page - 1) * $perPage)->limit($limit)->get();
+
+        if ($this->simplePagination && ($items->isNotEmpty() || $page === 1)) {
+            return $this->simplePaginator($items, $perPage, $page, $state);
+        }
 
         if ($items->count() < $perPage && ($items->isNotEmpty() || $page === 1)) {
             $total = ($page - 1) * $perPage + $items->count();
@@ -113,9 +136,24 @@ trait InteractsWithPagination
             }
         }
 
+        // Only a page past the last one gets here: what it is clamped to has no next one.
+        if ($this->simplePagination) {
+            return $this->simplePaginator($items, $perPage, $page, $state);
+        }
+
         return Container::getInstance()->makeWith(LengthAwarePaginator::class, [
             'items' => $items,
             'total' => $total,
+            'perPage' => $perPage,
+            'currentPage' => $page,
+            'options' => ['path' => Paginator::resolveCurrentPath(), 'pageName' => $state->pageName],
+        ]);
+    }
+
+    protected function simplePaginator(EloquentCollection $items, int $perPage, int $page, DataTableState $state): Paginator
+    {
+        return Container::getInstance()->makeWith(Paginator::class, [
+            'items' => $items,
             'perPage' => $perPage,
             'currentPage' => $page,
             'options' => ['path' => Paginator::resolveCurrentPath(), 'pageName' => $state->pageName],
