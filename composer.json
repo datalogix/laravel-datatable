@@ -35,7 +35,7 @@
     },
     "require-dev": {
         "larastan/larastan": "^3.14",
-        "laravel/pint": "~1.30.7 || ^1.32.2",
+        "laravel/pint": "^1.30",
         "league/csv": "^9.29.1",
         "openspout/openspout": "^4.19|^5.0",
         "orchestra/testbench": "^10.0|^11.0",
@@ -101,7 +101,10 @@
         },
         "audit": {
             "ignore": {
-                "PKSA-dsy9-9bhh-pkx6": "Fixed in laravel/pint 1.30.7 for PHP 8.2, which the advisory still lists as affected: remove once it no longer does."
+                "PKSA-dsy9-9bhh-pkx6": {
+                    "apply": "block",
+                    "reason": "Pint 1.32.2+ needs PHP 8.3; the PHP 8.2 jobs install it but do not run it"
+                }
             }
         }
     },
