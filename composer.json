@@ -35,7 +35,7 @@
     },
     "require-dev": {
         "larastan/larastan": "^3.14",
-        "laravel/pint": "^1.30",
+        "laravel/pint": "~1.30.7 || ^1.32.2",
         "league/csv": "^9.29.1",
         "openspout/openspout": "^4.19|^5.0",
         "orchestra/testbench": "^10.0|^11.0",
@@ -98,6 +98,11 @@
         "sort-packages": true,
         "allow-plugins": {
             "pestphp/pest-plugin": true
+        },
+        "audit": {
+            "ignore": {
+                "PKSA-dsy9-9bhh-pkx6": "Fixed in laravel/pint 1.30.7 for PHP 8.2, which the advisory still lists as affected: remove once it no longer does."
+            }
         }
     },
     "minimum-stability": "stable",
