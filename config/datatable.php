@@ -9,7 +9,7 @@
 | the starting point of a DataTableBuilder: the builder method named next to
 | each one overrides it for a single table.
 |
-| Every key, its default and its per-table method: https://laravel-datatable.datalogix.com.br/docs/configuration.
+| Every key, its default and its per-table method: docs/reference/configuration.md.
 |
 */
 
@@ -17,7 +17,7 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Pagination and appearance (https://laravel-datatable.datalogix.com.br/docs/tables)
+    | Pagination and appearance (docs/tables/tables.md)
     |--------------------------------------------------------------------------
     */
 
@@ -50,7 +50,7 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Columns (https://laravel-datatable.datalogix.com.br/docs/arranging-columns)
+    | Columns (docs/columns/arranging-columns.md)
     |--------------------------------------------------------------------------
     |
     | What users can do with the columns in the browser. Their choices are kept
@@ -78,7 +78,7 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Formatting (https://laravel-datatable.datalogix.com.br/docs/column-types)
+    | Formatting (docs/columns/column-types.md)
     |--------------------------------------------------------------------------
     */
 
@@ -95,7 +95,7 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | State (https://laravel-datatable.datalogix.com.br/docs/state)
+    | State (docs/tables/state.md)
     |--------------------------------------------------------------------------
     */
 
@@ -105,7 +105,7 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Limits (https://laravel-datatable.datalogix.com.br/docs/search, https://laravel-datatable.datalogix.com.br/docs/bulk-actions)
+    | Limits (docs/filters-and-search/search.md, docs/actions/bulk-actions.md)
     |--------------------------------------------------------------------------
     |
     | Guards against oversized requests. Null removes each limit.
@@ -124,7 +124,7 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Downloads (https://laravel-datatable.datalogix.com.br/docs/export)
+    | Downloads (docs/export-and-import/export.md)
     |--------------------------------------------------------------------------
     |
     | The datatable.download route a finished export or an import's error report
@@ -150,7 +150,7 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Export (https://laravel-datatable.datalogix.com.br/docs/export, https://laravel-datatable.datalogix.com.br/docs/queues)
+    | Export (docs/export-and-import/export.md, docs/export-and-import/queues.md)
     |--------------------------------------------------------------------------
     */
 
@@ -176,7 +176,7 @@ return [
             'bom' => true,
         ],
 
-        // Where background exports run (only those that reach ->async($thresholdRows); see https://laravel-datatable.datalogix.com.br/docs/queues).
+        // Where background exports run (only those that reach ->async($thresholdRows); see docs/export-and-import/queues.md).
         'queue' => [
             // Null: the app's default connection, and that connection's default queue.
             'connection' => null,
@@ -203,7 +203,7 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Import (https://laravel-datatable.datalogix.com.br/docs/import, https://laravel-datatable.datalogix.com.br/docs/queues)
+    | Import (docs/export-and-import/import.md, docs/export-and-import/queues.md)
     |--------------------------------------------------------------------------
     */
 
@@ -224,7 +224,7 @@ return [
         // post_max_size must allow it too.
         'max_file_size' => 10240,
 
-        // Where background imports run (only those that reach ->async($thresholdRows); see https://laravel-datatable.datalogix.com.br/docs/queues).
+        // Where background imports run (only those that reach ->async($thresholdRows); see docs/export-and-import/queues.md).
         'queue' => [
             // Null: the app's default connection, and that connection's default queue.
             'connection' => null,
@@ -252,7 +252,7 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | File cleanup (https://laravel-datatable.datalogix.com.br/docs/queues)
+    | File cleanup (docs/export-and-import/queues.md)
     |--------------------------------------------------------------------------
     */
 
