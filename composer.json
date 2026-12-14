@@ -98,6 +98,14 @@
         "sort-packages": true,
         "allow-plugins": {
             "pestphp/pest-plugin": true
+        },
+        "audit": {
+            "ignore": {
+                "PKSA-dsy9-9bhh-pkx6": {
+                    "apply": "block",
+                    "reason": "Pint 1.32.2+ needs PHP 8.3; the PHP 8.2 jobs install it but do not run it"
+                }
+            }
         }
     },
     "minimum-stability": "stable",

@@ -46,6 +46,7 @@ Each method returns the builder, so the calls chain: `DataTableBuilder::make()->
 | Method | What it does |
 | --- | --- |
 | `filter(Filter ...$filters)` | Adds filters, in order. See [Filters](../filters-and-search/filters.md#filter-types). |
+| `collapsibleFilters(bool $collapsible = true)` | Puts the table's filters in a panel that a "Filters" button opens. See [Filters in a panel](../filters-and-search/filters.md#filters-in-a-panel). |
 
 ## Sorting
 
@@ -61,6 +62,7 @@ Each method returns the builder, so the calls chain: `DataTableBuilder::make()->
 | `perPage(int $perPage)` | Rows on a page until the user picks another size. See [Pagination](../tables/tables.md#pagination). |
 | `perPageOptions(?array $options)` | The sizes the footer's select offers; `[]` hides it. See [Pagination](../tables/tables.md#pagination). |
 | `paginated(bool $paginated = true)` | `false` shows every row on one page, with no pagination. See [Pagination](../tables/tables.md#pagination). |
+| `simplePagination(bool $simplePagination = true)` | Previous and next only, without counting the rows. See [Big tables](../tables/tables.md#big-tables). |
 
 ## Actions and selection
 

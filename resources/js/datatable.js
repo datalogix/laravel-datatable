@@ -10,6 +10,8 @@
       // this is the way to it for what is outside of it, the settings menu.
       table: null,
       ready: false,
+      // The panel of collapsibleFilters(), closed to begin with.
+      filtersOpen: false,
       columnFilterModels,
 
       init() {

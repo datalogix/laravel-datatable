@@ -166,18 +166,31 @@ abstract class Filter
      */
     public function differsFromDefault(DataTableState $state): bool
     {
-        // An array whose every item is empty (a range with neither end set) is as empty as [].
-        $normalize = static fn (mixed $value): mixed => $value === '' || $value === []
-            || (is_array($value) && array_filter($value, static fn (mixed $item): bool => ! in_array($item, [null, '', []], true)) === [])
-            ? null
-            : $value;
-
-        $value = $normalize($this->typedValue($this->value($state)));
-        $default = $normalize($this->defaultValue);
+        $value = $this->emptyToNull($this->typedValue($this->value($state)));
+        $default = $this->emptyToNull($this->defaultValue);
 
         // Emptied against a default of false or 0 is a change: loosely, null would equal them. Otherwise loosely,
         // since the browser sends "1" for a default of true or 1.
         return ($value === null) !== ($default === null) || $value != $default;
+    }
+
+    /**
+     * Whether the filter narrows the table in $state, by its default value included.
+     */
+    public function isActive(DataTableState $state): bool
+    {
+        return $this->emptyToNull($this->acceptedValue($this->typedValue($this->value($state)))) !== null;
+    }
+
+    /**
+     * An array whose every item is empty (a range with neither end set) is as empty as [].
+     */
+    protected function emptyToNull(mixed $value): mixed
+    {
+        return $value === '' || $value === []
+            || (is_array($value) && array_filter($value, static fn (mixed $item): bool => ! in_array($item, [null, '', []], true)) === [])
+            ? null
+            : $value;
     }
 
     public function apply(Builder $query, DataTableState $state): void

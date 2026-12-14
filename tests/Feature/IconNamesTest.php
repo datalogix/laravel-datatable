@@ -34,7 +34,7 @@ uses(IconNamesTestCase::class);
 /**
  * MDI names tallkit doesn't ship and fetches on first use: without the network, the test can't check them.
  */
-const FETCHED_MDI_ICONS = ['download', 'upload', 'filter-off-outline', 'view-column'];
+const FETCHED_MDI_ICONS = ['download', 'upload', 'filter-outline', 'filter-off-outline', 'view-column'];
 
 beforeEach(function () {
     // tallkit keeps the icons it resolves (and their manifest) under storage/app/tallkit: pointed at the fake local
@@ -59,7 +59,7 @@ test('every icon name resolves or is a known mdi icon', function () {
 });
 
 test('the icon names are found in the views', function () {
-    expect(viewIconNames())->toEqualCanonicalizing(['filter-off-outline', 'download', 'upload', 'view-column', 'refresh']);
+    expect(viewIconNames())->toEqualCanonicalizing(['filter-outline', 'filter-off-outline', 'download', 'upload', 'view-column', 'refresh']);
 });
 
 /**

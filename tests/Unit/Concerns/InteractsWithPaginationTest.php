@@ -8,6 +8,7 @@ use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\DB;
 
 uses(TestCase::class);
@@ -231,3 +232,38 @@ test('the paginator keeps the page name and links of the table', function () {
     expect($rows->getPageName())->toBe('postsPage')
         ->and($rows->nextPageUrl())->toContain('postsPage=2');
 });
+
+test('a simple pagination pages without counting the rows', function () {
+    $this->createPosts(5);
+    $builder = DataTableBuilder::make(key: 'pagination-simple')->for(Post::class)->perPage(2)->simplePagination();
+
+    DB::enableQueryLog();
+    $first = $builder->paginate(DataTableState::fromArray(['page' => 1, 'perPage' => 2]));
+    $last = $builder->paginate(DataTableState::fromArray(['page' => 3, 'perPage' => 2]));
+    $queries = array_column(DB::getQueryLog(), 'query');
+
+    expect($builder->hasSimplePagination())->toBeTrue()
+        ->and($first)->toBeInstanceOf(Paginator::class)
+        ->and([$first->pluck('id')->all(), $first->hasMorePages()])->toBe([[1, 2], true])
+        ->and([$last->pluck('id')->all(), $last->hasMorePages()])->toBe([[5], false])
+        ->and($queries)->toHaveCount(2)
+        ->and(implode(' ', $queries))->not->toContain('count(');
+});
+
+test('a simple pagination has no next page after a last one that is full', function () {
+    $this->createPosts(4);
+
+    $rows = DataTableBuilder::make(key: 'pagination-simple-full')->for(Post::class)->perPage(2)->simplePagination()
+        ->paginate(DataTableState::fromArray(['page' => 2, 'perPage' => 2]));
+
+    expect([$rows->pluck('id')->all(), $rows->hasMorePages()])->toBe([[3, 4], false]);
+});
+
+test('a page past the last one is clamped with a simple pagination too', function (int $page) {
+    $this->createPosts(3);
+
+    $rows = DataTableBuilder::make(key: 'pagination-simple-past')->for(Post::class)->perPage(2)->simplePagination()
+        ->paginate(DataTableState::fromArray(['page' => $page, 'perPage' => 2]));
+
+    expect([$rows->currentPage(), $rows->pluck('id')->all(), $rows->hasMorePages()])->toBe([2, [3], false]);
+})->with([9, PHP_INT_MAX]);

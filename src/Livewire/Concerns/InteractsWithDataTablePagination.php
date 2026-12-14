@@ -5,7 +5,9 @@ namespace Datalogix\DataTable\Livewire\Concerns;
 use Datalogix\DataTable\DataTableBuilder;
 use Datalogix\DataTable\DataTableState;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Pagination\AbstractPaginator;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 use Livewire\WithoutUrlPagination;
 
@@ -27,12 +29,12 @@ trait InteractsWithDataTablePagination
         ];
     }
 
-    public function resolveDataTableRows(DataTableBuilder $builder, DataTableState $state): LengthAwarePaginator|EloquentCollection|Collection|array
+    public function resolveDataTableRows(DataTableBuilder $builder, DataTableState $state): LengthAwarePaginator|Paginator|EloquentCollection|Collection|array
     {
         $rows = $builder->paginate($state);
 
         // A page past the last one (fewer rows since) was clamped: the session remembers the page shown.
-        if ($rows instanceof LengthAwarePaginator && $rows->currentPage() !== $state->page) {
+        if ($rows instanceof AbstractPaginator && $rows->currentPage() !== $state->page) {
             $this->setNamedDataTablePage($builder->name, $rows->currentPage());
             $this->persistDataTableState($builder);
         }

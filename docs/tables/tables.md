@@ -144,10 +144,21 @@ $builder
 | `perPage(25)` | Rows on a page until the user picks another size | `per_page` in the config, 15 |
 | `perPageOptions([...])` | The sizes the footer's select offers | `per_page_options` in the config |
 | `paginated(false)` | Every row on one page, with no pagination under the table; `paginated()` turns it back on | on |
+| `simplePagination()` | Only previous and next, without counting the rows (see [Big tables](#big-tables)) | off |
 
 The options are each shown once, smallest first, and the `perPage()` size is added to them when it's missing. Anything that isn't a whole number of at least 1 is dropped. `perPageOptions([])` hides the select, and so does a list with a single size.
 
 A page past the last one (an old bookmark, a number typed into the URL) shows the last page, and a page size the table doesn't offer shows its default size.
+
+### Big tables
+
+A full page comes with a `COUNT` of every row the search and filters leave, for the number of pages and the total. On a table of millions of rows that count can take longer than the page itself. `simplePagination()` leaves it out:
+
+```php
+$builder->simplePagination();
+```
+
+The footer then shows the page the user is on, the "per page" select and the previous and next buttons. What needs the total goes away with it: the number of results, the links to each page and the "select all" of the [bulk bar](../actions/bulk-actions.md), which only takes the rows of the page. Only a page past the last one still counts the rows, to find the last. A table with [summaries](../columns/columns.md) reads every row for them anyway, so it gains little.
 
 ## Appearance
 

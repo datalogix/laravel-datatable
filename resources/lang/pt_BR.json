@@ -89,5 +89,12 @@
     "The export file is no longer available. Start the export again.": "O arquivo da exportação não está mais disponível. Inicie a exportação de novo.",
     "The error report is no longer available.": "O relatório de erros não está mais disponível.",
     "This value is not accepted.": "Este valor não é aceito.",
-    "You may not make this change.": "Você não pode fazer esta alteração."
+    "You may not make this change.": "Você não pode fazer esta alteração.",
+    "Filters": "Filtros",
+    "Filters (:count)": "Filtros (:count)",
+    "Page :page": "Página :page",
+    "Deleted records": "Registros excluídos",
+    "Without deleted": "Sem excluídos",
+    "With deleted": "Com excluídos",
+    "Only deleted": "Só excluídos"
 }
