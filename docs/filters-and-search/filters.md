@@ -270,6 +270,18 @@ It also gets:
 
 The value comes from the browser, so it can be any shape: check it in the query. The query isn't called while the value is empty (`null`, `''` or `[]`). It shows with the other filters, counts for "Clear filters" and is kept in the URL and the session like the built-in ones.
 
+## Filters in a panel
+
+Many filters take up a lot of room above the table. `collapsibleFilters()` puts the table's own filters in a panel, closed to begin with, that a "Filters" button opens:
+
+```php
+$builder
+    ->filter(/* ... */)
+    ->collapsibleFilters();
+```
+
+The button says how many filters are narrowing the table, "Filters (2)", a default value included, so a closed panel doesn't hide that some are applied. The filters of columns stay under their headers and aren't counted.
+
 ## Clear filters
 
 When the search, a filter, a sort, the page or the page size differs from the table's defaults, a "Clear filters" button appears next to the settings menu. It puts the sorts, page, page size, search and filters back to what the code declares.

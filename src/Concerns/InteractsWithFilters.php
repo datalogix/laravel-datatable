@@ -12,6 +12,8 @@ trait InteractsWithFilters
 {
     protected array $filters = [];
 
+    protected bool $collapsibleFilters = false;
+
     /**
      * Adds filters, in order: ->filter(SelectFilter::make('status'), BooleanFilter::make('active')).
      */
@@ -65,6 +67,30 @@ trait InteractsWithFilters
     public function hasFilters(): bool
     {
         return $this->getFilters() !== [];
+    }
+
+    /**
+     * Puts the table's own filters in a panel that a "Filters" button opens, instead of next to the search. The filters
+     * of columns stay under their headers.
+     */
+    public function collapsibleFilters(bool $collapsible = true): static
+    {
+        $this->collapsibleFilters = $collapsible;
+
+        return $this;
+    }
+
+    public function hasCollapsibleFilters(): bool
+    {
+        return $this->collapsibleFilters && $this->hasFilters();
+    }
+
+    /**
+     * How many of the table's own filters narrow it in $state: what the "Filters" button counts.
+     */
+    public function countActiveFilters(DataTableState $state): int
+    {
+        return count(array_filter($this->getFilters(), static fn (Filter $filter): bool => $filter->isActive($state)));
     }
 
     public function hasFilterableColumns(): bool

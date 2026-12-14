@@ -46,6 +46,7 @@ Each method returns the builder, so the calls chain: `DataTableBuilder::make()->
 | Method | What it does |
 | --- | --- |
 | `filter(Filter ...$filters)` | Adds filters, in order. See [Filters](../filters-and-search/filters.md#filter-types). |
+| `collapsibleFilters(bool $collapsible = true)` | Puts the table's filters in a panel that a "Filters" button opens. See [Filters in a panel](../filters-and-search/filters.md#filters-in-a-panel). |
 
 ## Sorting
 
