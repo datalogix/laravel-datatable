@@ -2,9 +2,12 @@
 
 namespace Datalogix\DataTable\Tests\Browser;
 
+use Datalogix\DataTable\Events\DataTableExportFinished;
+use Datalogix\DataTable\Tests\Fixtures\BrowserLayoutPostsTable;
 use Datalogix\DataTable\Tests\Fixtures\BrowserPostsTable;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Storage;
 use TALLKit\TALLKitServiceProvider;
 
@@ -29,6 +32,7 @@ abstract class DataTableBrowserTestCase extends TestCase
     protected function defineRoutes($router): void
     {
         $router->middleware('web')->get('/posts', fn () => view('fixtures::browser-page', ['component' => BrowserPostsTable::class]));
+        $router->middleware('web')->get('/layout', fn () => view('fixtures::browser-page', ['component' => BrowserLayoutPostsTable::class]));
     }
 }
 
@@ -120,6 +124,117 @@ test('export selected opens the export modal for the selection', function () {
     $page->assertNoJavaScriptErrors();
 });
 
+test('a column dragged by its handle changes place and keeps it after a reload', function () {
+    $page = visit('/layout');
+    browserTableReady($page);
+
+    expect($page->script(browserHeaders()))->toBe(['id', 'title', 'slug']);
+
+    $page->drag('th[data-tallkit-column-key="slug"] [x-sort\:handle]', 'th[data-tallkit-column-key="id"]');
+    browserWaitFor($page, browserHeaders().".join() === 'slug,id,title'");
+
+    $page->refresh();
+    browserTableReady($page);
+    browserWaitFor($page, browserHeaders().".join() === 'slug,id,title'");
+    $page->assertNoJavaScriptErrors();
+});
+
+test('a column dragged by its edge changes width and keeps it after a reload', function () {
+    $page = visit('/layout');
+    browserTableReady($page);
+    $width = "document.querySelector('th[data-tallkit-column-key=\"id\"]').getBoundingClientRect().width";
+    $before = $page->script($width);
+
+    $page->drag('th[data-tallkit-column-key="id"] [role=separator]', 'th[data-tallkit-column-key="title"]');
+    browserWaitFor($page, "{$width} > {$before} + 20");
+    $after = $page->script($width);
+
+    $page->refresh();
+    browserTableReady($page);
+    browserWaitFor($page, "Math.abs({$width} - {$after}) < 2");
+    $page->assertNoJavaScriptErrors();
+});
+
+test('an export downloads the file with the columns as the user sees them', function () {
+    $csv = null;
+    $path = null;
+    Event::listen(function (DataTableExportFinished $event) use (&$csv, &$path) {
+        $path = $event->path;
+        $csv = Storage::disk($event->disk)->get($path);
+    });
+
+    $page = visit('/layout');
+    browserTableReady($page);
+    $page->drag('th[data-tallkit-column-key="slug"] [x-sort\:handle]', 'th[data-tallkit-column-key="id"]');
+    browserWaitFor($page, browserHeaders().".join() === 'slug,id,title'");
+
+    $page->script(browserTable().'.openExport()');
+    browserClickButton($page, 'Export');
+
+    // Deleted once it is sent: the browser did go and get it.
+    browserWaitUntil($page, function () use (&$path) {
+        return $path !== null && ! Storage::disk('local')->exists($path);
+    });
+
+    expect(explode("\n", trim($csv, "\u{FEFF}\n")))->toBe(['Slug,Id,Title', ',1,Open', ',2,Guarded', ',3,Third']);
+    $page->assertNoJavaScriptErrors();
+});
+
+test('an import uploads a file, maps its columns and saves the rows', function () {
+    // Where Livewire keeps an upload while tests run.
+    Storage::fake('tmp-for-tests');
+    Storage::disk('local')->put('import.csv', "title,slug\nFourth,fourth\nFifth,fifth\n");
+
+    $page = visit('/layout');
+    browserTableReady($page);
+    $page->script(browserTable().'.openImport()');
+
+    browserWaitFor($page, "document.body.innerText.includes('Send a file to start the import.')");
+    $page->attach('input[type=file]', Storage::disk('local')->path('import.csv'));
+    browserClickButton($page, 'Next: map columns');
+    browserClickButton($page, 'Run import');
+    browserWaitFor($page, "document.body.innerText.includes('2 created, 0 updated, 0 with errors.')");
+
+    expect(Post::where('id', '>', 3)->pluck('slug', 'title')->all())->toBe(['Fourth' => 'fourth', 'Fifth' => 'fifth']);
+    $page->assertNoJavaScriptErrors();
+});
+
+test('the filters panel opens, stays open while filtering and counts the active filters', function () {
+    Post::find(2)->update(['slug' => 'guarded']);
+    $page = visit('/layout');
+    browserTableReady($page);
+    $panel = "document.querySelector('[x-show=filtersOpen]')";
+
+    expect($page->script("{$panel}.offsetParent === null"))->toBeTrue();
+
+    browserClickButton($page, 'Filters');
+    browserWaitFor($page, "{$panel}.offsetParent !== null && document.querySelector('[aria-expanded=true][aria-controls=\"' + {$panel}.id + '\"]')");
+
+    $page->type('[x-show=filtersOpen] input', 'guarded');
+    browserWaitFor($page, "document.body.innerText.includes('Filters (1)') && ! document.body.innerText.includes('Third') && ! document.body.innerText.includes('Open')");
+
+    expect($page->script("{$panel}.offsetParent !== null"))->toBeTrue();
+    $page->assertNoJavaScriptErrors();
+});
+
+test('a simple pagination goes forward and back, and its page size goes back to the first page', function () {
+    $page = visit('/layout');
+    browserTableReady($page);
+    $ids = "[...document.querySelectorAll('tbody tr td:first-child')].map((td) => td.innerText.trim()).join()";
+    $button = fn (string $step) => "document.querySelector('nav button[wire\\\\:click*=\"pageDataTableTo\"]:".($step === 'next' ? 'last' : 'first')."-of-type')";
+
+    browserWaitFor($page, "{$ids} === '1,2' && document.body.innerText.includes('Page 1')");
+    $page->script($button('next').'.click()');
+    browserWaitFor($page, "{$ids} === '3' && document.body.innerText.includes('Page 2') && ".$button('next').'.disabled');
+    $page->script($button('previous').'.click()');
+    browserWaitFor($page, "{$ids} === '1,2'");
+    $page->script($button('next').'.click()');
+    browserWaitFor($page, "{$ids} === '3'");
+    $page->select('select[aria-label="Items per page"]', '5');
+    browserWaitFor($page, "{$ids} === '1,2,3' && document.body.innerText.includes('Page 1')");
+    $page->assertNoJavaScriptErrors();
+});
+
 /**
  * Waits up to 5 seconds for a JavaScript condition to hold in the page.
  */
@@ -176,13 +291,13 @@ function browserSelect(mixed $page, array $ids): void
 }
 
 /**
- * Clicks the visible button labelled $label (in the bulk bar or an open modal).
+ * Clicks the visible button labelled $label (in the bulk bar or an open modal), once it is enabled.
  */
 function browserClickButton(mixed $page, string $label): void
 {
     $label = json_encode($label);
 
-    browserWaitFor($page, "[...document.querySelectorAll('button')].some((b) => b.offsetParent !== null && b.textContent.trim() === {$label})");
+    browserWaitFor($page, "[...document.querySelectorAll('button')].some((b) => b.offsetParent !== null && ! b.disabled && b.textContent.trim() === {$label})");
 
     $page->script("[...document.querySelectorAll('button')].filter((b) => b.offsetParent !== null && b.textContent.trim() === {$label}).at(-1).click()");
 }
@@ -193,4 +308,28 @@ function browserClickButton(mixed $page, string $label): void
 function browserSelectedCount(): string
 {
     return "Alpine.\$data(document.querySelector('[data-tallkit-table-container]')).selectedIds.length";
+}
+
+/**
+ * Waits until the table's columns can be arranged.
+ */
+function browserTableReady(mixed $page): void
+{
+    browserWaitFor($page, browserTable().'.ready && '.browserTable().'.table');
+}
+
+/**
+ * The expression giving the table's own Alpine component (resources/js/datatable.js).
+ */
+function browserTable(): string
+{
+    return "Alpine.\$data(document.querySelector('[x-data^=\"datalogixDataTable\"]'))";
+}
+
+/**
+ * The expression giving the names of the columns, in the order of their headers on screen.
+ */
+function browserHeaders(): string
+{
+    return "[...document.querySelectorAll('th[data-tallkit-column-key]')].map((th) => th.dataset.tallkitColumnKey)";
 }

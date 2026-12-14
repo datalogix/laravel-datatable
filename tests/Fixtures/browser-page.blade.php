@@ -4,6 +4,17 @@
 <head>
     <meta charset="utf-8" />
     <title>Data table</title>
+    {{-- No Tailwind build here: without its classes the handle that resizes a column has no size to be grabbed by. --}}
+    <style>
+        th {
+            position: relative;
+        }
+        th [role='separator'] {
+            position: absolute;
+            inset: 0 0 0 auto;
+            width: 6px;
+        }
+    </style>
 </head>
 <body>
     @livewire($component)
