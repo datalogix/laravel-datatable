@@ -153,6 +153,34 @@ Without `date()` or `dateTime()`, the model's cast decides (`date` or `immutable
 
 The value is a range like `"2026-01-01/2026-01-31"` (what the picker sends) or `['from' => '2026-01-01', 'to' => '2026-01-31']`; a bound that isn't a valid `Y-m-d` date is dropped.
 
+### TrashedFilter
+
+The soft-deleted rows, for a model that uses `SoftDeletes`: "Without deleted" (nothing picked), "With deleted" or "Only deleted".
+
+```php
+use Datalogix\DataTable\Actions\Action;
+use Datalogix\DataTable\Filters\TrashedFilter;
+
+$builder
+    ->filter(TrashedFilter::make())
+    ->action(
+        Action::make('restore')
+            ->visible(fn (Post $post) => $post->trashed())
+            ->authorize(fn (Post $post) => auth()->user()->can('restore', $post))
+            ->handleUsing(fn (Post $post) => $post->restore()),
+    );
+```
+
+It is a `SelectFilter` named `trashed`, whose values are `'with'` and `'only'`: `->defaultValue('with')` lists the deleted rows from the start. It picks a single value, so `multiple()` on it throws, and so does a model without `SoftDeletes`.
+
+Give the table the model or a query that leaves the deleted rows out (`->for(Post::class)`): on `Post::withTrashed()` they show whatever is picked.
+
+With this filter, whatever it is set to, the table's row and bulk actions, editable cells and "Export selected" also reach deleted rows: that is what lets "Restore" work. Check `trashed()` in the `visible()` of the actions that make no sense on them, and add the filter only for the users who may see deleted rows:
+
+```php
+$builder->when(auth()->user()->isAdmin(), fn ($table) => $table->filter(TrashedFilter::make()));
+```
+
 ## Options of every filter
 
 `make()` takes the name, and optionally a label and a placeholder: `InputFilter::make('title', label: 'Post title', placeholder: 'Title...')`. Without a label, one is made from the name.

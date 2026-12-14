@@ -3,8 +3,10 @@
 namespace Datalogix\DataTable\Concerns;
 
 use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Filters\TrashedFilter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Collection;
 use Illuminate\Support\LazyCollection;
 use Illuminate\Support\Str;
@@ -52,6 +54,23 @@ trait InteractsWithRecords
     }
 
     /**
+     * The query a row or a selection is found in: the table's own, with the soft-deleted rows when a TrashedFilter can
+     * list them, whatever it is set to. An action can then run on (restore) a row the table shows.
+     */
+    protected function recordsQuery(): Builder
+    {
+        $query = $this->getQuery();
+
+        foreach ($this->getAllFilters() as $filter) {
+            if ($filter instanceof TrashedFilter) {
+                $query->withoutGlobalScope(SoftDeletingScope::class);
+            }
+        }
+
+        return $query;
+    }
+
+    /**
      * The record a row action runs on, with the relations the columns read: a visible() or authorize() closure
      * that reads one on render works the same here, even with Model::preventLazyLoading().
      *
@@ -59,7 +78,7 @@ trait InteractsWithRecords
      */
     public function resolveRecord(mixed $recordKey): mixed
     {
-        $query = $this->withColumnRelations($this->getQuery());
+        $query = $this->withColumnRelations($this->recordsQuery());
 
         if ($this->recordKeyName !== null) {
             return $query->where($this->recordKeyColumn($query), $recordKey)->first();
@@ -79,7 +98,7 @@ trait InteractsWithRecords
             return collect();
         }
 
-        $query = $this->withColumnRelations($this->getQuery());
+        $query = $this->withColumnRelations($this->recordsQuery());
 
         return $query->whereIn($this->recordKeyColumn($query), $recordKeys)->get();
     }
@@ -120,7 +139,7 @@ trait InteractsWithRecords
             return false;
         }
 
-        $query = $this->getQuery();
+        $query = $this->recordsQuery();
 
         return $query->whereIn($this->recordKeyColumn($query), $recordKeys)->exists();
     }
@@ -133,7 +152,7 @@ trait InteractsWithRecords
      */
     public function selectedRecordsQuery(array $recordKeys, DataTableState $state): Builder
     {
-        $query = $this->withColumnRelations($this->getQuery());
+        $query = $this->withColumnRelations($this->recordsQuery());
 
         $query->whereIn($this->recordKeyColumn($query), $this->normalizeRecordKeys($recordKeys));
 
