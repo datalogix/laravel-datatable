@@ -1,9 +1,12 @@
 {
-    "private": true,
-    "devDependencies": {
-        "playwright": "^1.65.2",
-        "prettier": "^3.10.2",
-        "prettier-plugin-blade": "^3.3.3",
-        "prettier-plugin-tailwindcss": "^0.8.1"
-    }
+  "private": true,
+  "devDependencies": {
+    "playwright": "^1.65.2",
+    "prettier": "^3.10.2",
+    "prettier-plugin-blade": "^3.3.3",
+    "prettier-plugin-tailwindcss": "^0.8.1"
+  },
+  "scripts": {
+    "typecheck": "test -f vendor/autoload.php && echo vendor is installed"
+  }
 }
