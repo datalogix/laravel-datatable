@@ -7,6 +7,7 @@ use Datalogix\DataTable\Columns\JsonColumn;
 use Datalogix\DataTable\Columns\KbdColumn;
 use Datalogix\DataTable\Tests\Support\RendersTallKitStubs;
 use Datalogix\DataTable\Tests\TestCase;
+use Illuminate\Contracts\Support\Htmlable;
 
 uses(TestCase::class, RendersTallKitStubs::class);
 
@@ -68,4 +69,16 @@ test('a kbd column shows its text in a key box, or a shortcut', function () {
     expect([$column->isShortcut(), $column->getSize()])->toBe([true, 'md']);
     $this->assertStringContainsString('<tk:kbd shortcut="mod.k" size="md" />', $column->build(['key' => 'mod.k']));
     expect(trim($column->build(['key' => null])))->toBe('');
+});
+
+test('a code column shows a formatted value that is only htmlable', function () {
+    $value = new class implements Htmlable
+    {
+        public function toHtml(): string
+        {
+            return "select 1\nfrom posts";
+        }
+    };
+
+    expect(CodeColumn::make('query')->getShownCode($value))->toBe("select 1\nfrom posts");
 });

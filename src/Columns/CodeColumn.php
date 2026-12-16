@@ -2,6 +2,8 @@
 
 namespace Datalogix\DataTable\Columns;
 
+use Illuminate\Contracts\Support\Htmlable;
+
 /**
  * A framed block of code (tallkit's tk:code), highlighted by Highlight.js and cut to a few lines, the whole code in
  * the cell's tooltip: a query, a snippet, a log line.
@@ -112,7 +114,8 @@ class CodeColumn extends Column
      */
     protected function getLines(mixed $value): array
     {
-        $code = (string) $this->displayValue($value);
+        $code = $this->displayValue($value);
+        $code = $code instanceof Htmlable ? $code->toHtml() : $code;
 
         return $code === '' ? [] : (preg_split('/\R/', $code) ?: []);
     }
