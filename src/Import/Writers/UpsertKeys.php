@@ -64,11 +64,12 @@ class UpsertKeys
 
     /**
      * The key values as one string, an integer key's in its canonical form: the database takes "007" for 7, so the
-     * row's "007" must match the 7 it gives back.
+     * row's "007" must match the 7 it gives back. Serialized rather than JSON-encoded, which fails on a binary value
+     * (a UUID stored as bytes) and would make every such key the same.
      */
     public function tuple(array $values): string
     {
-        return json_encode(array_map(fn (string $key): string => $this->isIntegerKey($key) && is_string($values[$key]) && preg_match('/^\s*[+-]?\d+\s*$/', $values[$key]) === 1
+        return serialize(array_map(fn (string $key): string => $this->isIntegerKey($key) && is_string($values[$key]) && preg_match('/^\s*[+-]?\d+\s*$/', $values[$key]) === 1
             ? (string) (int) $values[$key]
             : (string) $values[$key], $this->keys));
     }
@@ -133,11 +134,15 @@ class UpsertKeys
     }
 
     /**
-     * Compared case and space insensitively, as a collation may.
+     * Compared case and space insensitively, as a collation may; a binary value (not UTF-8) exactly, as it is.
      */
     public static function looseTuple(array $values, array $keys): string
     {
-        return json_encode(array_map(static fn (string $key): string => mb_strtolower(trim((string) $values[$key])), $keys));
+        return serialize(array_map(static function (string $key) use ($values): string {
+            $value = (string) $values[$key];
+
+            return mb_check_encoding($value, 'UTF-8') ? mb_strtolower(trim($value)) : $value;
+        }, $keys));
     }
 
     /**
