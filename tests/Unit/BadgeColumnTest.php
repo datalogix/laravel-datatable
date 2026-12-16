@@ -54,6 +54,14 @@ test('color returns null when the array key is missing', function () {
     expect($column->getColor('unknown', []))->toBeNull();
 });
 
+test('color looks up a float key by its text, never truncated', function () {
+    $column = BadgeColumn::make('rating')->colors([1 => 'red', '1.5' => 'amber']);
+
+    expect($column->getColor(1.0, []))->toBe('red')
+        ->and($column->getColor(1.5, []))->toBe('amber')
+        ->and($column->getColor(1.9, []))->toBeNull();
+});
+
 test('color uses a backed enums own color method when no colors array matches', function () {
     $column = BadgeColumn::make('status');
 
