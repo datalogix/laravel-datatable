@@ -734,7 +734,8 @@ abstract class Column
             return $source($value, $row);
         }
 
-        $key = enum_value($value);
+        // A float key by its text: 1.0 finds the entry 1, and 1.9 none (PHP would truncate it to 1).
+        $key = is_float($value) ? (string) $value : enum_value($value);
 
         if (is_array($source) && is_scalar($key) && array_key_exists($key, $source)) {
             return $source[$key];

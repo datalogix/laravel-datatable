@@ -1,8 +1,10 @@
 includes:
     - vendor/larastan/larastan/extension.neon
+    # Level 6's missing iterable value and generic types the code had when it moved up from level 5: shrink it, never grow it
+    - phpstan-baseline.neon
 
 parameters:
-    level: 5
+    level: 6
     paths:
         - src
         - routes

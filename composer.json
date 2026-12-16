@@ -70,7 +70,7 @@
         ]
     },
     "scripts": {
-        "test": "@php vendor/bin/pest",
+        "test": "@php vendor/bin/pest --parallel",
         "test:browser": [
             "@php tests/Browser/install-plugin.php",
             "@php vendor/bin/pest --testsuite=Browser --no-coverage"
