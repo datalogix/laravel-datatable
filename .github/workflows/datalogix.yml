@@ -1,30 +1,30 @@
 name: datalogix
 
-# The only workflow file a package needs, as .github/workflows/datalogix.yml. Every event below is handled by
-# datalogix/workflows; jobs that do not apply to an event are skipped. With the Claude layers or the risk gate, the
-# file is examples/package-claude.yml instead (setup writes it).
+# Temporary: validates two datalogix/workflows branches before their merge. Do not merge.
 on:
   push:
     branches: [main]
   pull_request:
-  # Required when the repository uses a merge queue
-  merge_group:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  # drafts: false skips the tests on a draft and runs them once it is marked ready
   pipeline:
-    uses: datalogix/workflows/.github/workflows/package.yml@v2
-    # Only CODECOV_TOKEN is used, for coverage reports
+    uses: datalogix/workflows/.github/workflows/package.yml@feat/package-claude-job-events
     secrets: inherit
-    # All inputs are optional:
-    # with:
-    #   laravel: '["^11.0", "^12.0", "^13.0"]'
-    #   php: '["8.3", "8.4", "8.5", "8.6"]'
-    #   database: '["sqlite", "mysql", "postgres"]'   # laravel: the tests once per database, each server as a service
-    #   pint: false
-    #   min-coverage: 90   # 100 by default; 0 turns the coverage check off
-    #   api-check: true    # fail on pull requests that break the public API (js: check what is published)
-    #   variants: '[{"name": "octane", "require": "laravel/octane"}]'   # laravel and php: the tests again with optional packages
+    with:
+      drafts: false
+
+  # The default exclusions (^12.0, ^13.0) also remove ^12.71 on PHP 8.6 and ^13.40 on PHP 8.2
+  exclude:
+    uses: datalogix/workflows/.github/workflows/laravel-package-tests.yml@feat/exclude-by-laravel-major
+    secrets: inherit
+    with:
+      laravel: '["^12.71", "^13.40"]'
+      coverage: false
+      min-coverage: 0
+      browser: false
