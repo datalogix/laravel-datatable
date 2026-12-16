@@ -6,10 +6,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 npm ci                            # Prettier + plugins (Pint --blade, resources/js) and Playwright (composer test:browser)
-composer test                     # full suite (vendor/bin/pest), without tests/Browser
+composer test                     # full suite (vendor/bin/pest --parallel), without tests/Browser
 composer test:browser             # tests/Browser in Chromium; once: npx playwright install chromium
 composer format                   # Rector, then Laravel Pint on PHP and Blade views, then Prettier on resources/js (applies fixes)
-composer lint                     # Pint --test --blade, Prettier --check on resources/js, PHPStan (Larastan, level 5), then Rector --dry-run
+composer lint                     # Pint --test --blade, Prettier --check on resources/js, PHPStan (Larastan, level 6, with `phpstan-baseline.neon`), then Rector --dry-run
 vendor/bin/pest --filter 'some test description'
 vendor/bin/pest tests/Feature/DataTableSortTest.php
 vendor/bin/pest --coverage        # needs Xdebug or PCOV

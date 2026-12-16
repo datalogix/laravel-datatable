@@ -9,6 +9,7 @@ use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\Support\FixturesServiceProvider;
 use Datalogix\DataTable\Tests\Support\OverrideFlags;
 use Illuminate\Database\Query\Grammars\Grammar;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -126,6 +127,12 @@ abstract class TestCase extends BaseTestCase
 
         // What the package logs (a failed job, say) would otherwise land in testbench's storage/logs/laravel.log.
         $app['config']->set('logging.default', 'null');
+
+        // Each `pest --parallel` process (TEST_TOKEN) compiles views in a folder of its own: RendersTallKitStubs clears
+        // the compiled views, which would otherwise pull them from under the other processes.
+        $compiled = $app->storagePath('framework/views/'.(getenv('TEST_TOKEN') ?: 'serial'));
+        File::ensureDirectoryExists($compiled);
+        $app['config']->set('view.compiled', $compiled);
 
         // The views call tallkit's TALLKit facade, which tallkit's service provider binds and aliases: the tests don't
         // load that provider, so the real class and facade are wired here by hand.
