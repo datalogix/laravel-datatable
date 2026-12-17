@@ -5,6 +5,7 @@ namespace Datalogix\DataTable\Tests\Browser;
 use Datalogix\DataTable\Events\DataTableExportFinished;
 use Datalogix\DataTable\Tests\Fixtures\BrowserLayoutPostsTable;
 use Datalogix\DataTable\Tests\Fixtures\BrowserPostsTable;
+use Datalogix\DataTable\Tests\Fixtures\BrowserUserColumnsTable;
 use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Facades\Event;
@@ -33,6 +34,7 @@ abstract class DataTableBrowserTestCase extends TestCase
     {
         $router->middleware('web')->get('/posts', fn () => view('fixtures::browser-page', ['component' => BrowserPostsTable::class]));
         $router->middleware('web')->get('/layout', fn () => view('fixtures::browser-page', ['component' => BrowserLayoutPostsTable::class]));
+        $router->middleware('web')->get('/users', fn () => view('fixtures::browser-page', ['component' => BrowserUserColumnsTable::class]));
     }
 }
 
@@ -232,6 +234,20 @@ test('a simple pagination goes forward and back, and its page size goes back to 
     browserWaitFor($page, "{$ids} === '3'");
     $page->select('select[aria-label="Items per page"]', '5');
     browserWaitFor($page, "{$ids} === '1,2,3' && document.body.innerText.includes('Page 1')");
+    $page->assertNoJavaScriptErrors();
+});
+
+test('a user column in logo mode shows the avatar image whole, one without crops it', function () {
+    $page = visit('/users');
+    $image = fn (string $column) => "document.querySelector('tbody tr[data-id=\"1\"] td[data-tallkit-column-key=\"{$column}\"] img')";
+
+    // Still there once decoded: tallkit removes an image that fails to load.
+    browserWaitFor($page, $image('title').'?.complete && '.$image('title').'.naturalWidth > 0 && '.$image('slug').'?.complete && '.$image('slug').'.naturalWidth > 0');
+
+    expect($page->script($image('title').'.classList.contains(\'object-contain\')'))->toBeTrue()
+        ->and($page->script($image('title').'.classList.contains(\'object-cover\')'))->toBeFalse()
+        ->and($page->script($image('slug').'.classList.contains(\'object-cover\')'))->toBeTrue()
+        ->and($page->script($image('slug').'.classList.contains(\'object-contain\')'))->toBeFalse();
     $page->assertNoJavaScriptErrors();
 });
 

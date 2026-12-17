@@ -65,3 +65,20 @@ test('no subtitle leaves the email out too', function () {
         ->and(UserColumn::make('name')->getSubtitleProps([], []))->toBe([])
         ->and(UserColumn::make('name')->getSize())->toBeNull();
 });
+
+test('logo shows the avatar in tallkit logo mode', function () {
+    $column = UserColumn::make('name')->logo();
+
+    expect($column->isLogo())->toBeTrue()
+        ->and(UserColumn::make('name')->logo()->logo(false)->isLogo())->toBeFalse();
+
+    expect($column->build(['name' => 'Acme']))->toContain('logo="logo"');
+});
+
+test('without logo the avatar is cropped as before', function () {
+    $column = UserColumn::make('name');
+
+    expect($column->isLogo())->toBeFalse();
+
+    expect($column->build(['name' => 'Acme']))->not->toContain('logo');
+});

@@ -19,6 +19,8 @@ class UserColumn extends Column
 
     protected ?string $size = null;
 
+    protected bool $logo = false;
+
     protected null|bool|Closure $subtitle = null;
 
     protected function defaultView(): ?string
@@ -56,6 +58,22 @@ class UserColumn extends Column
     public function getSize(): ?string
     {
         return $this->size;
+    }
+
+    /**
+     * Shows the image whole, on white and inset so the circle does not cut its corners (tallkit's logo mode),
+     * instead of cropping it to fill the avatar: for the logos of companies or organizations.
+     */
+    public function logo(bool $logo = true): static
+    {
+        $this->logo = $logo;
+
+        return $this;
+    }
+
+    public function isLogo(): bool
+    {
+        return $this->logo;
     }
 
     /**
