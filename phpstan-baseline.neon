@@ -2023,6 +2023,192 @@ parameters:
 			path: tests/Fixtures/BrowserPostsTable.php
 
 		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:dataTableExportThresholdQuery\(\) has parameter \$query with generic class Illuminate\\Database\\Eloquent\\Builder but does not specify its types\: TModel$#'
+			identifier: missingType.generics
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:dispatchDataTableExportJob\(\) has parameter \$columns with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:exportDataTable\(\) has parameter \$columns with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:exportDataTable\(\) has parameter \$recordKeys with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:normalizeSorts\(\) has parameter \$sorts with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:normalizeSorts\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:parseFiltersQuery\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:parseSortQuery\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:queryStringInteractsWithDataTableFilters\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:queryStringInteractsWithDataTablePagination\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:queryStringInteractsWithDataTableSearch\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:queryStringInteractsWithDataTableSort\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:resolveBulkActionRecords\(\) has parameter \$recordKeys with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:resolveBulkActionRecords\(\) return type with generic interface Illuminate\\Support\\Enumerable does not specify its types\: TKey, TValue$#'
+			identifier: missingType.generics
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:resolveDataTableBulkConfirmMessage\(\) has parameter \$recordKeys with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:resolveDataTableRows\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:resolveDataTableRows\(\) return type with generic class Illuminate\\Pagination\\LengthAwarePaginator does not specify its types\: TKey, TValue$#'
+			identifier: missingType.generics
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:resolveDataTableRows\(\) return type with generic class Illuminate\\Pagination\\Paginator does not specify its types\: TKey, TValue$#'
+			identifier: missingType.generics
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:resolveDataTableRows\(\) return type with generic class Illuminate\\Support\\Collection does not specify its types\: TKey, TValue$#'
+			identifier: missingType.generics
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:withoutBlankDataTableFilters\(\) has parameter \$filters with no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:withoutBlankDataTableFilters\(\) return type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Property Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:\$dataTableExportColumns type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Property Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:\$dataTableImportFields type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Property Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:\$dataTableImportFile has no type specified\.$#'
+			identifier: missingType.property
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Property Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:\$dataTableImportHeader type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Property Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:\$dataTableStates type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Property Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:\$filters type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Property Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:\$page type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Property Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:\$perPage type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Property Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:\$search type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
+			message: '#^Property Datalogix\\DataTable\\Tests\\Fixtures\\BrowserUserColumnsTable\:\:\$sort type has no value type specified in iterable type array\.$#'
+			identifier: missingType.iterableValue
+			count: 1
+			path: tests/Fixtures/BrowserUserColumnsTable.php
+
+		-
 			message: '#^Method Datalogix\\DataTable\\Tests\\Fixtures\\ComputedPostsTable\:\:dataTableExportThresholdQuery\(\) has parameter \$query with generic class Illuminate\\Database\\Eloquent\\Builder but does not specify its types\: TModel$#'
 			identifier: missingType.generics
 			count: 1
