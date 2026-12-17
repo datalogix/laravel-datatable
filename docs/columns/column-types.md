@@ -574,12 +574,14 @@ public function table(): DataTableBuilder
 UserColumn::make('author');                                         // on posts: the post's author
 UserColumn::make('author')->size('sm')->subtitle(fn ($user, $row) => $user->role);
 UserColumn::make('name');                                           // on users: the row itself
+UserColumn::make('company')->logo();                                // a logo, shown whole
 ```
 
 | Method | What it does | Default |
 | --- | --- | --- |
 | `size('sm')` | The avatar's and the texts' size: `xs`, `sm`, `md`, `lg`, `xl`, `2xl` or `3xl`. | `md` |
 | `subtitle(...)` | The text under the name: a closure getting the user and the row, or `false` for the name alone. | The user's description, else the email |
+| `logo()` | Shows the image whole, on white and inset so the circle does not cut its corners (tallkit's logo mode), instead of cropping it to fill the avatar: for the logos of companies or organizations. | Cropped, for photos of people |
 
 On a relation, `sortable()`, `searchable()` and `filterable()` go by the user's name (`author.name`), and the column exports the user's name. A row with no related user (a post without an author) shows nothing.
 

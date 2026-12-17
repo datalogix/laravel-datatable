@@ -2,6 +2,7 @@
     <tk:avatar.profile
         :user="$user"
         :size="$column->getSize()"
+        :logo="$column->isLogo()"
         :attributes="new \Illuminate\View\ComponentAttributeBag($column->getSubtitleProps($user, $row))"
     />
 @endif

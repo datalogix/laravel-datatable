@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "fd584cddccb5cea157dfcfa0ef77a101",
+    "content-hash": "af38ca23bdfe69831da76bcf0ca43736",
     "packages": [
         {
             "name": "brick/math",
@@ -144,16 +144,16 @@
         },
         {
             "name": "datalogix/tallkit",
-            "version": "v1.2.0",
+            "version": "v1.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/datalogix/tallkit.git",
-                "reference": "8f53f05a8992e6213ed9ae3035135728da652c4b"
+                "reference": "1dd6547c1c109976dbad3254558e11532bf1f8a3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/datalogix/tallkit/zipball/8f53f05a8992e6213ed9ae3035135728da652c4b",
-                "reference": "8f53f05a8992e6213ed9ae3035135728da652c4b",
+                "url": "https://api.github.com/repos/datalogix/tallkit/zipball/1dd6547c1c109976dbad3254558e11532bf1f8a3",
+                "reference": "1dd6547c1c109976dbad3254558e11532bf1f8a3",
                 "shasum": ""
             },
             "require": {
@@ -222,10 +222,10 @@
             ],
             "support": {
                 "issues": "https://github.com/datalogix/tallkit/issues",
-                "source": "https://github.com/datalogix/tallkit/tree/v1.2.0"
+                "source": "https://github.com/datalogix/tallkit/tree/v1.3.0"
             },
-            "time": "2026-12-11T17:42:25+00:00",
-            "published-time": "2026-12-11T17:44:30+00:00"
+            "time": "2026-12-17T18:44:59+00:00",
+            "published-time": "2026-12-17T18:48:09+00:00"
         },
         {
             "name": "dflydev/dot-access-data",
