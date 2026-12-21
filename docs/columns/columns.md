@@ -79,6 +79,9 @@ TextColumn::make('code')->searchable(mode: false);   // only the exact code
 | `align('center')` | Lines up the header, the cells and the summaries: `left`, `center` or `right`. Numbers are right-aligned by default; anything else throws. |
 | `truncate(40)` | Cuts text longer than 40 characters with "...", the whole text in a tooltip. On a column that renders markup (a badge, a link), it clips the markup to about that width instead. |
 | `nowrap()` / `wrap()` | Keeps the cell's text on one line, or lets it break onto more. Left unset, the table's style decides. |
+| `description(...)` | A muted, smaller line under the value: a fixed text, or a closure getting the value and the row. Escaped and not exported; a blank answer shows the value alone. |
+| `placeholder('—')` | What a cell shows, muted, for a null or blank value (`0` and `false` are values), through `__()`: a fixed text, or a closure getting the value and the row. The export keeps the empty value. An editable cell keeps its field. |
+| `color(...)` | On a `TextColumn`, `NumberColumn` or `DateColumn`, the value's color in light and dark mode: a color name (`red`, `amber`, `green`...), or a closure getting the value and the row (null leaves it as it is). An unknown name throws. |
 | `tooltip(...)` | A tooltip on each cell: a fixed text, or a closure getting the value and the row (a blank answer shows none). |
 | `headerTooltip('...')` | A tooltip on the header, to explain what the column holds. |
 | `copyable()` | Adds a copy-to-clipboard button next to the value. |
@@ -91,7 +94,18 @@ TextColumn::make('title')
     ->headerTooltip('The title readers see')
     ->truncate(40)
     ->copyable();
+
+TextColumn::make('project.name')
+    ->description(fn ($value, $row) => $row->project->client->name);
+
+TextColumn::make('lead.name')->placeholder('—');
+
+DateColumn::make('due_at')
+    ->placeholder('No due date')
+    ->color(fn ($value, $row) => $row->isLate() ? 'red' : null);
 ```
+
+The color names are tallkit's: `red`, `orange`, `amber`, `yellow`, `lime`, `green`, `emerald`, `teal`, `cyan`, `sky`, `blue`, `indigo`, `violet`, `purple`, `fuchsia`, `pink`, `rose`, `slate`, `gray`, `zinc` and `stone`. `ProgressColumn`, `RatingColumn` and `RelationColumn` keep a `color()` of their own (the bar's, the stars', the badges').
 
 `copyable()` copies the column's plain export value (the same value `exportUsing()` would transform, and what ends up in an exported file), not whatever markup the column renders — so it works the same way on a `BadgeColumn` or an `ImageColumn` as it does on plain text.
 

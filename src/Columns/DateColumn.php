@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Columns;
 
+use Datalogix\DataTable\Concerns\InteractsWithTextColor;
 use Datalogix\DataTable\Filters\DateRangeFilter;
 use Datalogix\DataTable\Filters\Filter;
 use DateTimeInterface;
@@ -13,6 +14,8 @@ use Throwable;
 
 class DateColumn extends Column
 {
+    use InteractsWithTextColor;
+
     protected ?string $format = null;
 
     protected ?string $timezone = null;

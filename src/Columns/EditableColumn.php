@@ -54,6 +54,14 @@ abstract class EditableColumn extends Column
     }
 
     /**
+     * A field to fill in shows no placeholder(): only the value of a row it can't be changed on does.
+     */
+    protected function showsPlaceholder(mixed $row): bool
+    {
+        return ! $this->isEditable($row);
+    }
+
+    /**
      * Laravel validation rules the new value must pass, on top of what the column accepts: 'max:120', ['email'].
      */
     public function rules(array|string|null $rules): static

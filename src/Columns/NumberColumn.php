@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Columns;
 
+use Datalogix\DataTable\Concerns\InteractsWithTextColor;
 use Datalogix\DataTable\Filters\Filter;
 use Datalogix\DataTable\Filters\NumberRangeFilter;
 use NumberFormatter;
@@ -11,6 +12,8 @@ use function Illuminate\Support\enum_value;
 
 class NumberColumn extends Column
 {
+    use InteractsWithTextColor;
+
     protected ?int $decimals = null;
 
     protected ?string $currency = null;

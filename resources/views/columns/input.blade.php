@@ -6,7 +6,7 @@
 <tk:input
     :type="$column->isNumeric() ? 'number' : 'text'"
     :value="$column->exportValue($row)"
-    :placeholder="$column->getPlaceholder()"
+    :placeholder="$column->getPlaceholder($original, $row)"
     :disabled="$call === null"
     :aria-label="__($column->getLabel())"
     :attributes="TALLKit::attributesMerge([

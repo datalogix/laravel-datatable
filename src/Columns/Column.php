@@ -44,6 +44,16 @@ abstract class Column
      */
     public const SUMMARIES = ['sum', 'avg', 'min', 'max', 'count'];
 
+    /**
+     * A muted, smaller line under the cell's value: a text, or a closure getting the value and the row.
+     */
+    protected string|Closure|null $description = null;
+
+    /**
+     * What a cell shows, muted, for a null or blank value.
+     */
+    protected string|Closure|null $placeholder = null;
+
     protected function __construct(
         protected string $name,
         protected string $label,
@@ -561,6 +571,58 @@ abstract class Column
     }
 
     /**
+     * A muted, smaller line under the cell's value (a project's client, a task's number): a text, or a closure
+     * getting the value and the row. Escaped, and not exported; null or blank shows the value alone.
+     */
+    public function description(string|Closure|null $description): static
+    {
+        $this->description = $description;
+
+        return $this;
+    }
+
+    public function getDescription(mixed $value, mixed $row): ?string
+    {
+        $description = $this->description instanceof Closure ? ($this->description)($value, $row) : $this->description;
+
+        return blank($description) ? null : (string) $description;
+    }
+
+    /**
+     * What a cell shows, muted, for a null or blank value ('—', 'No due date'), through __(): a text, or a closure
+     * getting the value and the row. 0 and false are values; the export keeps the empty value.
+     */
+    public function placeholder(string|Closure|null $placeholder): static
+    {
+        $this->placeholder = $placeholder;
+
+        return $this;
+    }
+
+    public function getPlaceholder(mixed $value, mixed $row): ?string
+    {
+        $placeholder = $this->placeholder instanceof Closure ? ($this->placeholder)($value, $row) : $this->placeholder;
+
+        return blank($placeholder) ? null : __((string) $placeholder);
+    }
+
+    /**
+     * Whether a blank value of this row shows the placeholder(): not where the cell is a field to fill in.
+     */
+    protected function showsPlaceholder(mixed $row): bool
+    {
+        return true;
+    }
+
+    /**
+     * The classes a cell's value takes for this row (a TextColumn's color()); null leaves it as it is.
+     */
+    protected function valueClasses(mixed $value, mixed $row): ?string
+    {
+        return null;
+    }
+
+    /**
      * False keeps the column out of the show/hide menu: the user always sees it.
      */
     public function toggleable(bool $toggleable = true): static
@@ -640,7 +702,10 @@ abstract class Column
             $value = ($this->formatter)($value, $row, $this);
         }
 
+        $placeholder = blank($value) && $this->showsPlaceholder($row) ? $this->getPlaceholder($original, $row) : null;
+
         $html = match (true) {
+            $placeholder !== null => '<span class="text-zinc-400 dark:text-zinc-500">'.e($placeholder).'</span>',
             $this->view !== null => $this->clipped($this->makeView([
                 ...$data,
                 'value' => $value,
@@ -654,20 +719,24 @@ abstract class Column
             default => $this->truncated($this->render($value)),
         };
 
-        if (! $this->copyable) {
+        if ($placeholder === null && ($classes = $this->valueClasses($original, $row)) !== null) {
+            $html = '<span class="'.e($classes).'">'.$html.'</span>';
+        }
+
+        if ($this->copyable && ! blank($content = $this->exportValue($row))) {
+            $html = view('datatable::columns.copyable', [
+                'html' => $html,
+                'content' => $content,
+            ])->render();
+        }
+
+        $description = $this->getDescription($original, $row);
+
+        if ($description === null) {
             return $html;
         }
 
-        $content = $this->exportValue($row);
-
-        if (blank($content)) {
-            return $html;
-        }
-
-        return view('datatable::columns.copyable', [
-            'html' => $html,
-            'content' => $content,
-        ])->render();
+        return '<div>'.$html.'</div><div class="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">'.e($description).'</div>';
     }
 
     /**
