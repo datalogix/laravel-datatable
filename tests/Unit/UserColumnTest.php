@@ -82,3 +82,26 @@ test('without logo the avatar is cropped as before', function () {
 
     expect($column->build(['name' => 'Acme']))->not->toContain('logo');
 });
+
+test('image takes the avatar image from the closure', function () {
+    $column = UserColumn::make('name')->logo()->image(fn ($user, $row) => 'https://example.com/'.$user['slug'].'-'.$row['id'].'.png');
+    $row = ['id' => 7, 'name' => 'Acme', 'slug' => 'acme', 'image' => 'https://example.com/ignored.png'];
+
+    expect($column->getImageProps($row, $row))->toBe(['image' => 'https://example.com/acme-7.png'])
+        ->and($column->build($row))->toContain('image="https://example.com/acme-7.png"')
+        ->and($column->build($row))->not->toContain('ignored');
+});
+
+test('a null image shows the initials, not the user image attribute', function () {
+    $column = UserColumn::make('name')->image(fn () => null);
+
+    expect($column->getImageProps([], []))->toBe(['image' => ''])
+        ->and($column->build(['name' => 'Acme', 'image' => 'https://example.com/ignored.png']))->toContain('image=""');
+});
+
+test('without image the profile reads the user image as before', function () {
+    $column = UserColumn::make('name');
+
+    expect($column->getImageProps([], []))->toBe([])
+        ->and($column->build(['name' => 'Acme']))->not->toContain('image=');
+});
