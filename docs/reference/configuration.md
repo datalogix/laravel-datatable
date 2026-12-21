@@ -94,7 +94,7 @@ The same keys exist under `export` and `import`, except where noted.
 | `export.disk` / `import.disk` | `'local'` | Filesystem disk of exports, or of uploads and error reports; shared by every server and worker when there are several |
 | `export.csv.delimiter` | `null` | CSV separator; `null`: `;` where the locale uses a decimal comma, `,` otherwise |
 | `export.csv.bom` | `true` | Starts CSV files with a UTF-8 BOM, so Excel reads accents right |
-| `import.max_file_size` | `10240` | Largest upload, in kilobytes; PHP's `upload_max_filesize` and `post_max_size` must allow it too |
+| `import.max_file_size` | `10240` | Largest upload, in kilobytes, stated under the upload field; PHP's `upload_max_filesize` and `post_max_size`, and tallkit's `upload.max_size` for CSV and XLSX (20480 by default), must allow it too |
 | `*.queue.connection` / `*.queue.name` | `null` | Connection and queue of background jobs; `null`: the app's default connection and its default queue |
 | `*.queue.timeout` | `600` / `900` | Job timeout, in seconds; the connection's `retry_after` must be longer |
 | `*.job_status.cache_store` | `null` | Cache store of each job's progress, result and cancel state; `null`: the default one (a shared one with several servers, never `array`) |

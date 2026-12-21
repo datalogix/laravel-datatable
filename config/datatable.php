@@ -220,8 +220,10 @@ return [
         // all share.
         'disk' => 'local',
 
-        // The largest file a user can upload, in kilobytes (10240 = 10 MB). PHP's upload_max_filesize and
-        // post_max_size must allow it too.
+        // The largest file a user can upload, in kilobytes (10240 = 10 MB), also stated under the upload field.
+        // PHP's upload_max_filesize and post_max_size must allow it too, and so must tallkit's upload.max_size
+        // for CSV and XLSX ("default", 20480 by default): tallkit caps the field and Livewire's temporary
+        // upload at it, so a value above it needs that one raised as well.
         'max_file_size' => 10240,
 
         // Where background imports run (only those that reach ->async($thresholdRows); see docs/export-and-import/queues.md).

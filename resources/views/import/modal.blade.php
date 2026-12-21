@@ -115,6 +115,8 @@
                     dropzone:container:class="w-full"
                     :label="__('Upload a :formats file.', ['formats' => implode(' '.__('or').' ', $importFormats)])"
                     :accept="collect(array_keys($importFormats))->map(fn (string $format) => '.'.$format)->implode(',')"
+                    {{-- The limit prepareDataTableImport() enforces, for the hint under the field (tallkit's own otherwise). --}}
+                    :max-size="(int) config('datatable.import.max_file_size', 10240)"
                 />
 
                 <tk:button
