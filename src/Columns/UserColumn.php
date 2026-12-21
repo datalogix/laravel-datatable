@@ -23,6 +23,8 @@ class UserColumn extends Column
 
     protected null|bool|Closure $subtitle = null;
 
+    protected ?Closure $image = null;
+
     protected function defaultView(): ?string
     {
         return $this->resolveView();
@@ -74,6 +76,30 @@ class UserColumn extends Column
     public function isLogo(): bool
     {
         return $this->logo;
+    }
+
+    /**
+     * The avatar's image: a closure getting the user and the row (fn ($client) => $client->logoUrl()). A null
+     * result shows the initials. By default, the user's image attribute.
+     */
+    public function image(Closure $image): static
+    {
+        $this->image = $image;
+
+        return $this;
+    }
+
+    /**
+     * @return array<string, mixed> The tk:avatar.profile prop that sets the avatar's image, if any.
+     */
+    public function getImageProps(mixed $user, mixed $row): array
+    {
+        if (! $this->image instanceof Closure) {
+            return [];
+        }
+
+        // An empty image, not null: null would fall back to the user's image attribute.
+        return ['image' => ($this->image)($user, $row) ?? ''];
     }
 
     /**
