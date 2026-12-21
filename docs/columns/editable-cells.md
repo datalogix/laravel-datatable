@@ -101,7 +101,7 @@ InputColumn::make('stock')->numeric()->rules('max:1000');   // the number, up to
 | Method | What it does | Default |
 | --- | --- | --- |
 | `numeric()` | A number field: it saves only a number, is right-aligned, and its `filterable()` is a `NumberRangeFilter`. | Text |
-| `placeholder('Untitled')` | The text shown in an empty field. | None |
+| `placeholder('Untitled')` | The text shown in an empty field, even a read-only one (a closure gets the value and the row). | None |
 
 A text field saves its text trimmed; an emptied one saves `""`, so add `required` to its `rules()` to refuse it. An emptied number field is always refused, as it isn't a number.
 

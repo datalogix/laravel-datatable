@@ -2,6 +2,7 @@
 
 namespace Datalogix\DataTable\Columns;
 
+use Closure;
 use Datalogix\DataTable\Filters\Filter;
 use Datalogix\DataTable\Filters\NumberRangeFilter;
 
@@ -12,8 +13,6 @@ use Datalogix\DataTable\Filters\NumberRangeFilter;
 class InputColumn extends EditableColumn
 {
     protected bool $numeric = false;
-
-    protected ?string $placeholder = null;
 
     protected function defaultView(): ?string
     {
@@ -45,16 +44,19 @@ class InputColumn extends EditableColumn
         return $this->numeric;
     }
 
-    public function placeholder(?string $placeholder): static
+    /**
+     * The text shown in the empty field, read-only or not (the field stays, unlike another column's placeholder()).
+     */
+    public function getPlaceholder(mixed $value = null, mixed $row = null): ?string
     {
-        $this->placeholder = $placeholder;
+        $placeholder = $this->placeholder instanceof Closure ? ($this->placeholder)($value, $row) : $this->placeholder;
 
-        return $this;
+        return $placeholder === null ? null : (string) $placeholder;
     }
 
-    public function getPlaceholder(): ?string
+    protected function showsPlaceholder(mixed $row): bool
     {
-        return $this->placeholder;
+        return false;
     }
 
     /**
