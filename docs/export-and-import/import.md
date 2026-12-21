@@ -217,7 +217,7 @@ Its download works like an export's: see [Downloads](export.md#downloads).
 
 Uploads are checked before anything is imported, and a refusal shows under the file field:
 
-- a file of the wrong type or bigger than `import.max_file_size` (in kilobytes, 10240 by default) is refused;
+- a file of the wrong type or bigger than `import.max_file_size` (in kilobytes, 10240 by default, the size the hint under the field states) is refused. A value above tallkit's `upload.max_size` for CSV and XLSX (its `default`, 20480 KB) needs that one raised too: tallkit caps the field and Livewire's temporary upload at it;
 - a file that is empty, or whose header has a column without a name or two columns of one name, is refused;
 - a file is imported only after it was prepared (its header read) for that table;
 - while a table's import is still running, a new file for that table is refused; one that finished, failed or was cancelled makes way for it.

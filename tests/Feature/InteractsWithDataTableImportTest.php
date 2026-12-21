@@ -1143,3 +1143,16 @@ class ClosureHolder implements Wireable
         return new static;
     }
 }
+
+test('the upload field states the size the import enforces', function (?int $maxFileSize, string $expected) {
+    if ($maxFileSize !== null) {
+        config(['datatable.import.max_file_size' => $maxFileSize]);
+    }
+
+    $html = withTallKitStubs(fn () => Livewire::test(PostsTable::class)->html());
+
+    $this->assertMatchesRegularExpression('/<tk:upload [^>]*max-size="'.$expected.'"/', $html);
+})->with([
+    'the default, 10 MB' => [null, '10240'],
+    '5 MB' => [5120, '5120'],
+]);
