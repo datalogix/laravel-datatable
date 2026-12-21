@@ -97,6 +97,7 @@ public function table(): DataTableBuilder
 NumberColumn::make('views');                                  // 1,234
 NumberColumn::make('price')->currency('BRL');                 // R$ 1.234,50 in pt_BR
 NumberColumn::make('weight')->decimals(2)->suffix(' kg');     // 12.50 kg
+NumberColumn::make('amount_cents')->currency('BRL')->cents(); // R$ 10,50 for a stored 1050, in pt_BR
 ```
 
 | Method | What it does | Default |
@@ -104,6 +105,7 @@ NumberColumn::make('weight')->decimals(2)->suffix(' kg');     // 12.50 kg
 | `decimals(2)` | Always shows this many decimals (rounded). | Up to 3, without trailing zeros; a currency's own (2 for most) |
 | `currency('BRL')` | Formats as an amount of that currency, its symbol where the locale puts it. | None; `currency()` alone is `USD` |
 | `prefix('~ ')` / `suffix(' kg')` | Text before or after the number. | None |
+| `cents()` | For an amount stored as an integer in the currency's minor unit (`1050` for `10.50`): divides it by 100 wherever the column shows or takes it. `cents(1000)` for a currency with 3 decimals (BHD); `cents(false)` turns it off. | Off: the stored value as it is |
 
 How it formats:
 
@@ -113,6 +115,8 @@ How it formats:
 - A number longer than a float holds (an 18-digit id) shows every digit.
 - A value that rounds to zero never shows as `-0`.
 - Text it is given is shown as it is: what `formatUsing()` returns (`->formatUsing(fn ($value) => 'R$ '.$value)`), or a value that isn't a number (`N/A`).
+
+With `cents()`, the cells, the summaries (sum, average, min, max) and the export (`10.5` in an XLSX) show the amount, an import reads `10.5` back as `1050`, and the column's range filter takes amounts (`10.50`) and filters by the stored value (`1050`). The queries and sorting still run on the stored column, and `formatUsing()` and `exportUsing()` receive the amount. Use it instead of dividing in `formatUsing()`, which leaves the summaries, export and filter in cents.
 
 It exports numbers as numbers, so a spreadsheet can add them up, a `DECIMAL` too, unless a float would round it (more than 15 digits): then the exact text goes into the file. A code with a leading zero (`007`) stays text.
 

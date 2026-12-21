@@ -7,7 +7,6 @@ use Datalogix\DataTable\Columns\Column;
 use Datalogix\DataTable\Columns\DateColumn;
 use Datalogix\DataTable\Columns\NumberColumn;
 use Datalogix\DataTable\Concerns\ConfiguresTransfer;
-use Datalogix\DataTable\Support\CsvDialect;
 use Datalogix\DataTable\Support\RelationPath;
 use InvalidArgumentException;
 
@@ -223,7 +222,7 @@ class ImportConfiguration
     {
         return match (true) {
             $column instanceof DateColumn => $column->importValue(...),
-            $column instanceof NumberColumn => CsvDialect::normalizeDecimal(...),
+            $column instanceof NumberColumn => $column->importValue(...),
             default => null,
         };
     }
