@@ -3,8 +3,12 @@
 namespace Datalogix\DataTable\Tests\Unit;
 
 use Datalogix\DataTable\Columns\NumberColumn;
+use Datalogix\DataTable\DataTableState;
+use Datalogix\DataTable\Import\ImportConfiguration;
+use Datalogix\DataTable\Tests\Fixtures\Post;
 use Datalogix\DataTable\Tests\TestCase;
 use Illuminate\Support\Number;
+use InvalidArgumentException;
 use TALLKit\TALLKit;
 
 enum NumberColumnTestPriority: int
@@ -239,4 +243,89 @@ test('decimals below zero count as none', function () {
 
 test('an int backed enum is shown as its number', function () {
     expect(NumberColumn::make('priority')->build(['priority' => NumberColumnTestPriority::High]))->toBe('3');
+});
+
+test('cents shows an amount stored in the minor unit', function () {
+    app()->setLocale('pt_BR');
+
+    $column = NumberColumn::make('amount_cents')->currency('BRL')->cents();
+
+    expect($column->getCents())->toBe(100);
+    expect($column->build(['amount_cents' => 1050]))->toBe(e(Number::currency(10.5, 'BRL', 'pt_BR')));
+    expect(NumberColumn::make('amount_cents')->currency('BRL')->build(['amount_cents' => 1050]))->toBe(e(Number::currency(1050, 'BRL', 'pt_BR')));
+});
+
+dataset('centsValues', fn () => [
+    'an int' => [100, 1050, '10.50'],
+    'a negative int' => [100, -5, '-0.05'],
+    'a decimal string' => [100, '1050.5', '10.505'],
+    'a float' => [100, 1050.5, 10.505],
+    'an exponent' => [100, '1e3', 10.0],
+    'thousandths' => [1000, 10500, '10.500'],
+    'not a number' => [100, 'N/A', 'N/A'],
+    'null' => [100, null, null],
+]);
+
+test('cents divides the stored value by the minor units', function (int $cents, mixed $stored, mixed $expected) {
+    expect(NumberColumn::make('amount')->cents($cents)->value(['amount' => $stored]))->toBe($expected);
+})->with('centsValues');
+
+test('cents false or none leaves the stored value as it is', function () {
+    expect(NumberColumn::make('amount')->value(['amount' => 1050]))->toBe(1050);
+    expect(NumberColumn::make('amount')->cents()->cents(false)->value(['amount' => 1050]))->toBe(1050);
+    expect(NumberColumn::make('amount')->cents()->cents(false)->getCents())->toBeNull();
+});
+
+test('cents must be a power of 10', function (int $cents) {
+    NumberColumn::make('amount')->cents($cents);
+})->with([1, 0, 50, -100])->throws(InvalidArgumentException::class, 'must be a power of 10');
+
+test('cents shows summaries in the unit of the cells', function () {
+    $column = NumberColumn::make('amount')->decimals(2)->cents();
+
+    expect($column->formatSummary('sum', 2100))->toBe('21.00');
+    expect($column->formatSummary('avg', 1050.5))->toBe('10.51');
+    expect($column->formatSummary('min', '1050'))->toBe('10.50');
+    expect($column->formatSummary('max', 1050))->toBe('10.50');
+    expect($column->formatSummary('count', 2))->toBe('2');
+});
+
+test('cents exports the amount as a number', function () {
+    expect(NumberColumn::make('amount')->cents()->exportValue(['amount' => 1050]))->toBe(10.5);
+    expect(NumberColumn::make('amount')->cents()->exportValue(['amount' => 1000]))->toBe(10);
+    expect(NumberColumn::make('amount')->cents()->exportValue(['amount' => '123456789012345678']))->toBe('1234567890123456.78');
+});
+
+dataset('centsImports', fn () => [
+    'a decimal point' => ['10.5', '1050'],
+    'a decimal comma' => ['10,5', '1050'],
+    'more decimals than cents' => ['10.505', '1050.5'],
+    'a negative amount' => ['-0.05', '-5'],
+    'a float' => [10.5, 1050],
+    'a float of a fraction' => [0.005, 0.5],
+    'not a number' => ['N/A', 'N/A'],
+]);
+
+test('cents imports an amount as its minor units', function (mixed $input, mixed $expected) {
+    $config = new ImportConfiguration([NumberColumn::make('amount')->cents()]);
+
+    expect($config->findField('amount')->cast($input))->toBe($expected);
+})->with('centsImports');
+
+test('cents filters a range of amounts by the stored value, whether set before or after filterable', function () {
+    $state = DataTableState::fromArray(['filters' => ['amount' => ['from' => '10.50', 'to' => '20']]]);
+
+    foreach ([NumberColumn::make('amount')->cents()->filterable(), NumberColumn::make('amount')->filterable()->cents()] as $column) {
+        $query = Post::query();
+        $column->getFilter()->apply($query, $state);
+
+        expect($column->getFilter()->getCents())->toBe(100);
+        expect($query->getBindings())->toBe([1050, 2000]);
+    }
+
+    expect(NumberColumn::make('amount')->filterable()->cents()->cents(false)->getFilter()->getCents())->toBeNull();
+});
+
+test('cents sorts by the stored column', function () {
+    expect(NumberColumn::make('amount_cents')->cents()->sortable()->getSortColumn())->toBe('amount_cents');
 });

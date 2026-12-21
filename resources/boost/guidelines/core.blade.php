@@ -19,6 +19,7 @@ Server-driven data tables for Livewire 4: a component method returns a `DataTabl
 - HTML attributes go through `->withAttribute('class', ...)` or `->attributes([...])`; there are no magic attribute methods. Getters are `get*()`/`is*()`/`has*()`, setters have no prefix.
 - `ToggleColumn`, `CheckboxColumn`, `SelectColumn`, `InputColumn` and an `->editable()` `RatingColumn` save from the table (`->rules()` adds validation): give them `->authorize(fn ($record, $value) => ...)` unless every user of the table may change the row, and `->updateUsing()` for a relation or a save of your own.
 - A refused cell value shows its reason in the cell (no exception to catch); listen to `DataTableCellUpdated` for an audit trail. `SelectColumn::searchableOptions()`/`SelectFilter::searchableOptions()` give a combobox for long lists.
+- Money stored as integer cents (`amount_cents` = 1050): `NumberColumn::make('amount_cents')->currency('BRL')->cents()` shows, summarizes, exports, imports and range-filters it as `10,50`, while queries and sorting use the stored value; don't divide in `formatUsing()`. `cents(1000)` for a currency with 3 decimals (BHD).
 - A column or filter of your own extends a built-in one (or `Filter`) instead of copying the package's views: `defaultView()` returns its view, `configure()` sets it up (a filter's query with `->queryUsing(fn ($query, $value) => ...)`, whose `$value` comes from the browser, so check it). One-off markup needs no class: `->view('posts.status-cell', fn ($value, $row) => [...])`.
 
 <code-snippet name="A data table" lang="php">

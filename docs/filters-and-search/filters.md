@@ -128,9 +128,10 @@ use Datalogix\DataTable\Filters\NumberRangeFilter;
 
 $builder->filter(NumberRangeFilter::make('price'));
 $builder->filter(NumberRangeFilter::make('views')->defaultValue(['from' => 100]));
+$builder->filter(NumberRangeFilter::make('amount_cents')->cents()); // "10.50" filters by 1050
 ```
 
-The filter's label is shown above the two inputs. Its value is `['from' => ..., 'to' => ...]`, which is also the shape of `defaultValue()`. A bound that isn't a finite number is dropped, and the bounds are compared as numbers, not text.
+The filter's label is shown above the two inputs. Its value is `['from' => ..., 'to' => ...]`, which is also the shape of `defaultValue()`. A bound that isn't a finite number is dropped, and the bounds are compared as numbers, not text. With `cents()` (or `cents(1000)`), for an amount stored in the currency's minor unit, the bounds are amounts and are multiplied before the query; a `NumberColumn` with [`cents()`](../columns/column-types.md#numbercolumn) gives its `filterable()` one.
 
 ### DateRangeFilter
 

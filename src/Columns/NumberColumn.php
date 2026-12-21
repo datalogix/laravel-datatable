@@ -4,6 +4,8 @@ namespace Datalogix\DataTable\Columns;
 
 use Datalogix\DataTable\Filters\Filter;
 use Datalogix\DataTable\Filters\NumberRangeFilter;
+use Datalogix\DataTable\Support\CsvDialect;
+use InvalidArgumentException;
 use NumberFormatter;
 use TALLKit\TALLKit;
 
@@ -18,6 +20,8 @@ class NumberColumn extends Column
     protected string $prefix = '';
 
     protected string $suffix = '';
+
+    protected ?int $cents = null;
 
     /**
      * Numbers line up on the right, so their digits do.
@@ -55,9 +59,122 @@ class NumberColumn extends Column
         return $this;
     }
 
+    /**
+     * For amounts stored as integers in the currency's minor unit ("amount_cents" = 1050 for 10.50): the cells,
+     * summaries, export, import and range filter go by the amount (10.50), the queries and sorting by what is
+     * stored. A number of minor units per unit, a power of 10, for a currency whose minor unit isn't a
+     * hundredth: cents(1000) for BHD.
+     */
+    public function cents(bool|int $cents = true): static
+    {
+        $this->cents = static::resolveCents($cents);
+
+        if ($this->filter instanceof NumberRangeFilter) {
+            $this->filter->cents($this->cents ?? false);
+        }
+
+        return $this;
+    }
+
+    /**
+     * cents()'s argument as minor units per unit: true as 100, false as null.
+     *
+     * @internal Used by NumberColumn and NumberRangeFilter.
+     */
+    public static function resolveCents(bool|int $cents): ?int
+    {
+        if (is_int($cents) && ! preg_match('/^10+$/', (string) $cents)) {
+            throw new InvalidArgumentException("The cents [{$cents}] must be a power of 10, like 100 or 1000.");
+        }
+
+        return match ($cents) {
+            true => 100,
+            false => null,
+            default => $cents,
+        };
+    }
+
+    /**
+     * How many stored units make one of the amount shown (100), null when the column shows what is stored.
+     */
+    public function getCents(): ?int
+    {
+        return $this->cents;
+    }
+
     protected function defaultFilter(string $name): ?Filter
     {
-        return NumberRangeFilter::make(name: $name);
+        return NumberRangeFilter::make(name: $name)->cents($this->cents ?? false);
+    }
+
+    /**
+     * The amount, with cents(): the stored minor units divided by them, "10.50" for 1050.
+     */
+    public function value(mixed $row): mixed
+    {
+        return $this->fromCents(parent::value($row));
+    }
+
+    public function formatSummary(string $function, mixed $value, mixed $row = null): string
+    {
+        return parent::formatSummary($function, $function === 'count' ? $value : $this->fromCents($value), $row);
+    }
+
+    /**
+     * A value of this column's export read back by an import: a decimal comma becomes a point and, with cents(),
+     * the amount goes back to the minor units it is stored in ("10.5" as "1050").
+     *
+     * @internal Used by ImportConfiguration.
+     */
+    public function importValue(mixed $value): mixed
+    {
+        return static::toMinorUnits(CsvDialect::normalizeDecimal($value), $this->cents);
+    }
+
+    /**
+     * Stored minor units as the amount. Digits are moved past the decimal point as text, so no float rounds
+     * them ("1050" as "10.50"); a float (an average) is divided.
+     */
+    protected function fromCents(mixed $value): mixed
+    {
+        if ($this->cents === null || ! is_numeric($value)) {
+            return $value;
+        }
+
+        if (! is_float($value) && preg_match('/^\s*([+-]?)(\d+)(?:\.(\d*))?\s*$/', (string) $value, $matches)) {
+            $digits = strlen((string) $this->cents) - 1;
+            $integer = str_pad($matches[2], $digits + 1, '0', STR_PAD_LEFT);
+
+            return $matches[1].substr($integer, 0, -$digits).'.'.substr($integer, -$digits).($matches[3] ?? '');
+        }
+
+        return (float) $value / $this->cents;
+    }
+
+    /**
+     * An amount as the minor units it is stored in ("10.5" as "1050"), as text for digits, so no float rounds
+     * them; anything that isn't a number is left as it is.
+     *
+     * @internal Used by NumberColumn and NumberRangeFilter.
+     */
+    public static function toMinorUnits(mixed $value, ?int $cents): mixed
+    {
+        if ($cents === null || ! is_numeric($value)) {
+            return $value;
+        }
+
+        if (is_string($value) && preg_match('/^\s*([+-]?)(\d+)(?:\.(\d*))?\s*$/', $value, $matches)) {
+            $digits = strlen((string) $cents) - 1;
+            $fraction = str_pad($matches[3] ?? '', $digits, '0');
+            $integer = ltrim($matches[2].substr($fraction, 0, $digits), '0') ?: '0';
+            $rest = rtrim(substr($fraction, $digits), '0');
+
+            return $matches[1].$integer.($rest !== '' ? '.'.$rest : '');
+        }
+
+        $scaled = round((float) $value * $cents, 6);
+
+        return floor($scaled) === $scaled && abs($scaled) < PHP_INT_MAX ? (int) $scaled : $scaled;
     }
 
     protected function render(mixed $value): string
